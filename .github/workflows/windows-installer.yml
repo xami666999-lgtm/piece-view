@@ -40,7 +40,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if ! gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "The Windows app can update itself, and it can send Seanime extension links to a Seanime server on your computer. Unsigned. You bring your own addons."
+            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "Cleaner Inter type, AniList sign-in on launch, empty home until an addon is installed, and Netflix-style movie and show pages with official logos and IMDb metadata. The Windows app updates itself."
           fi
           gh release upload "v$VERSION" release/*Setup*.exe --clobber
         env:

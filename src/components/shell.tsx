@@ -1,7 +1,9 @@
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { Bookmark, Cast, ChevronLeft, Dices, Download, House, Search, Settings } from "lucide-react";
+import { Blocks, Bookmark, Cast, ChevronLeft, Dices, Download, House, Power, Search, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { desktop } from "@/lib/desktop";
+import { loadAnilistProfile } from "@/lib/media.functions";
+import { importStremioLibrary } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
 const rail = [
@@ -10,6 +12,7 @@ const rail = [
   { to: "/shuffle", label: "Shuffle", icon: Dices },
   { to: "/library", label: "Library", icon: Bookmark },
   { to: "/downloads", label: "Downloads", icon: Download },
+  { to: "/settings/addons", label: "Addons", icon: Blocks },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
@@ -25,6 +28,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const router = useRouter();
   const profile = usePiece((s) => s.profile);
+  const ready = usePiece((s) => s.ready);
   const posterScale = usePiece((s) => s.posterScale);
   const setReady = usePiece((s) => s.setReady);
   const pin = profile?.pin;
@@ -34,21 +38,30 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [updating, setUpdating] = useState(false);
 
   useEffect(() => {
-    void usePiece.persist.rehydrate();
-    setReady(true);
-    const p = usePiece.getState().profile?.pin;
-    if (p) setUnlocked(false);
+    let live = true;
+    void Promise.resolve(usePiece.persist.rehydrate()).finally(() => {
+      if (!live) return;
+      setReady(true);
+      if (usePiece.getState().profile?.pin) setUnlocked(false);
+    });
     const bridge = desktop();
-    if (!bridge?.updateStatus) return;
+    if (!bridge?.updateStatus) return () => { live = false; };
     void bridge.updateStatus().then((info) => {
       if (info?.version) setUpdate(info.version);
     });
-    return bridge.onUpdate?.((info) => setUpdate(info.version));
+    const off = bridge.onUpdate?.((info) => setUpdate(info.version));
+    return () => {
+      live = false;
+      off?.();
+    };
   }, [setReady, setUnlocked]);
+
+  if (!ready) return <div className="min-h-screen bg-black" />;
+  if (!profile?.anilistName) return <AnilistGate />;
 
   return (
     <div className="min-h-screen bg-bg text-fg" style={{ ["--poster-scale" as string]: String(posterScale) }}>
-      <aside className="group fixed inset-y-0 left-0 z-30 hidden w-[4.75rem] flex-col border-r border-line bg-bg/95 py-4 backdrop-blur-md transition-[width] duration-200 hover:w-52 md:flex">
+      <aside className="group fixed inset-y-0 left-0 z-30 hidden w-[4.75rem] flex-col border-r border-white/10 bg-[#0c0c0c] py-4 transition-[width] duration-200 hover:w-52 md:flex">
         <Link to="/settings/profile" className="mx-3 mb-4 flex items-center gap-3 overflow-hidden">
           <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-surface text-xs text-fg">
             <Avatar profile={profile} />
@@ -60,10 +73,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <RailLink key={item.to} {...item} active={path === item.to} />
           ))}
         </nav>
-        <Link to="/remote" className="mx-2 flex items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-sm text-muted">
-          <Cast size={18} />
-          <span className="hidden group-hover:inline">Remote</span>
-        </Link>
+        <button
+          type="button"
+          onClick={() => void desktop()?.quit?.()}
+          className="mx-2 flex items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-sm text-zinc-400"
+        >
+          <Power size={18} />
+          <span className="hidden group-hover:inline">Exit</span>
+        </button>
       </aside>
 
       <Link to="/settings" aria-label="Settings" className="fixed top-3 left-3 z-30 grid h-10 w-10 place-items-center rounded-full bg-bg/70 text-fg md:hidden">
@@ -126,7 +143,7 @@ function RailLink({
   icon: Icon,
   active,
 }: {
-  to: "/discover" | "/search" | "/shuffle" | "/library" | "/downloads" | "/settings";
+  to: "/discover" | "/search" | "/shuffle" | "/library" | "/downloads" | "/settings" | "/settings/addons";
   label: string;
   icon: typeof House;
   active: boolean;
@@ -135,7 +152,7 @@ function RailLink({
     <Link
       to={to}
       aria-current={active ? "page" : undefined}
-      className={`flex h-11 items-center gap-3 overflow-hidden rounded-2xl px-3 text-sm ${active ? "bg-chip-on text-chip-on-fg" : "text-fg"}`}
+      className={`flex h-11 items-center gap-3 overflow-hidden rounded-2xl px-3 text-sm ${active ? "bg-accent text-[#04150c]" : "text-zinc-100"}`}
     >
       <Icon size={18} strokeWidth={1.75} />
       <span className="hidden truncate group-hover:inline">{label}</span>
@@ -159,10 +176,86 @@ function DockLink({
       to={to}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`grid h-11 w-11 place-items-center rounded-full ${active ? "bg-chip-on text-chip-on-fg" : "text-fg"}`}
+      className={`grid h-11 w-11 place-items-center rounded-full ${active ? "bg-accent text-[#04150c]" : "text-fg"}`}
     >
       <Icon size={20} strokeWidth={1.75} />
     </Link>
+  );
+}
+
+function AnilistGate() {
+  const setProfile = usePiece((s) => s.setProfile);
+  const setStremio = usePiece((s) => s.setStremio);
+  const importStremio = usePiece((s) => s.importStremio);
+  const [name, setName] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
+  async function connect(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setNote("");
+    try {
+      const user = await loadAnilistProfile({ data: { name } });
+      if (email && password) {
+        const pull = await importStremioLibrary({ data: { email, password } });
+        setStremio({ email: pull.email, authKey: pull.authKey });
+        importStremio(pull);
+        setPassword("");
+      }
+      setProfile({ name: user.name, avatar: user.avatar, anilistName: user.name });
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "AniList lookup failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="grid min-h-screen place-items-center bg-black px-6 text-white">
+      <form onSubmit={(event) => void connect(event)} className="w-full max-w-md">
+        <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
+        <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in with AniList</h1>
+        <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+          AniList is the profile for this app. Nothing from the catalogs shows until you add an addon.
+        </p>
+        <label className="mt-6 block text-sm text-zinc-300">
+          AniList username
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoFocus
+            required
+            className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
+          />
+        </label>
+        <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
+          {busy ? "Checking…" : "Continue"}
+        </button>
+        {note ? <p className="mt-3 text-sm text-zinc-300">{note}</p> : null}
+        <div className="mt-8 border-t border-white/10 pt-6">
+          <p className="text-sm font-semibold">Stremio, optional</p>
+          <p className="mt-1 text-sm text-zinc-400">Bring the library and the episode or film where you left off. This does not replace AniList.</p>
+          <input
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="Stremio email"
+            autoComplete="username"
+            className="mt-3 h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
+          />
+          <input
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Stremio password"
+            type="password"
+            autoComplete="current-password"
+            className="mt-2 h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
+          />
+        </div>
+      </form>
+    </main>
   );
 }
 

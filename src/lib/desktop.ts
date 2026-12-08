@@ -14,6 +14,7 @@ type DesktopBridge = {
   updateStatus?: () => Promise<DesktopUpdate | null>;
   installUpdate?: () => Promise<{ ok: boolean; error?: string }>;
   seanime?: (request: SeanimeRequest) => Promise<unknown>;
+  quit?: () => Promise<void>;
 };
 
 export function desktop(): DesktopBridge | null {

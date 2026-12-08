@@ -4,6 +4,19 @@ import type { AddonHealth, Board, BoardItem, CalendarItem, Channel, Detail, Home
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 
+function sharpUrl(url: string | undefined, kind: "poster" | "background" | "logo", id: string) {
+  if (url) return url.replace(/\/(small|medium)\//, "/large/");
+  if (id.startsWith("tt")) return `https://images.metahub.space/${kind}/large/${id}/img`;
+  return undefined;
+}
+
+function prettyRuntime(value: unknown) {
+  if (value == null || value === "") return undefined;
+  const text = String(value).trim();
+  if (/^\d+$/.test(text)) return `${text} min`;
+  return text;
+}
+
 function slim(raw: Record<string, unknown>, fallback: Kind): Title | null {
   const id = raw.id != null ? String(raw.id) : "";
   const name = raw.name != null ? String(raw.name) : "";
@@ -15,14 +28,16 @@ function slim(raw: Record<string, unknown>, fallback: Kind): Title | null {
     id,
     type,
     name,
-    poster: raw.poster ? String(raw.poster) : undefined,
-    background: raw.background ? String(raw.background) : undefined,
-    logo: raw.logo ? String(raw.logo) : undefined,
+    poster: sharpUrl(raw.poster ? String(raw.poster) : undefined, "poster", id),
+    background: sharpUrl(raw.background ? String(raw.background) : undefined, "background", id),
+    logo: sharpUrl(raw.logo ? String(raw.logo) : undefined, "logo", id),
     description: raw.description ? strip(String(raw.description)) : undefined,
     genres,
     imdbRating: raw.imdbRating != null ? String(raw.imdbRating) : undefined,
-    year: raw.year != null ? String(raw.year) : undefined,
-    runtime: raw.runtime ? String(raw.runtime) : undefined,
+    year: raw.year != null ? String(raw.year) : raw.releaseInfo != null ? String(raw.releaseInfo) : undefined,
+    runtime: prettyRuntime(raw.runtime),
+    status: raw.status ? String(raw.status) : undefined,
+    certification: raw.certification || raw.age || raw.contentRating ? String(raw.certification || raw.age || raw.contentRating) : undefined,
   };
 }
 
@@ -237,8 +252,11 @@ export const loadDetail = createServerFn({ method: "GET" })
 
 export const readManifest = createServerFn({ method: "GET" })
   .validator((input: { url: string }) => {
-    const url = String(input?.url ?? "").trim();
-    if (!url.endsWith("manifest.json")) throw new Error("Paste the addon manifest URL.");
+    let url = String(input?.url ?? "").trim();
+    if (url.startsWith("stremio://")) url = `https://${url.slice("stremio://".length)}`;
+    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+    url = url.replace(/^http:\/\//i, "https://");
+    if (!/manifest\.json/i.test(url)) url = `${url.replace(/\/+$/, "")}/manifest.json`;
     return { url: assertSafe(url) };
   })
   .handler(async ({ data }) => {
@@ -250,6 +268,59 @@ export const readManifest = createServerFn({ method: "GET" })
       ? json.resources.map((r) => (typeof r === "string" ? r : String((r as { name?: string }).name || "")))
       : [];
     return { id, name, base, manifestUrl: data.url, resources };
+  });
+
+export const loadCard = createServerFn({ method: "GET" })
+  .validator((input: { type: Kind; id: string }) => {
+    const type = input?.type;
+    const id = String(input?.id ?? "");
+    if ((type !== "movie" && type !== "series" && type !== "anime") || !id || id.length > 80) {
+      throw new Error("Unknown title.");
+    }
+    return { type, id };
+  })
+  .handler(async ({ data }): Promise<Title | null> => {
+    if (data.type === "anime") return null;
+    const json = await getJson(`${CINEMETA}/meta/${data.type}/${encodeURIComponent(data.id)}.json`);
+    const meta = (json.meta || {}) as Record<string, unknown>;
+    return slim(meta, data.type);
+  });
+
+export const loadHomeCatalogs = createServerFn({ method: "POST" })
+  .validator((input: { addons: { name: string; base: string }[] }) => ({
+    addons: (input?.addons ?? []).slice(0, 6).map((a) => ({
+      name: String(a.name || "Addon"),
+      base: String(a.base || ""),
+    })),
+  }))
+  .handler(async ({ data }): Promise<{ title: string; items: Title[] }[]> => {
+    const rows: { title: string; items: Title[] }[] = [];
+    for (const addon of data.addons) {
+      try {
+        const manifest = await getJson(`${addon.base.replace(/\/$/, "")}/manifest.json`, 8000);
+        const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
+        const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { isRequired?: boolean }[] }[])
+          .filter((catalog) => catalog.id && (catalog.type === "movie" || catalog.type === "series"))
+          .filter((catalog) => !(catalog.extra || []).some((extra) => extra.isRequired))
+          .slice(0, 4);
+        for (const catalog of picked) {
+          try {
+            const json = await getJson(
+              `${addon.base.replace(/\/$/, "")}/catalog/${encodeURIComponent(catalog.type || "movie")}/${encodeURIComponent(catalog.id || "")}.json`,
+              8000,
+            );
+            const kind: Kind = catalog.type === "series" ? "series" : "movie";
+            const items = take(json, kind);
+            if (items.length) rows.push({ title: String(catalog.name || catalog.id || addon.name), items });
+          } catch {
+            continue;
+          }
+        }
+      } catch {
+        continue;
+      }
+    }
+    return rows.slice(0, 8);
   });
 
 export const loadStreams = createServerFn({ method: "POST" })

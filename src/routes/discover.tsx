@@ -1,9 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Clapperboard, Flame, Sparkles, SunMedium } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { ContinueCard, HeroSlide, PosterLink, Row } from "@/components/media";
+import { ContinueCard, HeroSlide, Row } from "@/components/media";
 import { Shell } from "@/components/shell";
-import { loadCalendar, loadHome, traktListRows } from "@/lib/media.functions";
+import { loadCalendar, loadCard, loadHome, loadHomeCatalogs, traktListRows } from "@/lib/media.functions";
 import { defaultRows, usePiece, type LayoutMode } from "@/lib/store";
 import type { Title } from "@/lib/types";
 
@@ -56,8 +56,6 @@ function Home() {
   const layout = usePiece((s) => s.layout);
   const progress = usePiece((s) => s.progress);
   const ready = usePiece((s) => s.ready);
-  const ratings = usePiece((s) => s.ratings);
-  const rate = usePiece((s) => s.rate);
   const rowOrder = usePiece((s) => s.rowOrder);
   const setLayout = usePiece((s) => s.setLayout);
   const posterScale = usePiece((s) => s.posterScale);
@@ -70,12 +68,15 @@ function Home() {
   const [studio, setStudio] = useState(false);
   const familyNight = usePiece((s) => s.familyNight);
   const setFamilyNight = usePiece((s) => s.setFamilyNight);
+  const addons = usePiece((s) => s.addons);
+  const removeProgress = usePiece((s) => s.removeProgress);
   const trakt = usePiece((s) => s.trakt);
   const [coming, setComing] = useState<Title[]>([]);
   const [lists, setLists] = useState<{ name: string; items: Title[] }[]>([]);
   const [hero, setHero] = useState(0);
   const [spotlight, setSpotlight] = useState<Title | null>(null);
-  const [ratingFor, setRatingFor] = useState<Title | null>(null);
+  const [card, setCard] = useState<Title | null>(null);
+  const [addonRows, setAddonRows] = useState<{ title: string; items: Title[] }[]>([]);
 
   function preview(item: Title) {
     if (window.matchMedia("(hover: hover)").matches) setSpotlight(item);
@@ -112,6 +113,43 @@ function Home() {
   }, [pool, filter, home]);
 
   const featured = spotlight || slides[hero];
+  const shown = card && featured && card.id === featured.id ? { ...featured, ...card, poster: card.poster || featured.poster } : featured;
+
+  useEffect(() => {
+    if (!featured || featured.type === "anime") {
+      setCard(featured || null);
+      return;
+    }
+    let cancel = false;
+    void loadCard({ data: { type: featured.type, id: featured.id } })
+      .then((row) => {
+        if (!cancel) setCard(row ? { ...featured, ...row } : featured);
+      })
+      .catch(() => {
+        if (!cancel) setCard(featured);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [featured]);
+
+  useEffect(() => {
+    if (!ready || !addons.length) {
+      setAddonRows([]);
+      return;
+    }
+    let cancel = false;
+    void loadHomeCatalogs({ data: { addons: addons.map((addon) => ({ name: addon.name, base: addon.base })) } })
+      .then((rows) => {
+        if (!cancel) setAddonRows(rows);
+      })
+      .catch(() => {
+        if (!cancel) setAddonRows([]);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [ready, addons]);
 
   useEffect(() => {
     setHero(0);
@@ -146,23 +184,12 @@ function Home() {
     return () => window.clearInterval(id);
   }, [slides.length]);
 
-  const forYou = useMemo(() => {
-    const mixed: Title[] = [];
-    const n = Math.max(pool.popularMovies.length, pool.popularSeries.length);
-    for (let i = 0; i < n && mixed.length < 14; i++) {
-      if (filter !== "series" && pool.popularMovies[i]) mixed.push(pool.popularMovies[i]);
-      if (filter !== "movies" && pool.popularSeries[i]) mixed.push(pool.popularSeries[i]);
-    }
-    return dedupe(mixed).slice(0, 14);
-  }, [pool, filter]);
-
-  const unrated = forYou.filter((t) => ratings[t.id] == null).length;
   const order = rowOrder.length ? rowOrder : defaultRows;
   const sections = [
-    filter !== "series" ? { id: "popular-movies", title: "Popular · Movies", items: pool.popularMovies } : null,
-    filter !== "movies" ? { id: "popular-series", title: "Popular · Series", items: pool.popularSeries } : null,
-    filter !== "series" ? { id: "top-movies", title: "Top Rated · Movies", items: pool.topMovies } : null,
-    filter !== "movies" ? { id: "top-series", title: "Top Rated · Series", items: pool.topSeries } : null,
+    filter !== "series" ? { id: "popular-movies", title: "Trending - Movies", items: pool.popularMovies } : null,
+    filter !== "movies" ? { id: "popular-series", title: "Trending - Series", items: pool.popularSeries } : null,
+    filter !== "series" ? { id: "top-movies", title: "Top Rated - Movies", items: pool.topMovies } : null,
+    filter !== "movies" ? { id: "top-series", title: "Top Rated - Series", items: pool.topSeries } : null,
     filter === "all" ? { id: "anime", title: "Trending · Anime", items: pool.anime } : null,
   ]
     .filter((s): s is { id: string; title: string; items: Title[] } => Boolean(s && s.items.length))
@@ -172,6 +199,32 @@ function Home() {
       return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
     });
 
+  if (!ready) {
+    return (
+      <Shell>
+        <main className="grid min-h-screen place-items-center text-sm text-zinc-400">Loading…</main>
+      </Shell>
+    );
+  }
+
+  if (!addons.length) {
+    return (
+      <Shell>
+        <main className="grid min-h-screen place-items-center px-6 text-center">
+          <div className="max-w-md">
+            <h1 className="text-3xl font-extrabold tracking-tight text-white">Add an addon</h1>
+            <p className="mt-3 text-sm leading-relaxed text-zinc-400">
+              Piece View stays empty until a Stremio addon is installed. After that, movies and shows use IMDb artwork, ratings, and descriptions.
+            </p>
+            <Link to="/settings/addons" className="mt-6 inline-flex h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-black">
+              Open addons
+            </Link>
+          </div>
+        </main>
+      </Shell>
+    );
+  }
+
   return (
     <Shell>
       <main className="pb-36">
@@ -179,9 +232,9 @@ function Home() {
           <button
             type="button"
             onClick={() => setStudio((open) => !open)}
-            className="absolute top-4 left-1/2 z-10 hidden -translate-x-1/2 rounded-full border border-line bg-bg/70 px-4 py-1.5 text-sm text-fg backdrop-blur md:inline-flex"
+            className="absolute top-4 right-4 z-10 hidden h-10 rounded-full border border-white/15 bg-black/70 px-4 text-sm text-white md:inline-flex"
           >
-            Home Studio
+            Layout
           </button>
           {studio ? (
             <div className="sheet absolute top-16 right-6 z-20 hidden w-60 rounded-3xl p-3 md:block">
@@ -215,9 +268,12 @@ function Home() {
                 ))}
               </div>
               <button type="button" onClick={resetHome} className="mt-2 w-full py-2 text-sm text-muted">Reset Home</button>
+              <button type="button" onClick={() => setFamilyNight(!familyNight)} className="w-full py-2 text-sm text-fg">
+                Family night {familyNight ? "on" : "off"}
+              </button>
             </div>
           ) : null}
-          {featured ? <HeroSlide item={featured} active align={layout === "classic" ? "center" : "left"} /> : null}
+          {shown ? <HeroSlide item={shown} active align={layout === "classic" ? "center" : "left"} /> : null}
           <div className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5 md:bottom-6">
             {slides.map((slide, i) => (
               <button
@@ -237,20 +293,40 @@ function Home() {
             <h2 className="px-4 text-lg font-semibold text-fg md:px-8">Continue Watching</h2>
             <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
               {progress.map((item) => (
-                <ContinueCard key={`${item.type}-${item.id}`} {...item} />
+                <ContinueCard
+                  key={`${item.type}-${item.id}`}
+                  {...item}
+                  active={item.id === shown?.id}
+                  onRemove={() => removeProgress(item.id, item.type)}
+                />
               ))}
             </div>
           </section>
         ) : null}
 
-        <div className="mt-4 flex gap-3 px-4 text-sm text-fg md:px-8">
-          <Link to="/scout">Scout</Link>
-          <Link to="/calendar">Calendar</Link>
-          <Link to="/sports">Sports</Link>
-          <button type="button" onClick={() => setFamilyNight(!familyNight)} className={familyNight ? "text-fg" : "text-muted"}>
-            Family night {familyNight ? "on" : "off"}
-          </button>
-        </div>
+        {addonRows.length ? (
+          <section className="relative z-10 mt-6">
+            <h2 className="px-4 text-[15px] font-semibold tracking-tight text-white md:px-8">Streaming</h2>
+            <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
+              {addonRows.map((row) => (
+                <button
+                  key={row.title}
+                  type="button"
+                  onClick={() => {
+                    const first = row.items[0];
+                    if (first) setSpotlight(first);
+                  }}
+                  className="grid h-28 w-56 shrink-0 place-items-center rounded-2xl bg-[#161616] px-4 text-center text-xl font-bold tracking-tight text-white"
+                >
+                  {row.title}
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        {addonRows.map((row) => (
+          <Row key={row.title} title={row.title} items={row.items} onPreview={preview} />
+        ))}
         <Row title="Coming up" items={dedupe(coming)} onPreview={preview} />
         {lists.map((list) => (
           <Row key={list.name} title={list.name} items={list.items} onPreview={preview} />
@@ -272,25 +348,6 @@ function Home() {
             );
           })}
         </div>
-
-        <section className="mt-5">
-          <div className="no-scrollbar flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
-            <button
-              onClick={() => setRatingFor(forYou.find((t) => ratings[t.id] == null) || forYou[0] || null)}
-              className="poster relative grid place-items-end bg-surface-2 p-3 text-left"
-            >
-              {unrated > 0 ? (
-                <span className="absolute top-2 right-2 grid h-6 min-w-6 place-items-center rounded-full bg-chip-on px-1 text-xs font-semibold text-chip-on-fg">
-                  {unrated}
-                </span>
-              ) : null}
-              <span className="text-sm font-semibold text-fg">Rate a few</span>
-            </button>
-            {forYou.map((item) => (
-              <PosterLink key={`fy-${item.type}-${item.id}`} item={item} onPreview={preview} />
-            ))}
-          </div>
-        </section>
 
         {sections.map((section) => (
           <Row key={section.id} id={section.id} title={section.title} items={section.items} onPreview={preview} />
@@ -339,53 +396,6 @@ function Home() {
             ))}
           </div>
         </button>
-      ) : null}
-
-      {ratingFor ? (
-        <div className="fixed inset-0 z-50 grid place-items-end bg-bg/70 md:place-items-center">
-          <div className="sheet w-full rounded-t-3xl p-5 md:max-w-sm md:rounded-3xl">
-            <p className="text-xs text-muted">Rate</p>
-            <h2 className="mt-1 font-display text-2xl text-fg">{ratingFor.name}</h2>
-            <div className="mt-4 flex gap-2">
-              {(["love", "like", "no"] as const).map((mark) => (
-                <button
-                  key={mark}
-                  onClick={() => {
-                    usePiece.getState().setTaste(ratingFor, mark);
-                    setRatingFor(null);
-                  }}
-                  className="h-11 flex-1 rounded-full bg-chip text-xs font-semibold text-fg"
-                >
-                  {mark === "no" ? "Not for me" : mark === "love" ? "Love" : "Like"}
-                </button>
-              ))}
-            </div>
-            <div className="mt-4 grid grid-cols-5 gap-2">
-              {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-                <button
-                  key={n}
-                  onClick={() => {
-                    rate(ratingFor.id, n);
-                    setRatingFor(null);
-                  }}
-                  className="h-11 rounded-full bg-chip text-sm font-semibold text-fg"
-                >
-                  {n}
-                </button>
-              ))}
-            </div>
-            <button onClick={() => setRatingFor(null)} className="mt-4 h-11 w-full text-sm text-muted">
-              Not now
-            </button>
-            <Link
-              to="/title/$type/$id"
-              params={{ type: ratingFor.type, id: ratingFor.id }}
-              className="block text-center text-sm text-fg"
-            >
-              Open title
-            </Link>
-          </div>
-        </div>
       ) : null}
     </Shell>
   );

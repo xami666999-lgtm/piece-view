@@ -38,13 +38,18 @@ function CalendarPage() {
   const [cursor, setCursor] = useState(() => new Date());
 
   useEffect(() => {
+    if (!addons.length) {
+      setItems([]);
+      setNote("Add an addon before the schedule shows titles.");
+      return;
+    }
     void loadCalendar({ data: { days: 7 } })
       .then((rows) => {
         setItems(rows);
         setNote(rows.length ? "" : "No upcoming episodes came back.");
       })
       .catch(() => setNote("The schedule did not answer."));
-  }, []);
+  }, [addons.length]);
 
   useEffect(() => {
     if (!addons.length) return;

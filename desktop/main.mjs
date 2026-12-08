@@ -62,6 +62,9 @@ function localSeanimeOrigin(raw) {
   return url.origin;
 }
 
+ipcMain.handle("quit-app", () => {
+  app.quit();
+});
 ipcMain.handle("update-status", () => checkForUpdate());
 ipcMain.handle("install-update", async () => {
   const update = pendingUpdate || (await checkForUpdate());

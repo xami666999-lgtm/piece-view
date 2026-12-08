@@ -1,6 +1,42 @@
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import type { Title } from "@/lib/types";
 import { kindLabel, usePiece } from "@/lib/store";
+
+export function airState(item: Pick<Title, "type" | "status" | "year">) {
+  if (item.type === "movie") return "RELEASED";
+  const status = (item.status || "").toLowerCase();
+  if (status.includes("end")) return "ENDED";
+  if (/continu|return|ongoing|airing/.test(status)) return "ONGOING";
+  if (item.year && /\d{4}\s*[–-]\s*$/.test(item.year)) return "ONGOING";
+  if (item.year && /\d{4}\s*[–-]\s*\d{4}/.test(item.year)) return "ENDED";
+  return "";
+}
+
+export function TitleMark({ name, logo, className = "" }: { name: string; logo?: string; className?: string }) {
+  const [broken, setBroken] = useState(false);
+  if (logo && !broken) {
+    return (
+      <img
+        src={logo}
+        alt={name}
+        onError={() => setBroken(true)}
+        className={`max-h-32 w-auto max-w-[min(100%,36rem)] object-contain object-left md:max-h-40 ${className}`}
+      />
+    );
+  }
+  return <h1 className={`text-4xl font-bold tracking-tight text-white md:text-6xl ${className}`}>{name}</h1>;
+}
+
+export function ImdbMark({ rating }: { rating?: string }) {
+  if (!rating) return null;
+  return (
+    <span className="inline-flex items-center gap-2 text-sm font-semibold text-white">
+      <span className="tabular-nums">{rating}</span>
+      <span className="rounded-[3px] bg-[#f5c518] px-1 py-px text-[11px] leading-none font-black tracking-wide text-black">IMDb</span>
+    </span>
+  );
+}
 
 export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item: Title) => void }) {
   const titlesAsText = usePiece((s) => s.titlesAsText);
@@ -16,22 +52,18 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
       onMouseEnter={() => onPreview?.(item)}
       onFocus={() => onPreview?.(item)}
     >
-      <span className="poster relative block">
+      <span className="poster relative block bg-[#111]">
         {item.poster ? (
           <img src={item.poster} alt="" className="h-full w-full object-cover" />
         ) : (
-          <span className="flex h-full items-end p-2 text-xs text-fg">{item.name}</span>
+          <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
         )}
-        {item.imdbRating ? (
-          <span className="absolute right-1.5 bottom-1.5 hidden rounded bg-bg/80 px-1.5 py-0.5 text-[10px] font-semibold text-fg md:inline">
-            {item.imdbRating}
-          </span>
-        ) : null}
+        <span className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black via-black/80 to-transparent px-2 pt-7 pb-1.5 text-[11px] font-medium text-white">
+          <span className="min-w-0 truncate">{[item.year, item.genres?.[0]].filter(Boolean).join(" | ") || kindLabel(item.type)}</span>
+          {item.imdbRating ? <span className="ml-auto shrink-0 tabular-nums">{item.imdbRating}</span> : null}
+        </span>
       </span>
-      <span className="mt-1 hidden w-[inherit] max-w-full truncate text-[11px] text-muted md:block">
-        {[item.year, item.genres?.[0]].filter(Boolean).join(" · ")}
-      </span>
-      {titlesAsText ? <span className="mt-1 block max-w-36 truncate text-xs text-fg">{item.name}</span> : null}
+      {titlesAsText ? <span className="mt-1 block max-w-36 truncate text-xs text-white">{item.name}</span> : null}
     </Link>
   );
 }
@@ -50,7 +82,11 @@ export function Row({
   if (!items.length) return null;
   return (
     <section id={id} className="mt-7">
-      {title ? <h2 className="px-4 text-lg font-semibold text-fg md:px-8">{title}</h2> : null}
+      {title ? (
+        <div className="flex items-center justify-between px-4 md:px-8">
+          <h2 className="text-[15px] font-semibold tracking-tight text-white">{title}</h2>
+        </div>
+      ) : null}
       <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
         {items.map((item) => (
           <PosterLink key={`${item.type}-${item.id}`} item={item} onPreview={onPreview} />
@@ -69,7 +105,10 @@ export function ContinueCard({
   type,
   id,
   episode,
-  episodesTotal,
+  season,
+  episodeTitle,
+  active,
+  onRemove,
 }: {
   name: string;
   poster?: string;
@@ -79,28 +118,42 @@ export function ContinueCard({
   type: Title["type"];
   id: string;
   episode?: number;
-  episodesTotal?: number;
+  season?: number;
+  episodeTitle?: string;
+  active?: boolean;
+  onRemove?: () => void;
 }) {
   const left = Math.max(0, Math.round((duration - position) / 60));
   const pct = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
-  const label = left >= 60 ? `${Math.floor(left / 60)}h ${left % 60}min left` : `${left}min left`;
-  const epsLeft = episodesTotal && episode ? Math.max(0, episodesTotal - episode) : null;
+  const label = left >= 60 ? `${Math.floor(left / 60)}h ${left % 60}m left` : `${left}m left`;
+  const code = season && episode ? `S${season} E${episode}` : "";
   return (
-    <Link
-      to="/title/$type/$id"
-      params={{ type, id }}
-      className="land block text-left"
-    >
+    <Link to="/title/$type/$id" params={{ type, id }} className={`land block text-left ${active ? "is-on" : ""}`}>
       <img src={background || poster || ""} alt="" className="h-full w-full object-cover" />
-      <span className="absolute top-2 right-2 rounded-full bg-bg px-2 py-1 text-xs font-medium text-fg">
+      {onRemove ? (
+        <button
+          type="button"
+          aria-label={`Remove ${name}`}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onRemove();
+          }}
+          className="absolute top-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-black/70 text-xs text-white"
+        >
+          ×
+        </button>
+      ) : null}
+      <span className="absolute top-2 right-2 rounded-full bg-black/75 px-2 py-1 text-[11px] font-medium text-white">
         {duration > 0 ? label : kindLabel(type)}
-        {epsLeft != null ? ` · ${epsLeft} eps left` : ""}
       </span>
-      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg to-transparent px-3 pt-10 pb-3">
-        <span className="line-clamp-1 text-sm font-semibold text-fg">{name}</span>
+      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent px-3 pt-10 pb-3">
+        {code ? <span className="block text-[11px] text-zinc-300">{code}</span> : null}
+        <span className="line-clamp-1 text-sm font-semibold text-white">{name}</span>
+        {episodeTitle ? <span className="line-clamp-1 text-[11px] text-zinc-400">{episodeTitle}</span> : null}
       </span>
-      <span className="absolute inset-x-0 bottom-0 h-1 bg-line">
-        <span className="block h-full bg-fg" style={{ width: `${pct}%` }} />
+      <span className="absolute inset-x-0 bottom-0 h-0.5 bg-white/20">
+        <span className="block h-full bg-accent" style={{ width: `${pct}%` }} />
       </span>
     </Link>
   );
@@ -116,36 +169,31 @@ export function HeroSlide({
   align?: "left" | "center";
 }) {
   const titlesAsText = usePiece((s) => s.titlesAsText);
+  const state = airState(item);
   if (!active) return null;
   return (
     <div className="absolute inset-0">
       {item.background || item.poster ? (
-        <img src={item.background || item.poster} alt="" className="h-full w-full object-cover object-top" />
+        <img src={item.background || item.poster} alt="" className="h-full w-full object-cover object-[center_20%]" />
       ) : null}
-      <div className="hero-fade absolute inset-0" />
-      <div className={`absolute inset-x-0 bottom-0 px-5 pb-8 md:px-16 md:pb-16 ${align === "left" ? "text-center md:text-left" : "text-center"}`}>
-        <div className={`max-w-xl ${align === "left" ? "mx-auto md:mx-0" : "mx-auto"}`}>
-          {item.logo && !titlesAsText ? (
-            <img src={item.logo} alt={item.name} className={`max-h-28 w-auto object-contain ${align === "left" ? "mx-auto md:mx-0" : "mx-auto"}`} />
+      <div className="absolute inset-0 bg-gradient-to-r from-black via-black/75 to-black/10" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/30" />
+      <div className={`absolute inset-x-0 bottom-16 px-5 md:bottom-24 md:px-14 ${align === "left" ? "text-left" : "text-center"}`}>
+        <div className={`max-w-xl ${align === "center" ? "mx-auto" : ""}`}>
+          {titlesAsText ? (
+            <h1 className="text-4xl font-extrabold tracking-tight text-white md:text-6xl">{item.name}</h1>
           ) : (
-            <h1 className="font-display text-5xl leading-none tracking-tight text-fg uppercase md:text-7xl">
-              {item.name}
-            </h1>
+            <TitleMark name={item.name} logo={item.logo} />
           )}
-          <p className={`mt-3 flex flex-wrap items-center gap-2 text-sm text-fg ${align === "left" ? "justify-center md:justify-start" : "justify-center"}`}>
-            <span>{kindLabel(item.type)}</span>
-            {item.year ? <span>{item.year}</span> : null}
-            {item.runtime ? <span>{item.runtime}</span> : null}
-            {item.imdbRating ? (
-              <span className="rounded bg-badge px-1.5 py-0.5 text-[11px] font-bold text-chip-on-fg">IMDb {item.imdbRating}</span>
-            ) : null}
-            {item.genres?.slice(0, 3).map((genre) => (
-              <span key={genre}>{genre}</span>
-            ))}
+          <p className="mt-3 text-sm text-zinc-200">
+            {[kindLabel(item.type), item.genres?.[0], item.runtime, item.year].filter(Boolean).join(" · ")}
           </p>
-          {item.description ? (
-            <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-muted">{item.description}</p>
-          ) : null}
+          <p className="mt-2 flex flex-wrap items-center gap-2">
+            {item.certification ? <span className="rounded border border-white/40 px-1.5 py-0.5 text-[11px] text-white">{item.certification}</span> : null}
+            {state ? <span className="rounded border border-white/40 px-1.5 py-0.5 text-[11px] tracking-wide text-white">{state}</span> : null}
+            <ImdbMark rating={item.imdbRating} />
+          </p>
+          {item.description ? <p className="mt-3 line-clamp-3 max-w-lg text-sm leading-relaxed text-zinc-300">{item.description}</p> : null}
         </div>
       </div>
     </div>

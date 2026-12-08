@@ -40,13 +40,13 @@ export const defaultSub: SubStyle = {
   outline: true,
   background: "none",
   brightness: 100,
-  font: "Figtree",
+  font: "Inter",
   arabicFont: "Amiri",
   delay: 0,
 };
 
 export const defaultRows = ["popular-movies", "popular-series", "top-movies", "top-series", "anime"];
-export const latinFonts = ["Figtree", "Literata", "Roboto", "Nunito", "Oswald", "Outfit", "Merriweather", "Libre Baskerville", "IBM Plex Sans", "Source Serif 4"];
+export const latinFonts = ["Inter", "Figtree", "Literata", "Roboto", "Nunito", "Oswald", "Outfit", "Merriweather", "Libre Baskerville", "IBM Plex Sans", "Source Serif 4"];
 export const arabicFonts = ["Amiri", "Noto Naskh Arabic", "Noto Sans Arabic", "Cairo", "Tajawal", "Scheherazade New", "Lateef", "Harmattan", "Readex Pro", "IBM Plex Sans Arabic"];
 
 type Profile = {
@@ -74,6 +74,7 @@ type PieceState = {
   inLibrary: (id: string) => boolean;
   progress: Progress[];
   saveProgress: (p: Progress) => void;
+  removeProgress: (id: string, type: Kind) => void;
   ratings: Record<string, number>;
   rate: (id: string, score: number) => void;
   subLang: string;
@@ -171,6 +172,7 @@ export const usePiece = create<PieceState>()(
           const rest = s.progress.filter((x) => !(x.id === p.id && x.type === p.type));
           return { progress: [{ ...p, updatedAt: Date.now() }, ...rest].slice(0, 40) };
         }),
+      removeProgress: (id, type) => set((s) => ({ progress: s.progress.filter((row) => !(row.id === id && row.type === type)) })),
       ratings: {},
       rate: (id, score) => set((s) => ({ ratings: { ...s.ratings, [id]: score } })),
       subLang: "en",
@@ -322,7 +324,7 @@ export const usePiece = create<PieceState>()(
 export function kindLabel(type: Kind) {
   if (type === "series") return "Series";
   if (type === "anime") return "Anime";
-  return "Film";
+  return "Movie";
 }
 
 export function fileLike(url: string) {

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { PosterLink } from "@/components/media";
 import { Shell } from "@/components/shell";
 import { searchTitles } from "@/lib/media.functions";
+import { usePiece } from "@/lib/store";
 import type { Title } from "@/lib/types";
 
 export const Route = createFileRoute("/search")({
@@ -16,9 +17,16 @@ function SearchPage() {
   const [hits, setHits] = useState<Title[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const addons = usePiece((s) => s.addons);
+  const ready = usePiece((s) => s.ready);
 
   async function run(value: string) {
     const query = value.trim();
+    if (!addons.length) {
+      setHits([]);
+      setNote("Add an addon before search can show titles.");
+      return;
+    }
     if (query.length < 1) {
       setHits([]);
       setNote("");
@@ -41,7 +49,15 @@ function SearchPage() {
     <Shell>
       <main className="px-4 pt-8 pb-40 md:px-8">
         <h1 className="text-2xl font-semibold text-fg">Search</h1>
-        {!hits.length && !busy ? (
+        {!addons.length && ready ? (
+          <div className="mt-10 max-w-sm">
+            <p className="text-sm text-zinc-400">No movies or shows until an addon is installed.</p>
+            <Link to="/settings/addons" className="mt-4 inline-flex h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-black">
+              Open addons
+            </Link>
+          </div>
+        ) : null}
+        {addons.length && !hits.length && !busy ? (
           <div className="grid min-h-[40vh] place-items-center text-center">
             <div>
               <SearchIcon className="mx-auto text-muted" />
@@ -67,7 +83,7 @@ function SearchPage() {
         <button
           type="button"
           aria-label="Back"
-          onClick={() => navigate({ to: "/" })}
+          onClick={() => navigate({ to: "/discover" })}
           className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-line bg-surface text-fg"
         >
           ←

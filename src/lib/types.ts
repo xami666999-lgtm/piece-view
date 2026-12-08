@@ -13,6 +13,8 @@ export type Title = {
   year?: string;
   runtime?: string;
   episodes?: number;
+  status?: string;
+  certification?: string;
 };
 
 export type Episode = {

@@ -16,4 +16,7 @@ contextBridge.exposeInMainWorld("pieceViewDesktop", {
   seanime(request) {
     return ipcRenderer.invoke("seanime", request);
   },
+  quit() {
+    return ipcRenderer.invoke("quit-app");
+  },
 });

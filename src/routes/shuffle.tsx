@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
 import { loadHome } from "@/lib/media.functions";
@@ -11,6 +11,8 @@ export const Route = createFileRoute("/shuffle")({
 
 function ShufflePage() {
   const progress = usePiece((s) => s.progress);
+  const addons = usePiece((s) => s.addons);
+  const ready = usePiece((s) => s.ready);
   const [pool, setPool] = useState<Title[]>([]);
   const [pick, setPick] = useState<Title | null>(null);
   const [seen, setSeen] = useState<string[]>([]);
@@ -18,9 +20,10 @@ function ShufflePage() {
   const [genre, setGenre] = useState("Any");
   const [year, setYear] = useState("");
   const [skipWatched, setSkipWatched] = useState(false);
-  const [note, setNote] = useState("Loading catalogs…");
+  const [note, setNote] = useState("");
 
   useEffect(() => {
+    if (!ready || !addons.length) return;
     void loadHome()
       .then((home) => {
         const rows = [...home.popularMovies, ...home.popularSeries, ...home.topMovies, ...home.topSeries, ...home.anime];
@@ -30,7 +33,7 @@ function ShufflePage() {
         setPick(unique[Math.floor(Math.random() * unique.length)] || null);
       })
       .catch(() => setNote("The catalogs did not load."));
-  }, []);
+  }, [ready, addons.length]);
 
   function next() {
     const watched = new Set(progress.filter((item) => item.duration > 0 && item.position / item.duration > 0.9).map((item) => item.id));
@@ -56,9 +59,18 @@ function ShufflePage() {
     <Shell>
       <main className="mx-auto max-w-3xl px-4 pt-8 pb-32">
         <h1 className="text-3xl font-semibold text-fg">Shuffle</h1>
-        <p className="mt-2 text-sm text-muted">Picks one title from the catalogs already on Home. It does not leave this app to find something else.</p>
-        {note ? <p className="mt-4 text-sm text-muted">{note}</p> : null}
-        {pick ? (
+        {ready && !addons.length ? (
+          <div className="mt-8">
+            <p className="text-sm text-zinc-400">Shuffle stays empty until an addon is installed.</p>
+            <Link to="/settings/addons" className="mt-4 inline-flex h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-black">
+              Open addons
+            </Link>
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-muted">Picks one title from the catalogs already on Home.</p>
+        )}
+        {addons.length && note ? <p className="mt-4 text-sm text-muted">{note}</p> : null}
+        {addons.length && pick ? (
           <article className="relative mt-6 overflow-hidden rounded-3xl border border-line bg-surface">
             {pick.background || pick.poster ? <img src={pick.background || pick.poster} alt="" className="h-56 w-full object-cover" /> : null}
             <div className="p-4">

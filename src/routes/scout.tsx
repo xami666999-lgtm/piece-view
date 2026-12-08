@@ -18,6 +18,7 @@ function ScoutPage() {
   const scoutNote = usePiece((s) => s.scoutNote);
   const setScoutNote = usePiece((s) => s.setScoutNote);
   const library = usePiece((s) => s.library);
+  const addons = usePiece((s) => s.addons);
   const navigate = useNavigate();
   const [sentence, setSentence] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,6 +29,11 @@ function ScoutPage() {
   const shows = library.filter((item) => item.type !== "movie");
 
   async function ask() {
+    if (!addons.length) {
+      setNote("Add an addon before Scout can suggest a film or show.");
+      setPicks([]);
+      return;
+    }
     setBusy(true);
     setNote("");
     try {

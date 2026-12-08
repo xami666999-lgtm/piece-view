@@ -27,13 +27,18 @@ function AddonsPage() {
   const inApp = Boolean(desktop());
 
   async function install() {
+    const raw = url.trim();
+    if (!raw) {
+      setNote("Paste a manifest link first.");
+      return;
+    }
     setBusy(true);
     setNote("");
     try {
-      const manifest = await readManifest({ data: { url: url.trim() } });
-      addAddon(manifest);
+      const next = await readManifest({ data: { url: raw } });
+      addAddon(next);
       setUrl("");
-      setNote(`${manifest.name} is installed.`);
+      setNote(`${next.name} is installed. Home can load now.`);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not install that addon.");
     } finally {
@@ -49,14 +54,17 @@ function AddonsPage() {
         </Link>
         <h1 className="mt-3 text-2xl font-semibold text-fg">Addons</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          Home catalogs come from Cinemeta and AniList. Paste a Stremio manifest URL to add streams. Nothing is bundled
-          for you.
+          Paste a Stremio manifest link. A full address or one ending in manifest.json both work. Home stays empty until
+          this list has something in it. Movies and shows then use IMDb artwork and ratings.
         </p>
         <label className="mt-5 block text-sm text-muted">
           Manifest URL
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") void install();
+            }}
             placeholder="https://…/manifest.json"
             className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-sm text-fg outline-none"
           />
