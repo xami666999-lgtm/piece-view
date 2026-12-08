@@ -244,7 +244,7 @@ function AnilistGate() {
     try {
       const bridge = desktop();
       if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
-      const result = await bridge.anilistOAuth({ clientId: client.id, clientSecret: "" });
+      const result = await bridge.anilistOAuth({ clientId: client.id, clientSecret: client.secret });
       if (result?.token) await finish(result.token);
       else setNote("AniList did not return a token.");
     } catch (err) {
@@ -324,8 +324,18 @@ function AnilistGate() {
                 className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
               />
             </label>
+            <label className="mt-4 block text-sm text-zinc-300">
+              AniList Client Secret
+              <input
+                value={client.secret}
+                onChange={(e) => setClient({ ...client, secret: e.target.value })}
+                type="password"
+                required
+                className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
+              />
+            </label>
             <p className="mt-2 text-xs text-zinc-500">
-              One-time setup: create a client at anilist.co/settings/developer. Set the Redirect URL to https://anilist.co/api/v2/oauth/pin and paste the Client ID here.
+              One-time: create a client at anilist.co/settings/developer. Set the Redirect URL to exactly http://127.0.0.1:48921/callback then paste the Client ID and Secret.
             </p>
             <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
               {busy ? "Waiting for AniList…" : "Sign in with AniList"}
@@ -378,7 +388,7 @@ function AnilistGate() {
             className="mt-2 h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
           />
           <button type="button" onClick={() => void openStremio()} className="mt-3 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white">
-            {stremioBusy ? "Waiting for Stremio…" : "Sign in with Stremio in browser"}
+            Open Stremio in browser
           </button>
           <button type="button" onClick={(e) => void connectStremio(e)} disabled={stremioBusy} className="mt-2 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
             {stremioBusy ? "Connecting…" : "Sign in with Stremio"}
