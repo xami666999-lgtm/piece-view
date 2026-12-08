@@ -60,31 +60,28 @@ async function autoInstall() {
   const update = pendingUpdate;
   if (!update?.url) return;
   try {
-    console.log("downloading update", update.version);
+    win?.webContents.send("update-available", { version: update.version, status: "downloading" });
     const response = await fetch(update.url, { headers: { "user-agent": "PieceView" } });
-    if (!response.ok || !response.body) {
-      console.log("download failed", response.status);
-      return;
-    }
+    if (!response.ok || !response.body) return;
     const file = path.join(app.getPath("temp"), update.name || "PieceView-Setup.exe");
     await pipeline(Readable.fromWeb(response.body), createWriteStream(file));
-    console.log("downloaded", file);
+    win?.webContents.send("update-available", { version: update.version, status: "installing" });
     const bat = path.join(app.getPath("temp"), "piece-view-update.bat");
     const exe = process.execPath;
+    // Wait 5 seconds for the app to fully exit, then install silently and relaunch.
     const content = [
       "@echo off",
-      "timeout /t 3 /nobreak >nul",
+      "timeout /t 5 /nobreak >nul",
       `start "" /wait "${file}" /S`,
+      "timeout /t 2 /nobreak >nul",
       `start "" "${exe}"`,
     ].join("\r\n");
     const fs = await import("node:fs/promises");
     await fs.writeFile(bat, content, "utf8");
     const child = spawn("cmd.exe", ["/c", bat], { detached: true, stdio: "ignore", windowsHide: true });
     child.unref();
-    console.log("launching installer");
-    setTimeout(() => app.quit(), 800);
-  } catch (err) {
-    console.log("auto install error", err);
+    setTimeout(() => app.quit(), 500);
+  } catch {
     // keep the banner so the user can retry
   }
 }
@@ -310,8 +307,9 @@ if (!gotLock) {
       startServer(port);
       ensureDesktopShortcut();
       await openWindow(`http://127.0.0.1:${port}/discover`);
-      setTimeout(() => void checkForUpdate(), 3000);
-      setInterval(() => void checkForUpdate(), 5 * 60 * 1000);
+      setTimeout(() => void checkForUpdate(), 2000);
+      setInterval(() => void checkForUpdate(), 2 * 60 * 1000);
+      win?.on("focus", () => void checkForUpdate());
     } catch (error) {
       dialog.showErrorBox("Piece View", error instanceof Error ? error.message : "Could not open Piece View.");
       app.quit();

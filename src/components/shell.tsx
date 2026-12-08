@@ -36,7 +36,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const setUnlocked = usePiece((s) => s.setUnlocked);
   const [update, setUpdate] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
-  const [updateNote, setUpdateNote] = useState("");
+  const [updateStatus, setUpdateStatus] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -50,7 +50,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
     void bridge.updateStatus().then((info) => {
       if (info?.version) setUpdate(info.version);
     });
-    const off = bridge.onUpdate?.((info) => setUpdate(info.version));
+    const off = bridge.onUpdate?.((info) => {
+      setUpdate(info.version);
+      if (info.status) setUpdateStatus(info.status);
+      if (info.status === "installing") setUpdating(true);
+    });
     return () => {
       live = false;
       off?.();
@@ -64,7 +68,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <AnilistGate />
         {update ? (
           <div className="fixed top-3 right-3 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
-            <span className="font-semibold">{updating ? `Updating to ${update}…` : `Update ${update} ready`}</span>
+            <span className="font-semibold">{updateStatus === "downloading" ? `Downloading ${update}…` : updateStatus === "installing" ? `Installing ${update}…` : `Update ${update} ready`}</span>
             <button
               type="button"
               disabled={updating}
@@ -113,7 +117,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <div className="md:pl-[4.75rem]">{children}</div>
       {update ? (
         <div className="fixed top-3 right-3 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
-          <span className="font-semibold">{updating ? `Updating to ${update}…` : `Update ${update} ready`}</span>
+          <span className="font-semibold">{updateStatus === "downloading" ? `Downloading ${update}…` : updateStatus === "installing" ? `Installing ${update}…` : `Update ${update} ready`}</span>
           <button
             type="button"
             disabled={updating}

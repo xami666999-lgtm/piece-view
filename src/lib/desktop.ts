@@ -1,4 +1,4 @@
-export type DesktopUpdate = { version: string };
+export type DesktopUpdate = { version: string; status?: string };
 
 export type SeanimeRequest = {
   url: string;
