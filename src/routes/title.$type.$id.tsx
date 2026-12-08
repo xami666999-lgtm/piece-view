@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
 import { loadDetail, loadStreams, resolveDebrid, searchTitles } from "@/lib/media.functions";
 import { fileLike, kindLabel, usePiece } from "@/lib/store";
+import { seanimeEpisodeSources } from "@/lib/seanime";
 import type { Kind, StreamHit, Title } from "@/lib/types";
 
 export const Route = createFileRoute("/title/$type/$id")({
@@ -37,6 +38,7 @@ function TitlePage() {
   const setTaste = usePiece((s) => s.setTaste);
   const saveProgress = usePiece((s) => s.saveProgress);
   const prefetch = usePiece((s) => s.prefetch);
+  const seanime = usePiece((s) => s.seanime);
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [open, setOpen] = useState(false);
   const [streams, setStreams] = useState<StreamHit[] | null>(null);
@@ -83,8 +85,22 @@ function TitlePage() {
         },
       });
       usePiece.getState().setAddonHealth(pack.health);
-      setStreams(pack.streams);
-      return pack.streams;
+      let hits = pack.streams;
+      const link = usePiece.getState().seanime;
+      const mediaId = Number(detail.id);
+      const episode = Number(String(forId).split(":").pop()) || 1;
+      if (detail.type === "anime" && link && mediaId) {
+        const extra = await seanimeEpisodeSources({
+          url: link.url,
+          token: link.token,
+          mediaId,
+          episode,
+          query: detail.name,
+        }).catch(() => []);
+        hits = [...extra, ...hits];
+      }
+      setStreams(hits);
+      return hits;
     } catch {
       setStreams([]);
       return [];
@@ -94,11 +110,11 @@ function TitlePage() {
   }
 
   useEffect(() => {
-    if (!prefetch || !addons.length) return;
+    if (!prefetch || (!addons.length && !seanime)) return;
     void sources();
     // Prefetch once per title so Play can start from sources already found.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail.id, prefetch]);
+  }, [detail.id, prefetch, seanime, addons.length]);
 
   async function unlock(hit: StreamHit) {
     const keys = usePiece.getState().debrid;

@@ -122,6 +122,8 @@ type PieceState = {
   stremio: { email: string; authKey: string } | null;
   setStremio: (v: PieceState["stremio"]) => void;
   importStremio: (pull: { library: Title[]; progress: Progress[] }) => void;
+  seanime: { url: string; token: string } | null;
+  setSeanime: (v: PieceState["seanime"]) => void;
   resetHome: () => void;
   rowOrder: string[];
   moveRow: (id: string, dir: -1 | 1) => void;
@@ -238,6 +240,8 @@ export const usePiece = create<PieceState>()(
           prog.sort((a, b) => b.updatedAt - a.updatedAt);
           return { library: lib.slice(0, 400), progress: prog.slice(0, 40) };
         }),
+      seanime: null,
+      setSeanime: (seanime) => set({ seanime }),
       resetHome: () => set({ layout: "cinema", posterScale: 100, rowOrder: [...defaultRows] }),
       rowOrder: [...defaultRows],
       moveRow: (id, dir) =>
@@ -303,6 +307,7 @@ export const usePiece = create<PieceState>()(
         downloads: s.downloads,
         trakt: s.trakt,
         stremio: s.stremio,
+        seanime: s.seanime,
         rowOrder: s.rowOrder,
         tvFavs: s.tvFavs,
         tvRecent: s.tvRecent,

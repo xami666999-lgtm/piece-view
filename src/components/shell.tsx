@@ -1,6 +1,7 @@
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { Bookmark, Cast, ChevronLeft, Dices, Download, House, Search, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
+import { desktop } from "@/lib/desktop";
 import { usePiece } from "@/lib/store";
 
 const rail = [
@@ -29,12 +30,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const pin = profile?.pin;
   const unlocked = usePiece((s) => s.unlocked);
   const setUnlocked = usePiece((s) => s.setUnlocked);
+  const [update, setUpdate] = useState<string | null>(null);
+  const [updating, setUpdating] = useState(false);
 
   useEffect(() => {
     void usePiece.persist.rehydrate();
     setReady(true);
     const p = usePiece.getState().profile?.pin;
     if (p) setUnlocked(false);
+    const bridge = desktop();
+    if (!bridge?.updateStatus) return;
+    void bridge.updateStatus().then((info) => {
+      if (info?.version) setUpdate(info.version);
+    });
+    return bridge.onUpdate?.((info) => setUpdate(info.version));
   }, [setReady, setUnlocked]);
 
   return (
@@ -62,6 +71,26 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </Link>
 
       <div className="md:pl-[4.75rem]">{children}</div>
+      {update ? (
+        <div className="fixed top-3 right-3 z-40 flex max-w-sm items-center gap-3 rounded-full border border-line bg-surface px-4 py-2 text-sm text-fg shadow-lg">
+          <span>Piece View {update} is ready.</span>
+          <button
+            type="button"
+            disabled={updating}
+            onClick={() => {
+              setUpdating(true);
+              void desktop()
+                ?.installUpdate?.()
+                .then((result) => {
+                  if (!result?.ok) setUpdating(false);
+                });
+            }}
+            className="rounded-full bg-chip-on px-3 py-1 text-xs font-semibold text-chip-on-fg disabled:opacity-60"
+          >
+            {updating ? "Installing…" : "Update"}
+          </button>
+        </div>
+      ) : null}
 
       <nav className="fixed inset-x-3 bottom-3 z-30 md:hidden">
         <div className="dock flex h-16 items-center justify-around rounded-full px-1">

@@ -1,7 +1,10 @@
-import { app, BrowserWindow, dialog } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { spawn, execFile } from "node:child_process";
+import { createWriteStream } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
 const START_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype html>
@@ -12,6 +15,92 @@ const START_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype
 
 let server;
 let win;
+let pendingUpdate = null;
+
+function newerVersion(latest, current) {
+  const parts = (value) => String(value).replace(/^v/i, "").split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const next = parts(latest);
+  const now = parts(current);
+  for (let i = 0; i < 3; i += 1) {
+    if ((next[i] || 0) !== (now[i] || 0)) return (next[i] || 0) > (now[i] || 0);
+  }
+  return false;
+}
+
+async function checkForUpdate() {
+  if (!app.isPackaged || pendingUpdate) return pendingUpdate;
+  try {
+    const response = await fetch("https://api.github.com/repos/xami666999-lgtm/piece-view/releases/latest", {
+      headers: { accept: "application/vnd.github+json", "user-agent": "PieceView" },
+    });
+    if (!response.ok) return null;
+    const release = await response.json();
+    const tag = String(release.tag_name || "");
+    if (!newerVersion(tag, app.getVersion())) return null;
+    const asset = (release.assets || []).find((item) => String(item.name || "").endsWith(".exe"));
+    if (!asset?.browser_download_url) return null;
+    pendingUpdate = { version: tag.replace(/^v/i, ""), url: asset.browser_download_url, name: asset.name };
+    win?.webContents.send("update-available", { version: pendingUpdate.version });
+    return { version: pendingUpdate.version };
+  } catch {
+    return null;
+  }
+}
+
+function localSeanimeOrigin(raw) {
+  const url = new URL(String(raw || ""));
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Seanime address is not valid.");
+  const host = url.hostname.toLowerCase();
+  const privateHost =
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    /^10\.\d+\.\d+\.\d+$/.test(host) ||
+    /^192\.168\.\d+\.\d+$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+$/.test(host);
+  if (!privateHost) throw new Error("Seanime has to be on this computer or your home network.");
+  return url.origin;
+}
+
+ipcMain.handle("update-status", () => checkForUpdate());
+ipcMain.handle("install-update", async () => {
+  const update = pendingUpdate || (await checkForUpdate());
+  if (!update?.url) return { ok: false, error: "No update is waiting." };
+  try {
+    const response = await fetch(update.url, { headers: { "user-agent": "PieceView" } });
+    if (!response.ok || !response.body) return { ok: false, error: "The update could not be downloaded." };
+    const file = path.join(app.getPath("temp"), update.name || "PieceView-Setup.exe");
+    await pipeline(Readable.fromWeb(response.body), createWriteStream(file));
+    const installer = spawn(file, ["/S"], { detached: true, stdio: "ignore" });
+    installer.unref();
+    setTimeout(() => app.quit(), 400);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "The update could not be installed." };
+  }
+});
+ipcMain.handle("seanime", async (_event, request) => {
+  const origin = localSeanimeOrigin(request?.url);
+  const route = String(request?.path || "");
+  if (!route.startsWith("/api/v1/extensions/") && !route.startsWith("/api/v1/onlinestream/") && route !== "/api/v1/status") {
+    throw new Error("That Seanime request is not allowed.");
+  }
+  const headers = { accept: "application/json", "content-type": "application/json" };
+  if (request?.token) headers["X-Seanime-Token"] = String(request.token);
+  const response = await fetch(`${origin}${route}`, {
+    method: request?.body === undefined ? "GET" : "POST",
+    headers,
+    body: request?.body === undefined ? undefined : JSON.stringify(request.body),
+    signal: AbortSignal.timeout(20000),
+  });
+  const json = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = json && typeof json === "object" && "error" in json ? String(json.error) : `Seanime answered ${response.status}`;
+    throw new Error(message);
+  }
+  if (json && typeof json === "object" && "data" in json) return json.data;
+  return json;
+});
 
 function ensureDesktopShortcut() {
   if (process.platform !== "win32" || !app.isPackaged) return;
@@ -116,6 +205,7 @@ if (!gotLock) {
       startServer(port);
       ensureDesktopShortcut();
       await openWindow(`http://127.0.0.1:${port}/discover`);
+      void checkForUpdate();
     } catch (error) {
       dialog.showErrorBox("Piece View", error instanceof Error ? error.message : "Could not open Piece View.");
       app.quit();

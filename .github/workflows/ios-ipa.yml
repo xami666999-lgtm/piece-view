@@ -79,7 +79,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if ! gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "The iPhone app opens the player, not the download page. The package is unsigned."
+            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "The iPhone app opens the player. An unsigned iPhone app cannot replace itself, so iPhone updates stay on the download page."
           fi
           gh release upload "v$VERSION" PieceView-*-unsigned.ipa --clobber
         env:

@@ -1,3 +1,19 @@
-const { contextBridge } = require("electron");
+const { contextBridge, ipcRenderer } = require("electron");
 
-contextBridge.exposeInMainWorld("pieceViewDesktop", { app: "Piece View" });
+contextBridge.exposeInMainWorld("pieceViewDesktop", {
+  app: "Piece View",
+  onUpdate(callback) {
+    const listener = (_event, info) => callback(info);
+    ipcRenderer.on("update-available", listener);
+    return () => ipcRenderer.removeListener("update-available", listener);
+  },
+  updateStatus() {
+    return ipcRenderer.invoke("update-status");
+  },
+  installUpdate() {
+    return ipcRenderer.invoke("install-update");
+  },
+  seanime(request) {
+    return ipcRenderer.invoke("seanime", request);
+  },
+});
