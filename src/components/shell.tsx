@@ -213,15 +213,15 @@ function AnilistGate() {
     });
   }
 
-  async function connectOAuth(event: React.FormEvent) {
+  async function openPin(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     setNote("");
     try {
       const bridge = desktop();
       if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
-      const { token } = await bridge.anilistOAuth({ clientId: client.id, clientSecret: client.secret });
-      await finish(token);
+      await bridge.anilistOAuth({ clientId: client.id, clientSecret: "" });
+      setNote("AniList opened. Copy the token from that page and paste it below.");
     } catch (err) {
       setNote(err instanceof Error ? err.message : "AniList sign-in failed.");
     } finally {
@@ -244,7 +244,7 @@ function AnilistGate() {
 
   return (
     <main className="grid min-h-screen place-items-center bg-black px-6 text-white">
-      <form onSubmit={(event) => void (inApp ? connectOAuth(event) : connectToken(event))} className="w-full max-w-md">
+      <form onSubmit={(event) => void (inApp ? openPin(event) : connectToken(event))} className="w-full max-w-md">
         <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in with AniList</h1>
         <p className="mt-2 text-sm leading-relaxed text-zinc-400">
@@ -261,21 +261,22 @@ function AnilistGate() {
                 className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
               />
             </label>
+            <p className="mt-2 text-xs text-zinc-500">
+              Create one at anilist.co/settings/developer. Set the Redirect URL to https://anilist.co/api/v2/oauth/pin
+            </p>
+            <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
+              {busy ? "Opening…" : "Open AniList"}
+            </button>
             <label className="mt-4 block text-sm text-zinc-300">
-              AniList Client Secret
+              Paste the token from AniList
               <input
-                value={client.secret}
-                onChange={(e) => setClient({ ...client, secret: e.target.value })}
-                type="password"
-                required
+                value={tokenPaste}
+                onChange={(e) => setTokenPaste(e.target.value)}
                 className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
               />
             </label>
-            <p className="mt-2 text-xs text-zinc-500">
-              Create one at anilist.co/settings/developer. Set the redirect URL to any localhost address — Piece View uses a temporary one.
-            </p>
-            <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
-              {busy ? "Waiting for AniList…" : "Sign in with AniList"}
+            <button type="button" disabled={busy || !tokenPaste.trim()} onClick={(e) => void connectToken(e)} className="mt-3 h-12 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
+              {busy ? "Checking…" : "Connect account"}
             </button>
           </>
         ) : (

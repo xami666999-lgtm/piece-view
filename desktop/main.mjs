@@ -120,61 +120,12 @@ ipcMain.handle("seanime", async (_event, request) => {
 
 ipcMain.handle("anilist-oauth", async (_event, input) => {
   const clientId = String(input?.clientId || "").trim();
-  const clientSecret = String(input?.clientSecret || "").trim();
-  if (!clientId || !clientSecret) throw new Error("Add an AniList Client ID and Client Secret first.");
-  const port = await freePort();
-  const redirect = `http://127.0.0.1:${port}/callback`;
+  if (!clientId) throw new Error("Add an AniList Client ID first.");
   const auth = new URL("https://anilist.co/api/v2/oauth/authorize");
   auth.searchParams.set("client_id", clientId);
-  auth.searchParams.set("redirect_uri", redirect);
-  auth.searchParams.set("response_type", "code");
-  return new Promise((resolve, reject) => {
-    const server = http.createServer(async (req, res) => {
-      const url = new URL(req.url || "/", `http://127.0.0.1:${port}`);
-      if (url.pathname !== "/callback") {
-        res.writeHead(404);
-        res.end();
-        return;
-      }
-      const code = url.searchParams.get("code");
-      const error = url.searchParams.get("error");
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end("<!doctype html><title>Piece View</title><body style=\"margin:0;background:#000;color:#fff;font-family:system-ui;display:grid;height:100vh;place-items:center\"><p>You can close this tab and return to Piece View.</p></body>");
-      server.close();
-      if (error || !code) {
-        reject(new Error(error || "AniList did not return a code."));
-        return;
-      }
-      try {
-        const tokenRes = await fetch("https://anilist.co/api/v2/oauth/token", {
-          method: "POST",
-          headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({
-            grant_type: "authorization_code",
-            client_id: clientId,
-            client_secret: clientSecret,
-            redirect_uri: redirect,
-            code,
-          }),
-        });
-        const tokenJson = await tokenRes.json().catch(() => ({}));
-        if (!tokenRes.ok || !tokenJson.access_token) {
-          reject(new Error(tokenJson.error_description || tokenJson.error || "AniList did not give a token."));
-          return;
-        }
-        resolve({ token: String(tokenJson.access_token) });
-      } catch (err) {
-        reject(err);
-      }
-    });
-    server.listen(port, "127.0.0.1", () => {
-      void shell.openExternal(auth.toString());
-    });
-    setTimeout(() => {
-      server.close();
-      reject(new Error("AniList sign-in timed out."));
-    }, 180000);
-  });
+  auth.searchParams.set("response_type", "token");
+  await shell.openExternal(auth.toString());
+  return { opened: true };
 });
 
 function ensureDesktopShortcut() {
