@@ -1,4 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { ReleaseList } from "@/components/release-list";
 import { SiteFrame } from "@/components/site-frame";
 import { knownReleases } from "@/lib/releases";
@@ -15,9 +16,19 @@ export const Route = createFileRoute("/")({
   component: DownloadSite,
 });
 
+function installedApp() {
+  if (typeof navigator !== "undefined" && /Electron/i.test(navigator.userAgent)) return true;
+  const native = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return Boolean(native?.isNativePlatform?.());
+}
+
 function DownloadSite() {
+  const navigate = useNavigate();
   const { releases } = Route.useLoaderData();
   const latest = releases[0] || knownReleases[0];
+  useEffect(() => {
+    if (installedApp()) navigate({ to: "/discover", replace: true });
+  }, [navigate]);
   return (
     <SiteFrame>
       <section className="site-hero">

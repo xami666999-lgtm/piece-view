@@ -115,7 +115,7 @@ if (!gotLock) {
       const port = await freePort();
       startServer(port);
       ensureDesktopShortcut();
-      await openWindow(`http://127.0.0.1:${port}`);
+      await openWindow(`http://127.0.0.1:${port}/discover`);
     } catch (error) {
       dialog.showErrorBox("Piece View", error instanceof Error ? error.message : "Could not open Piece View.");
       app.quit();
