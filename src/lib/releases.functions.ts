@@ -3,6 +3,11 @@ import { knownReleases, type SiteRelease } from "./releases";
 
 let cached: { at: number; rows: SiteRelease[] } | null = null;
 
+function versionRank(tag: string) {
+  const parts = tag.replace(/^v/i, "").split(".");
+  return parts.reduce((total, part) => total * 1000 + (Number.parseInt(part, 10) || 0), 0);
+}
+
 export const loadReleases = createServerFn({ method: "GET" }).handler(async (): Promise<SiteRelease[]> => {
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.rows;
   try {
@@ -34,7 +39,9 @@ export const loadReleases = createServerFn({ method: "GET" }).handler(async (): 
       });
     }
     const seen = new Set(rows.map((row) => row.tag));
-    const merged = [...rows, ...knownReleases.filter((row) => !seen.has(row.tag))];
+    const merged = [...rows, ...knownReleases.filter((row) => !seen.has(row.tag))].sort(
+      (a, b) => versionRank(b.tag) - versionRank(a.tag),
+    );
     cached = { at: Date.now(), rows: merged };
     return merged;
   } catch {
