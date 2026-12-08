@@ -181,7 +181,7 @@ export function HeroSlide({
       ) : null}
       <div className="absolute inset-0 bg-gradient-to-r from-black via-black/75 to-black/10" />
       <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/30" />
-      <div className={`absolute inset-x-0 bottom-16 px-5 md:bottom-24 md:px-14 ${align === "left" ? "text-left" : "text-center"}`}>
+      <div className={`absolute inset-x-0 top-0 px-5 pt-8 md:px-14 md:pt-12 ${align === "left" ? "text-left" : "text-center"}`}>
         <div className={`max-w-xl ${align === "center" ? "mx-auto" : ""}`}>
           {titlesAsText ? (
             <h1 className="text-4xl font-extrabold tracking-tight text-white md:text-6xl">{item.name}</h1>

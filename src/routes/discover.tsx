@@ -302,7 +302,7 @@ function Home() {
               </button>
             </div>
           ) : null}
-          {shown ? <HeroSlide item={shown} active align={layout === "classic" ? "center" : "left"} /> : null}
+          {shown ? <HeroSlide item={shown} active align="left" /> : null}
           <div className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5 md:bottom-6">
             {slides.map((slide, i) => (
               <button

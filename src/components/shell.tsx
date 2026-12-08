@@ -1,5 +1,5 @@
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { Blocks, Bookmark, Cast, ChevronLeft, Dices, Download, House, Power, Search, Settings } from "lucide-react";
+import { Blocks, Bookmark, Cast, ChevronLeft, Dices, Download, House, Power, Search, Settings, Trophy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { desktop } from "@/lib/desktop";
 import { anilistViewer } from "@/lib/media.functions";
@@ -11,6 +11,7 @@ const rail = [
   { to: "/search", label: "Search", icon: Search },
   { to: "/shuffle", label: "Shuffle", icon: Dices },
   { to: "/library", label: "Library", icon: Bookmark },
+  { to: "/sports", label: "Sports", icon: Trophy },
   { to: "/downloads", label: "Downloads", icon: Download },
   { to: "/settings/addons", label: "Addons", icon: Blocks },
   { to: "/settings", label: "Settings", icon: Settings },
@@ -91,7 +92,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </>
     );
   }
-  if (!addons.length && !path.startsWith("/settings") && path !== "/downloads") {
+  if (!addons.length && !path.startsWith("/settings") && path !== "/downloads" && path !== "/sports") {
     return (
       <main className="grid min-h-screen place-items-center bg-black px-6 text-center text-white">
         <div className="max-w-md">
@@ -100,9 +101,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <p className="mt-3 text-sm leading-relaxed text-zinc-400">
             Nothing from the catalogs shows until a Stremio addon is installed.
           </p>
-          <Link to="/settings/addons" className="mt-6 inline-flex h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-black">
-            Open addons
-          </Link>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <Link to="/settings/addons" className="inline-flex h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-black">
+              Open addons
+            </Link>
+            <Link to="/sports" className="inline-flex h-11 items-center rounded-xl border border-white/20 px-5 text-sm font-semibold text-white">
+              Sports schedule
+            </Link>
+          </div>
         </div>
       </main>
     );
@@ -203,7 +209,7 @@ function RailLink({
   icon: Icon,
   active,
 }: {
-  to: "/discover" | "/search" | "/shuffle" | "/library" | "/downloads" | "/settings" | "/settings/addons";
+  to: "/discover" | "/search" | "/shuffle" | "/library" | "/sports" | "/downloads" | "/settings" | "/settings/addons";
   label: string;
   icon: typeof House;
   active: boolean;

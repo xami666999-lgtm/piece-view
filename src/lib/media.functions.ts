@@ -1,19 +1,37 @@
 import { createServerFn } from "@tanstack/react-start";
 import { strFromU8, unzipSync } from "fflate";
 import { assToVtt, chaptersFromBytes, introFromChapters, parseHlsChapters, pickZipEntry } from "./markers";
-import type { AddonHealth, Board, BoardItem, CalendarItem, Channel, Detail, HomeData, Kind, PersonProfile, StreamHit, StreamPack, SubtitleHit, Title } from "./types";
+import type { AddonHealth, Board, BoardItem, CalendarItem, CastMember, Channel, Detail, HomeData, Kind, PersonProfile, SportFixture, StreamHit, StreamPack, SubtitleHit, Title, TrailerClip } from "./types";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 
+function officialArt(kind: "poster" | "background" | "logo", id: string) {
+  return id.startsWith("tt") ? `https://images.metahub.space/${kind}/large/${id}/img` : undefined;
+}
+
 function sharpUrl(url: string | undefined, kind: "poster" | "background" | "logo", id: string) {
-  if (url) return url.replace(/\/(small|medium)\//, "/large/");
-  if (id.startsWith("tt")) return `https://images.metahub.space/${kind}/large/${id}/img`;
-  return undefined;
+  const official = officialArt(kind, id);
+  if (kind === "logo" && official) return official;
+  if (url) {
+    if (official && /\/(small|medium)\//.test(url)) return official;
+    return url.replace(/\/(small|medium)\//, "/large/");
+  }
+  return official;
+}
+
+function pathPart(value: string) {
+  return encodeURIComponent(value).replace(/%3A/gi, ":");
 }
 
 function prettyRuntime(value: unknown) {
   if (value == null || value === "") return undefined;
   const text = String(value).trim();
+  const mins = /^\d+$/.test(text) ? Number(text) : /^(\d+)\s*min\b/i.test(text) ? Number(text.match(/^(\d+)/)?.[1]) : 0;
+  if (mins >= 60) {
+    const hours = Math.floor(mins / 60);
+    const rest = mins % 60;
+    return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  }
   if (/^\d+$/.test(text)) return `${text} min`;
   return text;
 }
@@ -46,10 +64,13 @@ function strip(html: string) {
   return html
     .replace(/<br\s*\/?>/gi, " ")
     .replace(/<[^>]+>/g, "")
-    .replace(/"/g, '"')
-    .replace(/&#039;|'/g, "'")
-    .replace(/&/g, "&")
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
+    .replace(/"/g, '"')
+    .replace(/&#039;|&#39;|'/g, "'")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/&/g, "&")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -80,20 +101,72 @@ function assertSafe(raw: string) {
   return url.toString();
 }
 
-async function getJson(url: string, timeoutMs = 12000): Promise<Record<string, unknown>> {
+async function getJson(url: string, timeoutMs = 12000, label = "Addon"): Promise<Record<string, unknown>> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(assertSafe(url), {
       signal: ctrl.signal,
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", "user-agent": "PieceView/1.9" },
     });
-    if (!res.ok) throw new Error(`Catalog request failed (${res.status})`);
+    if (!res.ok) throw new Error(`${label} did not answer (${res.status}).`);
     const text = await res.text();
     if (text.length > 2_000_000) throw new Error("Addon response was too large.");
-    return JSON.parse(text) as Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not-object");
+      return parsed as Record<string, unknown>;
+    } catch {
+      throw new Error(`${label} did not return JSON.`);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw new Error(`${label} took too long.`);
+    throw err;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+function manifestAddress(input: string) {
+  let url = String(input || "").trim().replace(/^['"]+|['"]+$/g, "");
+  url = url.replace(/^stremio:\/\//i, "");
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+  url = url.replace(/^http:\/\//i, "https://");
+  const parsed = new URL(url);
+  if (!/manifest\.json$/i.test(parsed.pathname)) {
+    parsed.pathname = `${parsed.pathname.replace(/\/+$/, "")}/manifest.json`;
+  }
+  const safe = assertSafe(parsed.toString());
+  if (safe.length > 4000) throw new Error("That addon link is too long.");
+  return safe;
+}
+
+function addonBase(manifestUrl: string) {
+  const hash = manifestUrl.indexOf("#");
+  const noHash = hash >= 0 ? manifestUrl.slice(0, hash) : manifestUrl;
+  const q = noHash.indexOf("?");
+  const path = q >= 0 ? noHash.slice(0, q) : noHash;
+  const query = q >= 0 ? noHash.slice(q) : "";
+  return `${path.replace(/\/manifest\.json$/i, "").replace(/\/+$/, "")}${query}`;
+}
+
+function addonJoin(base: string, suffix: string) {
+  const hash = base.indexOf("#");
+  const noHash = hash >= 0 ? base.slice(0, hash) : base;
+  const q = noHash.indexOf("?");
+  const path = (q >= 0 ? noHash.slice(0, q) : noHash).replace(/\/+$/, "");
+  const query = q >= 0 ? noHash.slice(q) : "";
+  return `${path}/${suffix.replace(/^\/+/, "")}${query}`;
+}
+
+async function catalogJson(base: string, type: string, id: string, extra?: string) {
+  const tail = extra ? `/${extra}` : "";
+  const plain = addonJoin(base, `catalog/${pathPart(type)}/${pathPart(id)}${tail}.json`);
+  try {
+    return await getJson(plain, 8000, "Catalog");
+  } catch (err) {
+    if (extra) throw err;
+    return await getJson(addonJoin(base, `catalog/${pathPart(type)}/${pathPart(id)}/skip=0.json`), 8000, "Catalog");
   }
 }
 
@@ -156,6 +229,51 @@ export const loadHome = createServerFn({ method: "GET" }).handler(async (): Prom
   };
 });
 
+const photoCache = new Map<string, string | undefined>();
+
+async function personPhoto(name: string) {
+  const key = name.trim().toLowerCase();
+  if (!key || photoCache.has(key)) return photoCache.get(key);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2500);
+  let photo: string | undefined;
+  try {
+    const slug = encodeURIComponent(name.trim().replace(/\s+/g, "_"));
+    const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`, {
+      signal: ctrl.signal,
+      headers: { accept: "application/json", "user-agent": "PieceView/1.9" },
+    });
+    if (res.ok) {
+      const json = (await res.json()) as { thumbnail?: { source?: string }; type?: string };
+      const src = json.thumbnail?.source;
+      if (json.type !== "disambiguation" && typeof src === "string" && src.startsWith("https://")) photo = src;
+    }
+  } catch {
+    photo = undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+  photoCache.set(key, photo);
+  return photo;
+}
+
+async function withPhotos(names: string[]): Promise<CastMember[]> {
+  const picked = names.map((name) => name.trim()).filter(Boolean).slice(0, 12);
+  return Promise.all(picked.map(async (name) => ({ name, photo: await personPhoto(name) })));
+}
+
+function asNames(value: unknown) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      if (typeof item === "string") return item;
+      if (item && typeof item === "object" && "name" in item) return String((item as { name?: unknown }).name || "");
+      return "";
+    })
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
 export const searchTitles = createServerFn({ method: "GET" })
   .validator((input: { q: string }) => {
     const q = String(input?.q ?? "").trim();
@@ -215,6 +333,8 @@ export const loadDetail = createServerFn({ method: "GET" })
         episodes: count || undefined,
         videos,
         cast: [],
+        people: [],
+        trailers: [],
       };
     }
     const json = await getJson(`${CINEMETA}/meta/${data.type}/${encodeURIComponent(data.id)}.json`);
@@ -238,38 +358,47 @@ export const loadDetail = createServerFn({ method: "GET" })
         };
       })
       .filter((v) => v.id);
-    const cast = Array.isArray(meta.cast) ? meta.cast.map(String).slice(0, 12) : [];
-    const trailers = Array.isArray(meta.trailers) ? meta.trailers : [];
-    const firstTrailer = trailers[0] as { source?: string } | undefined;
+    const cast = asNames(meta.cast).slice(0, 12);
+    const people = await withPhotos(cast);
+    const trailersRaw = Array.isArray(meta.trailers) ? meta.trailers : [];
+    const trailers: TrailerClip[] = trailersRaw
+      .slice(0, 8)
+      .map((item) => {
+        const row = item as { source?: unknown; type?: unknown };
+        const id = String(row.source || "");
+        return { id, name: String(row.type || "Trailer") };
+      })
+      .filter((item) => /^[\w-]{6,20}$/.test(item.id));
+    const firstTrailer = trailers[0];
+    const released = meta.released ? String(meta.released).slice(0, 10) : undefined;
     return {
       ...base,
       videos,
       cast,
+      people,
+      trailers,
+      director: asNames(meta.director).slice(0, 3).join(", ") || undefined,
       country: meta.country ? String(meta.country) : undefined,
       awards: meta.awards ? String(meta.awards) : undefined,
-      trailer: firstTrailer?.source ? String(firstTrailer.source) : undefined,
+      released,
+      trailer: firstTrailer?.id,
       guide: meta.certification || meta.age || meta.contentRating ? String(meta.certification || meta.age || meta.contentRating) : undefined,
     };
   });
 
-export const readManifest = createServerFn({ method: "GET" })
-  .validator((input: { url: string }) => {
-    let url = String(input?.url ?? "").trim();
-    if (url.startsWith("stremio://")) url = `https://${url.slice("stremio://".length)}`;
-    if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
-    url = url.replace(/^http:\/\//i, "https://");
-    if (!/manifest\.json/i.test(url)) url = `${url.replace(/\/+$/, "")}/manifest.json`;
-    return { url: assertSafe(url) };
-  })
+export const readManifest = createServerFn({ method: "POST" })
+  .validator((input: { url: string }) => ({ url: manifestAddress(String(input?.url ?? "")) }))
   .handler(async ({ data }) => {
-    const json = await getJson(data.url);
-    const name = String(json.name || "Addon");
-    const id = String(json.id || name);
-    const base = data.url.replace(/\/manifest\.json$/, "");
+    const json = await getJson(data.url, 15000, "Addon");
+    const name = String(json.name || "").trim();
+    const id = String(json.id || "").trim();
+    if (!name || !id) throw new Error("That link is not a Stremio manifest. Paste the manifest address, including /manifest.json.");
     const resources = Array.isArray(json.resources)
-      ? json.resources.map((r) => (typeof r === "string" ? r : String((r as { name?: string }).name || "")))
+      ? json.resources.map((r) => (typeof r === "string" ? r : String((r as { name?: string }).name || ""))).filter(Boolean)
       : [];
-    return { id, name, base, manifestUrl: data.url, resources };
+    const catalogs = Array.isArray(json.catalogs);
+    if (!resources.length && !catalogs) throw new Error("That page is not a Stremio addon. It needs a resources or catalogs list.");
+    return { id: id.slice(0, 200), name: name.slice(0, 120), base: addonBase(data.url), manifestUrl: data.url, resources };
   });
 
 export const loadCard = createServerFn({ method: "GET" })
@@ -299,19 +428,16 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
     const rows: { title: string; items: Title[] }[] = [];
     for (const addon of data.addons) {
       try {
-        const manifest = await getJson(`${addon.base.replace(/\/$/, "")}/manifest.json`, 8000);
+        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 8000);
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
-        const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { isRequired?: boolean }[] }[])
-          .filter((catalog) => catalog.id && (catalog.type === "movie" || catalog.type === "series"))
-          .filter((catalog) => !(catalog.extra || []).some((extra) => extra.isRequired))
+        const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { name?: string; isRequired?: boolean }[] }[])
+          .filter((catalog) => catalog.id && (catalog.type === "movie" || catalog.type === "series" || catalog.type === "anime"))
+          .filter((catalog) => !(catalog.extra || []).some((extra) => extra.isRequired && extra.name !== "skip"))
           .slice(0, 4);
         for (const catalog of picked) {
           try {
-            const json = await getJson(
-              `${addon.base.replace(/\/$/, "")}/catalog/${encodeURIComponent(catalog.type || "movie")}/${encodeURIComponent(catalog.id || "")}.json`,
-              8000,
-            );
-            const kind: Kind = catalog.type === "series" ? "series" : "movie";
+            const json = await catalogJson(addon.base, catalog.type || "movie", catalog.id || "");
+            const kind: Kind = catalog.type === "series" ? "series" : catalog.type === "anime" ? "anime" : "movie";
             const items = take(json, kind);
             if (items.length) rows.push({ title: String(catalog.name || catalog.id || addon.name), items });
           } catch {
@@ -347,7 +473,7 @@ export const loadStreams = createServerFn({ method: "POST" })
         const started = Date.now();
         const timeout = data.slow.includes(addon.name) ? Math.min(45, data.timeout * 2) : data.timeout;
         try {
-          const url = `${addon.base.replace(/\/$/, "")}/stream/${encodeURIComponent(data.type)}/${encodeURIComponent(data.id)}.json`;
+          const url = addonJoin(addon.base, `stream/${pathPart(data.type)}/${pathPart(data.id)}.json`);
           const json = await getJson(url, timeout * 1000);
           const ms = Date.now() - started;
           const streams = Array.isArray(json.streams) ? json.streams : [];
@@ -428,7 +554,7 @@ export const loadSubtitles = createServerFn({ method: "POST" })
     const lists = await Promise.all(
       data.addons.map(async (addon) => {
         try {
-          const url = `${addon.base.replace(/\/$/, "")}/subtitles/${encodeURIComponent(data.type)}/${encodeURIComponent(data.id)}.json`;
+          const url = addonJoin(addon.base, `subtitles/${pathPart(data.type)}/${pathPart(data.id)}.json`);
           const json = await getJson(url);
           const subs = Array.isArray(json.subtitles) ? json.subtitles : [];
           return subs
@@ -513,15 +639,13 @@ export const loadChannels = createServerFn({ method: "POST" })
     const found: Channel[] = [];
     for (const addon of data.addons) {
       try {
-        const manifest = await getJson(`${addon.base.replace(/\/$/, "")}/manifest.json`);
+        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 8000);
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
         const live = (catalogs as { type?: string; id?: string }[]).filter(
           (c) => (c.type === "tv" || c.type === "channel") && c.id,
         );
         for (const catalog of live.slice(0, 2)) {
-          const json = await getJson(
-            `${addon.base.replace(/\/$/, "")}/catalog/${encodeURIComponent(catalog.type || "tv")}/${encodeURIComponent(catalog.id || "")}.json`,
-          );
+          const json = await catalogJson(addon.base, catalog.type || "tv", String(catalog.id || ""));
           const metas = Array.isArray(json.metas) ? json.metas : [];
           for (const raw of metas.slice(0, 40)) {
             const row = raw as Record<string, unknown>;
@@ -560,7 +684,7 @@ export const loadAddonBoards = createServerFn({ method: "POST" })
     const boards: Board[] = [];
     for (const addon of data.addons) {
       try {
-        const manifest = await getJson(`${addon.base.replace(/\/$/, "")}/manifest.json`);
+        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 8000);
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
         const addonSports = SPORT.test(addon.name);
         const picked = (catalogs as { type?: string; id?: string; name?: string }[])
@@ -572,9 +696,7 @@ export const loadAddonBoards = createServerFn({ method: "POST" })
           })
           .slice(0, 4);
         for (const catalog of picked) {
-          const json = await getJson(
-            `${addon.base.replace(/\/$/, "")}/catalog/${encodeURIComponent(catalog.type || "movie")}/${encodeURIComponent(catalog.id || "")}.json`,
-          );
+          const json = await catalogJson(addon.base, catalog.type || "movie", String(catalog.id || ""));
           const metas = Array.isArray(json.metas) ? json.metas : [];
           const items: BoardItem[] = [];
           for (const raw of metas.slice(0, 24)) {
@@ -600,6 +722,46 @@ export const loadAddonBoards = createServerFn({ method: "POST" })
       }
     }
     return boards.slice(0, 12);
+  });
+
+export const loadSportsSchedule = createServerFn({ method: "GET" })
+  .validator((input: { sport?: string }) => {
+    const sport = String(input?.sport || "football").toLowerCase();
+    const allowed = ["football", "basketball", "hockey", "american-football"];
+    if (!allowed.includes(sport)) throw new Error("Unknown sport.");
+    return { sport };
+  })
+  .handler(async ({ data }): Promise<SportFixture[]> => {
+    const res = await fetch(`https://sportsbite.org/api/schedule?sport=${data.sport}&limit=40`, {
+      headers: { accept: "application/json", "user-agent": "PieceView/1.9" },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) throw new Error("The sports schedule did not load.");
+    const json = (await res.json()) as { events?: unknown[] };
+    const events = Array.isArray(json.events) ? json.events : [];
+    return events
+      .slice(0, 40)
+      .map((raw) => {
+        const row = raw as Record<string, unknown>;
+        const tournament = (row.tournament || {}) as { name?: unknown; logo?: unknown };
+        const teams = (row.teams || {}) as { home?: { name?: unknown; logo?: unknown }; away?: { name?: unknown; logo?: unknown } };
+        const logo = (value: unknown) => (typeof value === "string" && value.startsWith("https://") && value.length < 500 ? value : undefined);
+        return {
+          id: String(row.id || row.slug || ""),
+          title: String(row.title || ""),
+          sport: String(row.sport || data.sport),
+          tournament: String(tournament.name || ""),
+          tournamentLogo: logo(tournament.logo),
+          startsAt: String(row.starts_at || ""),
+          kickoff: String(row.kickoff_time || ""),
+          status: String(row.status || ""),
+          home: String(teams.home?.name || ""),
+          homeLogo: logo(teams.home?.logo),
+          away: String(teams.away?.name || ""),
+          awayLogo: logo(teams.away?.logo),
+        };
+      })
+      .filter((row) => row.id && row.home && row.away);
   });
 
 async function pullJson(url: string) {

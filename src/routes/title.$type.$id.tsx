@@ -6,7 +6,7 @@ import { ImdbMark, TitleMark } from "@/components/media";
 import { loadDetail, loadStreams, resolveDebrid, searchTitles } from "@/lib/media.functions";
 import { fileLike, kindLabel, usePiece } from "@/lib/store";
 import { seanimeEpisodeSources } from "@/lib/seanime";
-import type { Kind, StreamHit, Title } from "@/lib/types";
+import type { CastMember, Kind, StreamHit, Title, TrailerClip } from "@/lib/types";
 
 export const Route = createFileRoute("/title/$type/$id")({
   loader: async ({ params }) => {
@@ -41,7 +41,7 @@ function TitlePage() {
   const prefetch = usePiece((s) => s.prefetch);
   const seanime = usePiece((s) => s.seanime);
   const opener = detail.videos.find((video) => video.season > 0) || detail.videos[0];
-  const [trailerOpen, setTrailerOpen] = useState(false);
+  const [trailerId, setTrailerId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [streams, setStreams] = useState<StreamHit[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -243,63 +243,57 @@ function TitlePage() {
     <Shell>
       <main className="min-h-screen bg-black pb-24 text-white">
         {detail.type === "movie" ? (
-          <div className="grid min-h-[calc(100svh-5rem)] place-items-center px-4 py-8">
-            <article className="relative min-h-[28rem] w-full max-w-5xl overflow-hidden rounded-2xl bg-[#111]">
-              {detail.background || detail.poster ? (
-                <img src={detail.background || detail.poster} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_20%]" />
-              ) : null}
-              <div className="absolute inset-0 bg-gradient-to-r from-black via-black/80 to-black/15" />
-              <button type="button" aria-label="Close" onClick={() => navigate({ to: "/discover" })} className="absolute top-4 right-4 z-10 grid h-9 w-9 place-items-center rounded-full bg-black/70 text-lg text-white">×</button>
-              <div className="relative z-10 max-w-xl px-6 py-10 md:px-10 md:py-14">
-                {titlesAsText ? <h1 className="text-4xl font-extrabold tracking-tight">{detail.name}</h1> : <TitleMark name={detail.name} logo={detail.logo} />}
-                <p className="mt-4 flex flex-wrap items-center gap-3 text-sm text-white">
-                  {detail.runtime ? <span>{detail.runtime}</span> : null}
-                  {detail.year ? <span>{detail.year}</span> : null}
-                  <ImdbMark rating={detail.imdbRating} />
-                </p>
-                {detail.genres?.length ? (
-                  <>
-                    <p className="mt-6 text-[11px] font-semibold tracking-[0.16em] text-white/55">GENRES</p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {detail.genres.slice(0, 4).map((genre) => (
-                        <span key={genre} className="rounded-full border border-white/20 bg-white/10 px-3 py-1 text-sm">{genre}</span>
-                      ))}
-                    </div>
-                  </>
-                ) : null}
-                {detail.description ? (
-                  <>
-                    <p className="mt-6 text-[11px] font-semibold tracking-[0.16em] text-white/55">SUMMARY</p>
-                    <p className="mt-2 max-w-lg text-[15px] leading-relaxed text-white">{detail.description}</p>
-                  </>
-                ) : null}
-                <div className="mt-6 flex flex-wrap items-center gap-2">
-                  <button type="button" onPointerDown={startHold} onPointerUp={endHold} onPointerCancel={endHold} onContextMenu={(e) => { e.preventDefault(); setOpen(true); void sources(); }} className="inline-flex h-11 items-center gap-2 rounded-md bg-white px-5 text-sm font-semibold text-black">
-                    <Play size={16} fill="currentColor" />
-                    {progress && progress.position > 8 ? "Resume" : "Play"}
-                  </button>
-                  {detail.trailer ? <Round icon={<Youtube size={18} />} label="Trailer" onClick={() => setTrailerOpen(true)} /> : null}
-                  <Round icon={<Plus size={18} />} label={saved ? "In my list" : "My list"} onClick={() => toggleLibrary(detail)} />
-                  <Round icon={<Check size={18} />} label="Mark watched" onClick={() => saveProgress({ ...detail, position: 100, duration: 100, updatedAt: Date.now() })} />
-                  <Round icon={<Menu size={18} />} label="Sources" onClick={() => { setOpen(true); void sources(); }} />
-                </div>
-                {detail.id.startsWith("tt") ? <a className="mt-4 inline-block text-xs text-zinc-400" href={`https://www.imdb.com/title/${detail.id}/parentalguide`} target="_blank" rel="noreferrer">Parental guide{detail.guide ? ` · ${detail.guide}` : ""}</a> : detail.guide ? <p className="mt-4 text-xs text-zinc-400">Parental · {detail.guide}</p> : null}
-                <div className="mt-4 flex gap-2 text-sm">
-                  {(["love", "like", "no"] as const).map((value) => (
-                    <button key={value} type="button" onClick={() => setTaste(detail, value)} className={`h-9 rounded-full px-3 ${taste === value ? "bg-white text-black" : "bg-white/10 text-white"}`}>
-                      {value === "no" ? "Not for me" : value === "love" ? "Love" : "Like"}
-                    </button>
+          <div className="relative min-h-[88svh]">
+            {detail.background || detail.poster ? (
+              <img src={detail.background || detail.poster} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_20%]" />
+            ) : null}
+            <div className="absolute inset-0 bg-gradient-to-r from-black via-black/75 to-black/10" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/35" />
+            <div className="relative z-10 max-w-2xl px-5 pt-16 pb-12 md:px-14 md:pt-20">
+              <button type="button" onClick={() => navigate({ to: "/discover" })} className="mb-6 text-sm text-zinc-200">Back</button>
+              {titlesAsText ? <h1 className="text-4xl font-semibold text-white md:text-6xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={detail.logo} />}
+              <p className="mt-4 text-sm text-zinc-100">
+                {[kindLabel(detail.type), detail.genres?.[0], detail.runtime, detail.year].filter(Boolean).join(" · ")}
+              </p>
+              <p className="mt-3 flex flex-wrap items-center gap-2">
+                {detail.guide ? <span className="rounded border border-white/40 px-1.5 py-0.5 text-[11px] text-white">{detail.guide}</span> : null}
+                <span className="rounded border border-white/40 px-1.5 py-0.5 text-[11px] tracking-wide text-white">RELEASED</span>
+                <ImdbMark rating={detail.imdbRating} />
+              </p>
+              {detail.genres?.length ? (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {detail.genres.slice(0, 4).map((genre) => (
+                    <span key={genre} className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-sm">{genre}</span>
                   ))}
                 </div>
+              ) : null}
+              {detail.description ? <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-zinc-100">{detail.description}</p> : null}
+              <div className="mt-6 flex flex-wrap items-center gap-2">
+                <button type="button" onPointerDown={startHold} onPointerUp={endHold} onPointerCancel={endHold} onContextMenu={(e) => { e.preventDefault(); setOpen(true); void sources(); }} className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-black">
+                  <Play size={16} fill="currentColor" />
+                  {progress && progress.position > 8 ? "Resume" : "Play"}
+                </button>
+                {detail.trailer ? <Round icon={<Youtube size={18} />} label="Trailer" onClick={() => setTrailerId(detail.trailer || null)} /> : null}
+                <Round icon={<Plus size={18} />} label={saved ? "In my list" : "My list"} onClick={() => toggleLibrary(detail)} />
+                <Round icon={<Check size={18} />} label="Mark watched" onClick={() => saveProgress({ ...detail, position: 100, duration: 100, updatedAt: Date.now() })} />
+                <Round icon={<Menu size={18} />} label="Sources" onClick={() => { setOpen(true); void sources(); }} />
               </div>
-            </article>
+              {detail.id.startsWith("tt") ? <a className="mt-4 inline-block text-xs text-zinc-300" href={`https://www.imdb.com/title/${detail.id}/parentalguide`} target="_blank" rel="noreferrer">Parental guide{detail.guide ? ` · ${detail.guide}` : ""}</a> : null}
+              <div className="mt-4 flex gap-2 text-sm">
+                {(["love", "like", "no"] as const).map((value) => (
+                  <button key={value} type="button" onClick={() => setTaste(detail, value)} className={`h-9 rounded-full px-3 ${taste === value ? "bg-white text-black" : "bg-white/10 text-white"}`}>
+                    {value === "no" ? "Not for me" : value === "love" ? "Love" : "Like"}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         ) : (
           <div className="relative min-h-screen">
             {detail.background || detail.poster ? (
               <img src={detail.background || detail.poster} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_15%]" />
             ) : null}
-            <div className="absolute inset-0 bg-gradient-to-r from-black via-black/80 to-black/30" />
+            <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/45 to-transparent" />
             <div className="relative z-10 grid min-h-screen lg:grid-cols-[minmax(0,1fr)_23rem]">
               <div className="flex flex-col justify-end px-5 py-8 md:justify-center md:px-12">
                 <button type="button" onClick={() => navigate({ to: "/discover" })} className="mb-5 w-fit text-sm text-zinc-300">Back</button>
@@ -340,7 +334,7 @@ function TitlePage() {
                     <Play size={16} fill="currentColor" />
                     {progress && progress.position > 8 ? "Resume" : "Play"}
                   </button>
-                  {detail.trailer ? <Round icon={<Youtube size={18} />} label="Trailer" onClick={() => setTrailerOpen(true)} /> : null}
+                  {detail.trailer ? <Round icon={<Youtube size={18} />} label="Trailer" onClick={() => setTrailerId(detail.trailer || null)} /> : null}
                   <Round icon={<Download size={18} />} label="Download" onClick={() => void saveFile(streamId, detail.name)} />
                   <Round icon={<Plus size={18} />} label={saved ? "In my list" : "My list"} onClick={() => toggleLibrary(detail)} />
                   <Round icon={<Eye size={18} />} label="Spoilers" onClick={() => setHideSpoilers(!hideSpoilers)} />
@@ -412,6 +406,21 @@ function TitlePage() {
             </div>
           </div>
         )}
+        <CastStrip people={detail.people} />
+        <TrailerStrip clips={detail.trailers} onOpen={setTrailerId} />
+        <FactList
+          title={detail.type === "movie" ? "Movie details" : "Show details"}
+          rows={[
+            ["Status", detail.type === "movie" ? "Released" : detail.status || ""],
+            ["Released", detail.released || detail.year || ""],
+            ["Runtime", detail.runtime || ""],
+            ["Certification", detail.guide || ""],
+            ["Director", detail.director || ""],
+            ["Country", detail.country || ""],
+            ["IMDb", detail.imdbRating || ""],
+            ["Awards", detail.awards || ""],
+          ]}
+        />
       </main>
       {open ? (
         <div className="fixed inset-0 z-40 grid place-items-end bg-bg/70">
@@ -448,15 +457,15 @@ function TitlePage() {
           </div>
         </div>
       ) : null}
-      {trailerOpen && detail.trailer ? (
+      {trailerId ? (
         <div className="fixed inset-0 z-50 grid place-items-center bg-bg/80 p-4">
           <div className="w-full max-w-3xl">
-            {detail.trailer.startsWith("http") ? (
-              <video src={detail.trailer} controls autoPlay className="aspect-video w-full bg-bg" />
+            {trailerId.startsWith("http") ? (
+              <video src={trailerId} controls autoPlay className="aspect-video w-full bg-bg" />
             ) : (
-              <iframe title="Trailer" src={`https://www.youtube-nocookie.com/embed/${detail.trailer}`} className="aspect-video w-full" allow="autoplay; encrypted-media" />
+              <iframe title="Trailer" src={`https://www.youtube-nocookie.com/embed/${trailerId}`} className="aspect-video w-full" allow="autoplay; encrypted-media" />
             )}
-            <button type="button" onClick={() => setTrailerOpen(false)} className="mt-3 h-10 rounded-full bg-chip px-4 text-sm text-fg">
+            <button type="button" onClick={() => setTrailerId(null)} className="mt-3 h-10 rounded-full bg-chip px-4 text-sm text-fg">
               Close
             </button>
           </div>
@@ -468,8 +477,64 @@ function TitlePage() {
 
 function Round({ icon, label, onClick }: { icon: ReactNode; label: string; onClick: () => void }) {
   return (
-    <button type="button" aria-label={label} onClick={onClick} className="grid h-11 w-11 place-items-center rounded-full border border-line bg-bg/50 text-fg">
+    <button type="button" aria-label={label} onClick={onClick} className="grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/50 text-white">
       {icon}
     </button>
+  );
+}
+
+function CastStrip({ people }: { people: CastMember[] }) {
+  if (!people.length) return null;
+  return (
+    <section className="px-5 py-8 md:px-14">
+      <h2 className="text-lg font-semibold text-white">Cast</h2>
+      <div className="no-scrollbar mt-4 flex gap-4 overflow-x-auto pb-1">
+        {people.map((person) => (
+          <Link key={person.name} to="/person/$name" params={{ name: person.name }} className="w-[4.5rem] shrink-0 text-center">
+            <span className="mx-auto grid h-[4.5rem] w-[4.5rem] place-items-center overflow-hidden rounded-full bg-zinc-800 text-sm font-semibold text-white">
+              {person.photo ? <img src={person.photo} alt="" className="h-full w-full object-cover" /> : person.name.slice(0, 1)}
+            </span>
+            <span className="mt-2 line-clamp-2 text-xs text-white">{person.name}</span>
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function TrailerStrip({ clips, onOpen }: { clips: TrailerClip[]; onOpen: (id: string) => void }) {
+  if (!clips.length) return null;
+  return (
+    <section className="px-5 pb-4 md:px-14">
+      <h2 className="text-lg font-semibold text-white">Trailers</h2>
+      <div className="no-scrollbar mt-4 flex gap-3 overflow-x-auto pb-1">
+        {clips.map((clip) => (
+          <button key={clip.id} type="button" onClick={() => onOpen(clip.id)} className="w-56 shrink-0 text-left">
+            <span className="block aspect-video overflow-hidden rounded-lg bg-zinc-900">
+              <img src={`https://i.ytimg.com/vi/${clip.id}/hqdefault.jpg`} alt="" className="h-full w-full object-cover" />
+            </span>
+            <span className="mt-2 block truncate text-sm text-white">{clip.name}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function FactList({ title, rows }: { title: string; rows: [string, string][] }) {
+  const shown = rows.filter(([, value]) => value);
+  if (!shown.length) return null;
+  return (
+    <section className="px-5 pt-4 pb-8 md:px-14">
+      <h2 className="text-lg font-semibold text-white">{title}</h2>
+      <dl className="mt-3 max-w-xl">
+        {shown.map(([label, value]) => (
+          <div key={label} className="grid grid-cols-[9rem_1fr] gap-3 border-t border-white/10 py-2 text-sm">
+            <dt className="text-zinc-400">{label}</dt>
+            <dd className="text-white">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }

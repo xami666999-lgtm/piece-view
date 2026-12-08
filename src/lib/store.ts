@@ -162,7 +162,7 @@ export const usePiece = create<PieceState>()(
         set((s) => ({
           addons: [a, ...s.addons.filter((x) => x.manifestUrl !== a.manifestUrl)].slice(0, 12),
         })),
-      removeAddon: (id) => set((s) => ({ addons: s.addons.filter((a) => a.id !== id) })),
+      removeAddon: (id) => set((s) => ({ addons: s.addons.filter((a) => a.id !== id && a.manifestUrl !== id) })),
       library: [],
       toggleLibrary: (t) =>
         set((s) => {

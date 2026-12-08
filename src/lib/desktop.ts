@@ -22,6 +22,7 @@ type DesktopBridge = {
 export function desktop(): DesktopBridge | null {
   if (typeof window === "undefined") return null;
   const bridge = (window as { pieceViewDesktop?: DesktopBridge }).pieceViewDesktop;
-  if (!bridge?.seanime && !bridge?.installUpdate) return null;
+  if (!bridge) return null;
+  if (!bridge.anilistOAuth && !bridge.installUpdate && !bridge.seanime && !bridge.quit) return null;
   return bridge;
 }

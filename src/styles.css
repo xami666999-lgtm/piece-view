@@ -13,8 +13,8 @@
   --color-chip-on-fg: #111111;
   --color-badge: #f5c518;
   --color-accent: #2fde8a;
-  --font-sans: "Inter", "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --font-display: "Inter", "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-sans: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-display: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --radius-card: 1rem;
 }
 
@@ -28,12 +28,17 @@
     background: var(--color-bg);
     color: var(--color-fg);
   }
+  html {
+    text-size-adjust: 100%;
+  }
   body {
     font-family: var(--font-sans);
+    font-weight: 400;
+    letter-spacing: 0;
     min-height: 100%;
     overflow-x: hidden;
-    text-rendering: geometricPrecision;
-    -webkit-font-smoothing: auto;
+    text-rendering: auto;
+    -webkit-font-smoothing: subpixel-antialiased;
     -moz-osx-font-smoothing: auto;
   }
   img {

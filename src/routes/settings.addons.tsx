@@ -83,7 +83,7 @@ function AddonsPage() {
         >
           {busy ? "Installing…" : "Install"}
         </button>
-        {note ? <p className="mt-3 text-sm text-muted">{note}</p> : null}
+        {note ? <p className="mt-3 text-sm text-white">{note}</p> : null}
         <ul className="mt-6 overflow-hidden rounded-2xl border border-line bg-surface">
           {addons.length ? (
             addons.map((addon) => (
@@ -95,7 +95,7 @@ function AddonsPage() {
                     {addonHealth[addon.name] ? ` · ${healthWord(addonHealth[addon.name]?.status)} ${Math.round((addonHealth[addon.name]?.ms || 0) / 100) / 10}s` : ""}
                   </p>
                 </div>
-                <button onClick={() => removeAddon(addon.id)} className="text-sm text-muted">
+                <button onClick={() => removeAddon(addon.manifestUrl)} className="text-sm text-muted">
                   Remove
                 </button>
               </li>

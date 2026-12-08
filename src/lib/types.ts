@@ -28,11 +28,25 @@ export type Episode = {
   rating?: string;
 };
 
+export type CastMember = {
+  name: string;
+  photo?: string;
+};
+
+export type TrailerClip = {
+  id: string;
+  name: string;
+};
+
 export type Detail = Title & {
   videos: Episode[];
   cast: string[];
+  people: CastMember[];
+  trailers: TrailerClip[];
+  director?: string;
   country?: string;
   awards?: string;
+  released?: string;
   trailer?: string;
   guide?: string;
 };
@@ -131,4 +145,19 @@ export type AddonInfo = {
   base: string;
   manifestUrl: string;
   resources: string[];
+};
+
+export type SportFixture = {
+  id: string;
+  title: string;
+  sport: string;
+  tournament: string;
+  tournamentLogo?: string;
+  startsAt: string;
+  kickoff: string;
+  status: string;
+  home: string;
+  homeLogo?: string;
+  away: string;
+  awayLogo?: string;
 };
