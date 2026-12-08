@@ -244,7 +244,7 @@ function AnilistGate() {
     try {
       const bridge = desktop();
       if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
-      const result = await bridge.anilistOAuth({ clientId: client.id, clientSecret: client.secret });
+      const result = await bridge.anilistOAuth({ clientId: "", clientSecret: "" });
       if (result?.token) await finish(result.token);
       else setNote("AniList did not return a token.");
     } catch (err) {
@@ -315,28 +315,7 @@ function AnilistGate() {
         </p>
         {inApp ? (
           <>
-            <label className="mt-6 block text-sm text-zinc-300">
-              AniList Client ID
-              <input
-                value={client.id}
-                onChange={(e) => setClient({ ...client, id: e.target.value })}
-                required
-                className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
-              />
-            </label>
-            <label className="mt-4 block text-sm text-zinc-300">
-              AniList Client Secret
-              <input
-                value={client.secret}
-                onChange={(e) => setClient({ ...client, secret: e.target.value })}
-                type="password"
-                required
-                className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
-              />
-            </label>
-            <p className="mt-2 text-xs text-zinc-500">
-              One-time: create a client at anilist.co/settings/developer. Set the Redirect URL to exactly http://127.0.0.1:48921/callback then paste the Client ID and Secret.
-            </p>
+            <p className="mt-4 text-sm text-zinc-400">A window opens. Log in and authorize. Piece View connects itself.</p>
             <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
               {busy ? "Waiting for AniList…" : "Sign in with AniList"}
             </button>
@@ -387,10 +366,7 @@ function AnilistGate() {
             autoComplete="current-password"
             className="mt-2 h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
           />
-          <button type="button" onClick={() => void openStremio()} className="mt-3 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white">
-            Open Stremio in browser
-          </button>
-          <button type="button" onClick={(e) => void connectStremio(e)} disabled={stremioBusy} className="mt-2 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
+          <button type="button" onClick={(e) => void connectStremio(e)} disabled={stremioBusy} className="mt-3 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
             {stremioBusy ? "Connecting…" : "Sign in with Stremio"}
           </button>
         </div>

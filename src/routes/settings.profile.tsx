@@ -36,7 +36,7 @@ function ProfilePage() {
     try {
       const bridge = desktop();
       if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
-      const result = await bridge.anilistOAuth({ clientId: client.id, clientSecret: client.secret });
+      const result = await bridge.anilistOAuth({ clientId: "", clientSecret: "" });
       if (result?.token) {
         const user = await anilistViewer({ data: { token: result.token } });
         setProfile({
