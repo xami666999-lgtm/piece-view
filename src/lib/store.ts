@@ -119,6 +119,9 @@ type PieceState = {
   addDownload: (item: DownloadItem) => void;
   trakt: { clientId: string; clientSecret: string; token: string } | null;
   setTrakt: (v: PieceState["trakt"]) => void;
+  stremio: { email: string; authKey: string } | null;
+  setStremio: (v: PieceState["stremio"]) => void;
+  importStremio: (pull: { library: Title[]; progress: Progress[] }) => void;
   resetHome: () => void;
   rowOrder: string[];
   moveRow: (id: string, dir: -1 | 1) => void;
@@ -220,6 +223,21 @@ export const usePiece = create<PieceState>()(
       addDownload: (item) => set((s) => ({ downloads: [item, ...s.downloads.filter((d) => d.url !== item.url)].slice(0, 40) })),
       trakt: null,
       setTrakt: (trakt) => set({ trakt }),
+      stremio: null,
+      setStremio: (stremio) => set({ stremio }),
+      importStremio: ({ library, progress }) =>
+        set((s) => {
+          const lib = [...library];
+          for (const item of s.library) {
+            if (!lib.some((row) => row.id === item.id && row.type === item.type)) lib.push(item);
+          }
+          const prog = [...progress];
+          for (const item of s.progress) {
+            if (!prog.some((row) => row.id === item.id && row.type === item.type)) prog.push(item);
+          }
+          prog.sort((a, b) => b.updatedAt - a.updatedAt);
+          return { library: lib.slice(0, 400), progress: prog.slice(0, 40) };
+        }),
       resetHome: () => set({ layout: "cinema", posterScale: 100, rowOrder: [...defaultRows] }),
       rowOrder: [...defaultRows],
       moveRow: (id, dir) =>
@@ -284,6 +302,7 @@ export const usePiece = create<PieceState>()(
         showSubs: s.showSubs,
         downloads: s.downloads,
         trakt: s.trakt,
+        stremio: s.stremio,
         rowOrder: s.rowOrder,
         tvFavs: s.tvFavs,
         tvRecent: s.tvRecent,

@@ -50,6 +50,7 @@ function SettingsPage() {
             <Row to="/remote" icon={<CirclePlay size={18} />} label="Remote" />
             <Row to="/settings/trakt" icon={<UserRound size={18} />} label="Trakt" />
             <Row to="/settings/profile" icon={<UserRound size={18} />} label="AniList" />
+            <Row to="/settings/profile" hash="stremio" icon={<UserRound size={18} />} label="Stremio library" />
             <Row to="/settings/about" icon={<Info size={18} />} label="About" />
           </Group>
           <Backup />
@@ -114,9 +115,9 @@ function Group({ children }: { children: ReactNode }) {
   return <div className="overflow-hidden rounded-2xl border border-line bg-surface">{children}</div>;
 }
 
-function Row({ to, icon, label }: { to: "/settings/playback" | "/downloads" | "/settings/appearance" | "/settings/addons" | "/settings/debrid" | "/settings/profile" | "/settings/about" | "/studio" | "/studio/player" | "/tv" | "/settings/trakt" | "/remote" | "/scout" | "/calendar" | "/party" | "/sports"; icon: ReactNode; label: string }) {
+function Row({ to, hash, icon, label }: { to: "/settings/playback" | "/downloads" | "/settings/appearance" | "/settings/addons" | "/settings/debrid" | "/settings/profile" | "/settings/about" | "/studio" | "/studio/player" | "/tv" | "/settings/trakt" | "/remote" | "/scout" | "/calendar" | "/party" | "/sports"; hash?: string; icon: ReactNode; label: string }) {
   return (
-    <Link to={to} className="flex items-center gap-3 border-t border-line px-4 py-3.5 first:border-t-0">
+    <Link to={to} hash={hash} className="flex items-center gap-3 border-t border-line px-4 py-3.5 first:border-t-0">
       <span className="text-fg">{icon}</span>
       <span className="flex-1 text-sm text-fg">{label}</span>
       <ChevronRight size={16} className="text-faint" />

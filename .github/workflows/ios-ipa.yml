@@ -79,7 +79,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if ! gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "Desktop side rail, hover hero, shuffle, and actor profiles. The iPhone package is unsigned."
+            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "AniList stays the profile. Optional Stremio sign-in imports your library and where you left off. The iPhone package is unsigned."
           fi
           gh release upload "v$VERSION" PieceView-*-unsigned.ipa --clobber
         env:

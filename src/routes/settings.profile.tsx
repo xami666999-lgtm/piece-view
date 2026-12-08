@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Shell } from "@/components/shell";
 import { loadAnilistProfile } from "@/lib/media.functions";
+import { importStremioLibrary } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
 export const Route = createFileRoute("/settings/profile")({
@@ -11,11 +12,18 @@ export const Route = createFileRoute("/settings/profile")({
 function ProfilePage() {
   const profile = usePiece((s) => s.profile);
   const setProfile = usePiece((s) => s.setProfile);
+  const stremio = usePiece((s) => s.stremio);
+  const setStremio = usePiece((s) => s.setStremio);
+  const importStremio = usePiece((s) => s.importStremio);
   const [name, setName] = useState(profile?.anilistName || "");
   const [discord, setDiscord] = useState(profile?.discord || "");
   const [pin, setPin] = useState(profile?.pin || "");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState(stremio?.email || "");
+  const [password, setPassword] = useState("");
+  const [stremioNote, setStremioNote] = useState("");
+  const [stremioBusy, setStremioBusy] = useState(false);
 
   async function connect() {
     setBusy(true);
@@ -37,6 +45,24 @@ function ProfilePage() {
     }
   }
 
+  async function pullStremio(authKey?: string) {
+    setStremioBusy(true);
+    setStremioNote("");
+    try {
+      const pull = await importStremioLibrary({ data: authKey ? { authKey } : { email, password } });
+      setStremio({ email: pull.email, authKey: pull.authKey });
+      importStremio(pull);
+      setPassword("");
+      setStremioNote(
+        `Imported ${pull.library.length} library titles and ${pull.progress.length} continue-watching spots. The password was not saved.`,
+      );
+    } catch (err) {
+      setStremioNote(err instanceof Error ? err.message : "Stremio import failed.");
+    } finally {
+      setStremioBusy(false);
+    }
+  }
+
   return (
     <Shell>
       <main className="mx-auto max-w-lg px-4 pt-8 pb-32">
@@ -45,8 +71,8 @@ function ProfilePage() {
         </Link>
         <h1 className="mt-3 text-2xl font-semibold text-fg">Profile</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          Your AniList account is the profile. Discord is only a name stored on this device. It does not post what you
-          watch.
+          AniList is the account this app uses as your profile. Discord is only a name stored on this device. It does
+          not post what you watch.
         </p>
         {profile?.avatar ? (
           <img src={profile.avatar} alt="" className="mt-5 h-16 w-16 rounded-full object-cover" />
@@ -85,10 +111,60 @@ function ProfilePage() {
         </button>
         {profile ? (
           <button onClick={() => setProfile(null)} className="mt-3 h-11 w-full text-sm text-muted">
-            Sign out
+            Sign out of AniList
           </button>
         ) : null}
         {note ? <p className="mt-3 text-sm text-muted">{note}</p> : null}
+
+        <section id="stremio" className="mt-10 border-t border-line pt-8">
+          <h2 className="text-lg font-semibold text-fg">Stremio library</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted">
+            Optional. Sign in with your Stremio account to copy the library and the episode or film where you left
+            off. This does not replace the AniList profile, and the password is not kept on this device.
+          </p>
+          {stremio ? <p className="mt-3 text-sm text-fg">Connected as {stremio.email}</p> : null}
+          <label className="mt-4 block text-sm text-muted">
+            Stremio email
+            <input
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="username"
+              className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none"
+            />
+          </label>
+          <label className="mt-4 block text-sm text-muted">
+            Stremio password
+            <input
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              type="password"
+              autoComplete="current-password"
+              className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none"
+            />
+          </label>
+          <button
+            disabled={stremioBusy}
+            onClick={() => void pullStremio()}
+            className="mt-5 h-12 w-full rounded-full border border-line bg-surface text-sm font-semibold text-fg disabled:opacity-60"
+          >
+            {stremioBusy ? "Importing…" : "Import library and continue watching"}
+          </button>
+          {stremio ? (
+            <button
+              disabled={stremioBusy}
+              onClick={() => void pullStremio(stremio.authKey)}
+              className="mt-3 h-11 w-full text-sm text-muted"
+            >
+              Refresh from Stremio
+            </button>
+          ) : null}
+          {stremio ? (
+            <button onClick={() => setStremio(null)} className="mt-1 h-11 w-full text-sm text-muted">
+              Disconnect Stremio
+            </button>
+          ) : null}
+          {stremioNote ? <p className="mt-3 text-sm text-muted">{stremioNote}</p> : null}
+        </section>
       </main>
     </Shell>
   );
