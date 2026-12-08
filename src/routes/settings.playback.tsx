@@ -7,10 +7,29 @@ export const Route = createFileRoute("/settings/playback")({
 });
 
 function PlaybackPage() {
-  const subLang = usePiece((s) => s.subLang);
-  const setSubLang = usePiece((s) => s.setSubLang);
+  const subLangs = usePiece((s) => s.subLangs);
+  const setSubLangs = usePiece((s) => s.setSubLangs);
+  const preferSdh = usePiece((s) => s.preferSdh);
+  const setPreferSdh = usePiece((s) => s.setPreferSdh);
+  const addonTimeout = usePiece((s) => s.addonTimeout);
+  const setAddonTimeout = usePiece((s) => s.setAddonTimeout);
+  const prefetch = usePiece((s) => s.prefetch);
+  const setPrefetch = usePiece((s) => s.setPrefetch);
   const autoNext = usePiece((s) => s.autoNext);
   const setAutoNext = usePiece((s) => s.setAutoNext);
+  const langs = [
+    ["en", "English"],
+    ["es", "Spanish"],
+    ["ja", "Japanese"],
+    ["ar", "Arabic"],
+    ["fr", "French"],
+    ["de", "German"],
+  ];
+  function setSlot(index: 0 | 1 | 2, value: string) {
+    const next: [string, string, string] = [...subLangs];
+    next[index] = value;
+    setSubLangs(next);
+  }
   return (
     <Shell>
       <main className="mx-auto max-w-lg px-4 pt-8 pb-32">
@@ -18,26 +37,40 @@ function PlaybackPage() {
           Settings
         </Link>
         <h1 className="mt-3 text-2xl font-semibold text-fg">Playback</h1>
-        <label className="mt-6 block text-sm text-muted">
-          Subtitle language
-          <select
-            value={subLang}
-            onChange={(e) => setSubLang(e.target.value)}
-            className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg"
-          >
-            <option value="en">English</option>
-            <option value="es">Spanish</option>
-            <option value="ja">Japanese</option>
-            <option value="ar">Arabic</option>
-          </select>
+        {(["First", "Second", "Third"] as const).map((label, index) => (
+          <label key={label} className="mt-4 block text-sm text-muted">
+            {label} subtitle language
+            <select
+              value={subLangs[index]}
+              onChange={(e) => setSlot(index as 0 | 1 | 2, e.target.value)}
+              className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg"
+            >
+              {langs.map(([value, name]) => (
+                <option key={value} value={value}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+          Prefer SDH when it is offered
+          <input type="checkbox" checked={preferSdh} onChange={(e) => setPreferSdh(e.target.checked)} />
         </label>
         <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
           Next episode when one ends
           <input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} />
         </label>
+        <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+          Find sources before Play
+          <input type="checkbox" checked={prefetch} onChange={(e) => setPrefetch(e.target.checked)} />
+        </label>
+        <label className="mt-4 block text-sm text-muted">
+          Addon timeout {addonTimeout}s
+          <input className="mt-2 w-full" type="range" min={8} max={30} value={addonTimeout} onChange={(e) => setAddonTimeout(Number(e.target.value))} />
+        </label>
         <p className="mt-4 text-sm leading-relaxed text-muted">
-          Skip intro and skip credits show up only when an addon sends timestamps. English subtitles from the addon are
-          preferred.
+          Skip intro uses a marker when the addon sends one, otherwise the slider in Player studio. A dead source moves to the next. Zip subtitles are opened and matched to the episode. Translate uses the second language.
         </p>
       </main>
     </Shell>

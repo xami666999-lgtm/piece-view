@@ -12,6 +12,7 @@ function AddonsPage() {
   const addons = usePiece((s) => s.addons);
   const addAddon = usePiece((s) => s.addAddon);
   const removeAddon = usePiece((s) => s.removeAddon);
+  const addonHealth = usePiece((s) => s.addonHealth);
   const [url, setUrl] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,7 +66,10 @@ function AddonsPage() {
               <li key={addon.manifestUrl} className="flex items-center gap-3 border-t border-line px-4 py-3 first:border-t-0">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-fg">{addon.name}</p>
-                  <p className="truncate text-xs text-faint">{addon.manifestUrl}</p>
+                  <p className="truncate text-xs text-faint">
+                    {addon.manifestUrl}
+                    {addonHealth[addon.name] ? ` · ${addonHealth[addon.name]?.status} ${Math.round((addonHealth[addon.name]?.ms || 0) / 100) / 10}s` : ""}
+                  </p>
                 </div>
                 <button onClick={() => removeAddon(addon.id)} className="text-sm text-muted">
                   Remove

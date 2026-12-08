@@ -1,6 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { SiteFrame } from "@/components/site-frame";
 
+const windowsFile =
+  "https://github.com/xami666999-lgtm/piece-view/releases/download/v1.1.0/PieceView-Setup-1.1.0.exe";
+const iphoneFile =
+  "https://github.com/xami666999-lgtm/piece-view/releases/download/v1.1.0/PieceView-1.1.0-unsigned.ipa";
+
 export const Route = createFileRoute("/")({
   component: DownloadSite,
 });
@@ -14,16 +19,19 @@ function DownloadSite() {
           <p className="site-kick">Movies, shows, anime</p>
           <h1>Piece View</h1>
           <p className="site-lead">
-            A player for catalogs and the Stremio addons you paste in yourself. The web app is open now. Windows and
-            iPhone builds are on the GitHub release as PieceView-Setup-1.0.0.exe and PieceView-1.0.0-unsigned.ipa.
+            A player for catalogs and the Stremio addons you paste in yourself. Download the Windows installer or the
+            unsigned iPhone file below.
           </p>
           <div className="site-actions">
-            <Link to="/discover" className="site-btn site-btn-primary">
+            <a className="site-btn site-btn-primary" href={windowsFile}>
+              Windows · Setup 1.1.0
+            </a>
+            <a className="site-btn site-btn-primary" href={iphoneFile}>
+              iPhone · IPA 1.1.0
+            </a>
+            <Link to="/discover" className="site-btn">
               Open the web app
             </Link>
-            <a className="site-btn" href="https://github.com/xami666999-lgtm/piece-view/releases/latest">
-              GitHub release
-            </a>
           </div>
         </div>
       </section>
@@ -31,20 +39,20 @@ function DownloadSite() {
       <section className="site-pad" id="devices">
         <h2>What are you installing?</h2>
         <div className="site-cards">
-          <Link to="/windows" className="site-card">
+          <a href={windowsFile} className="site-card">
             <span>
               <b>Windows</b>
-              <small>PieceView-Setup-1.0.0.exe</small>
+              <small>Download PieceView-Setup-1.1.0.exe</small>
             </span>
-            <span aria-hidden="true">→</span>
-          </Link>
-          <Link to="/iphone" className="site-card">
+            <span aria-hidden="true">↓</span>
+          </a>
+          <a href={iphoneFile} className="site-card">
             <span>
               <b>iPhone and iPad</b>
-              <small>PieceView-1.0.0-unsigned.ipa</small>
+              <small>Download PieceView-1.1.0-unsigned.ipa</small>
             </span>
-            <span aria-hidden="true">→</span>
-          </Link>
+            <span aria-hidden="true">↓</span>
+          </a>
           <Link to="/discover" className="site-card site-card-on">
             <span>
               <b>Web app</b>
@@ -54,8 +62,10 @@ function DownloadSite() {
           </Link>
         </div>
         <p className="site-note">
-          The purple mark is the Piece View logo. It is not a Discord bot and not a Stremio addon icon until those are
-          set up separately. The old MFY AltStore link pointed at a deleted repository and is not this app.
+          Windows is the full installer. The iPhone file is unsigned, so install it with Sideloadly, AltStore, or
+          SideStore. <Link to="/windows">Windows steps</Link>
+          {" · "}
+          <Link to="/iphone">iPhone steps</Link>
         </p>
       </section>
     </SiteFrame>

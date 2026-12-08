@@ -9,10 +9,16 @@ export type Progress = Title & {
   episode?: number;
   episodeTitle?: string;
   streamUrl?: string;
+  episodesTotal?: number;
   updatedAt: number;
 };
 
 export type LayoutMode = "classic" | "cinema" | "unfold";
+export type WatchedMode = "show" | "dim" | "hide";
+export type Taste = "love" | "like" | "no";
+export type DebridKeys = { rd: string; ad: string; tb: string; pm: string };
+
+export const emptyDebrid: DebridKeys = { rd: "", ad: "", tb: "", pm: "" };
 
 export type SubStyle = {
   size: number;
@@ -71,6 +77,29 @@ type PieceState = {
   rate: (id: string, score: number) => void;
   subLang: string;
   setSubLang: (v: string) => void;
+  subLangs: [string, string, string];
+  setSubLangs: (v: [string, string, string]) => void;
+  preferSdh: boolean;
+  setPreferSdh: (v: boolean) => void;
+  addonTimeout: number;
+  setAddonTimeout: (v: number) => void;
+  prefetch: boolean;
+  setPrefetch: (v: boolean) => void;
+  watchedMode: WatchedMode;
+  setWatchedMode: (v: WatchedMode) => void;
+  titlesAsText: boolean;
+  setTitlesAsText: (v: boolean) => void;
+  familyNight: boolean;
+  setFamilyNight: (v: boolean) => void;
+  taste: Record<string, Taste>;
+  marked: Record<string, Title>;
+  setTaste: (title: Title, v: Taste) => void;
+  scoutNote: string;
+  setScoutNote: (v: string) => void;
+  debrid: DebridKeys;
+  setDebrid: (v: DebridKeys) => void;
+  addonHealth: Record<string, { ms: number; status: "ok" | "slow" | "down" }>;
+  setAddonHealth: (rows: { name: string; ms: number; status: "ok" | "slow" | "down" }[]) => void;
   autoNext: boolean;
   setAutoNext: (v: boolean) => void;
   layout: LayoutMode;
@@ -133,6 +162,38 @@ export const usePiece = create<PieceState>()(
       rate: (id, score) => set((s) => ({ ratings: { ...s.ratings, [id]: score } })),
       subLang: "en",
       setSubLang: (subLang) => set({ subLang }),
+      subLangs: ["en", "es", "ar"],
+      setSubLangs: (subLangs) => set({ subLangs, subLang: subLangs[0] }),
+      preferSdh: false,
+      setPreferSdh: (preferSdh) => set({ preferSdh }),
+      addonTimeout: 12,
+      setAddonTimeout: (addonTimeout) => set({ addonTimeout }),
+      prefetch: true,
+      setPrefetch: (prefetch) => set({ prefetch }),
+      watchedMode: "show",
+      setWatchedMode: (watchedMode) => set({ watchedMode }),
+      titlesAsText: false,
+      setTitlesAsText: (titlesAsText) => set({ titlesAsText }),
+      familyNight: false,
+      setFamilyNight: (familyNight) => set({ familyNight }),
+      taste: {},
+      marked: {},
+      setTaste: (title, value) =>
+        set((s) => ({
+          taste: { ...s.taste, [title.id]: value },
+          marked: { ...s.marked, [title.id]: title },
+        })),
+      scoutNote: "",
+      setScoutNote: (scoutNote) => set({ scoutNote }),
+      debrid: { ...emptyDebrid },
+      setDebrid: (debrid) => set({ debrid }),
+      addonHealth: {},
+      setAddonHealth: (rows) =>
+        set((s) => {
+          const addonHealth = { ...s.addonHealth };
+          for (const row of rows) addonHealth[row.name] = { ms: row.ms, status: row.status };
+          return { addonHealth };
+        }),
       autoNext: true,
       setAutoNext: (autoNext) => set({ autoNext }),
       layout: "cinema",
@@ -181,6 +242,17 @@ export const usePiece = create<PieceState>()(
         progress: s.progress,
         ratings: s.ratings,
         subLang: s.subLang,
+        subLangs: s.subLangs,
+        preferSdh: s.preferSdh,
+        addonTimeout: s.addonTimeout,
+        prefetch: s.prefetch,
+        watchedMode: s.watchedMode,
+        titlesAsText: s.titlesAsText,
+        familyNight: s.familyNight,
+        taste: s.taste,
+        marked: s.marked,
+        scoutNote: s.scoutNote,
+        debrid: s.debrid,
         autoNext: s.autoNext,
         layout: s.layout,
         posterScale: s.posterScale,

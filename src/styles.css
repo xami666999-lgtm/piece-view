@@ -303,9 +303,11 @@
   max-width: 40rem;
   margin-top: 1.25rem;
 }
-.site-doc {
-  max-width: 40rem;
-  padding: 1rem 1.25rem 4rem;
+.site-note a {
+  color: #5b34e6;
+}
+.site-doc .site-btn {
+  margin: 0.4rem 0 1.4rem;
 }
 .site-doc ol {
   padding-left: 1.2rem;

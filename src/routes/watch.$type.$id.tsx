@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
-import { loadStreams, loadSubtitles, traktScrobble } from "@/lib/media.functions";
+import { loadStreams, loadSubtitles, openSubtitle, traktScrobble, translateCues } from "@/lib/media.functions";
+import { onParty, partyCode, sendParty } from "@/lib/party";
 import { arabicFonts, latinFonts, usePiece } from "@/lib/store";
 import type { Episode, Kind, SubtitleHit } from "@/lib/types";
 
@@ -17,6 +18,10 @@ type PlayPayload = {
   episode?: number;
   episodeTitle?: string;
   videos?: Episode[];
+  episodesTotal?: number;
+  alts?: string[];
+  intro?: { start: number; end: number };
+  chapters?: { start: number; title: string }[];
 };
 
 type Cue = { start: number; end: number; text: string };
@@ -33,7 +38,10 @@ function WatchPage() {
   const [payload, setPayload] = useState<PlayPayload | null>(null);
   const [subs, setSubs] = useState<SubtitleHit[]>([]);
   const [cues, setCues] = useState<Cue[]>([]);
+  const [cues2, setCues2] = useState<Cue[]>([]);
   const [line, setLine] = useState("");
+  const [line2, setLine2] = useState("");
+  const [failNote, setFailNote] = useState("");
   const [panel, setPanel] = useState<"subs" | "style" | null>(null);
   const [hover, setHover] = useState<{ time: number; x: number } | null>(null);
   const [played, setPlayed] = useState(0);
@@ -109,14 +117,47 @@ function WatchPage() {
       },
     })
       .then((rows) => {
-        const preferred = rows.filter((r) => r.lang.toLowerCase().startsWith(subLang));
-        const list = preferred.length ? preferred : rows;
-        setSubs(list);
-        const chosen = list.find((r) => r.url === savedSub) || list[0];
-        if (chosen) void loadCues(chosen.url);
+        const langs = usePiece.getState().subLangs;
+        const prefer = usePiece.getState().preferSdh;
+        const ranked = [...rows].sort((a, b) => rankSub(b, langs, prefer) - rankSub(a, langs, prefer));
+        setSubs(ranked);
+        const chosen = ranked.find((r) => r.url === savedSub) || ranked[0];
+        if (chosen) void loadCues(chosen.url, 1);
+        const second = ranked.find((r) => r.lang.toLowerCase().startsWith(langs[1]) && r.url !== chosen?.url);
+        if (second) void loadCues(second.url, 2);
       })
       .catch(() => setSubs([]));
   }, [payload, addons, subLang, savedSub]);
+
+  useEffect(() => {
+    if (!payload) return;
+    return onParty((msg) => {
+      if (msg.id !== payload.id) return;
+      const video = videoRef.current;
+      if (!video) return;
+      if (Math.abs(video.currentTime - msg.time) > 2.5) video.currentTime = msg.time;
+      if (msg.paused && !video.paused) video.pause();
+      if (!msg.paused && video.paused) void video.play().catch(() => undefined);
+    });
+  }, [payload]);
+
+  useEffect(() => {
+    if (!payload || !partyCode()) return;
+    const id = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video) return;
+      sendParty({
+        kind: "sync",
+        id: payload.id,
+        type: payload.type,
+        name: payload.name,
+        url: payload.url,
+        time: video.currentTime,
+        paused: video.paused,
+      });
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [payload]);
 
   useEffect(() => {
     if (!payload) return;
@@ -149,14 +190,32 @@ function WatchPage() {
     };
   }, [payload]);
 
-  async function loadCues(url: string) {
-    rememberSub(id, url);
+  async function loadCues(url: string, slot: 1 | 2) {
+    if (slot === 1) rememberSub(id, url);
     try {
-      const text = await (await fetch(url)).text();
-      setCues(parseVtt(text));
+      const opened = await openSubtitle({ data: { url, episode: payload?.episode } });
+      const parsed = parseVtt(opened.text);
+      if (slot === 1) setCues(parsed);
+      else setCues2(parsed);
     } catch {
-      setCues([]);
+      if (slot === 1) setCues([]);
+      else setCues2([]);
     }
+  }
+
+  async function translateNow() {
+    const vtt = cues
+      .slice(0, 40)
+      .map((cue) => `${stampBack(cue.start)} --> ${stampBack(cue.end)}\n${cue.text}`)
+      .join("\n\n");
+    const to = usePiece.getState().subLangs[1] || "English";
+    const result = await translateCues({ data: { vtt: `WEBVTT\n\n${vtt}`, to } });
+    if (!result.ok) {
+      setFailNote(result.error);
+      return;
+    }
+    setCues2(parseVtt(result.text));
+    setFailNote("");
   }
 
   function persist(force = false) {
@@ -175,6 +234,7 @@ function WatchPage() {
       season: payload.season,
       episode: payload.episode,
       episodeTitle: payload.episodeTitle,
+      episodesTotal: payload.episodesTotal,
       streamUrl: payload.url,
       updatedAt: Date.now(),
     });
@@ -185,9 +245,13 @@ function WatchPage() {
     if (!video || !payload) return;
     const t = video.currentTime - style.delay;
     const cue = cues.find((c) => t >= c.start && t <= c.end);
+    const second = cues2.find((c) => t >= c.start && t <= c.end);
     setLine(cue?.text || "");
+    setLine2(second?.text || "");
     setPlayed(video.duration ? (video.currentTime / video.duration) * 100 : 0);
-    setShowSkip(introSkip > 0 && video.currentTime > 1 && video.currentTime < introSkip);
+    const marker = payload.intro;
+    if (marker) setShowSkip(video.currentTime >= marker.start && video.currentTime < marker.end);
+    else setShowSkip(introSkip > 0 && video.currentTime > 1 && video.currentTime < introSkip);
     setNearEnd(Boolean(video.duration) && video.duration - video.currentTime < 90);
     persist(false);
   }
@@ -198,26 +262,33 @@ function WatchPage() {
     const next = payload.videos[idx + 1];
     if (!next) return;
     try {
-      const hits = await loadStreams({
+      const pack = await loadStreams({
         data: {
           type: payload.type === "movie" ? "movie" : "series",
           id: next.id,
+          timeout: usePiece.getState().addonTimeout,
           addons: usePiece.getState().addons.map((a) => ({ name: a.name, base: a.base })),
         },
       });
-      if (hits[0]) {
+      const hit = pack.streams[0];
+      if (hit) {
         const nextPayload: PlayPayload = {
           ...payload,
-          url: hits[0].url,
+          url: hit.url,
           episodeId: next.id,
           season: next.season,
           episode: next.episode,
           episodeTitle: next.title,
+          intro: hit.intro,
+          chapters: hit.chapters,
+          alts: pack.streams.slice(1).map((item) => item.url),
         };
         sessionStorage.setItem("pv:play", JSON.stringify(nextPayload));
         setPayload(nextPayload);
         setCues([]);
+        setCues2([]);
         setLine("");
+        setLine2("");
         return;
       }
     } catch {
@@ -225,6 +296,22 @@ function WatchPage() {
     }
     sessionStorage.setItem("pv:pending-episode", next.id);
     void navigate({ to: "/title/$type/$id", params: { type: payload.type, id: payload.id } });
+  }
+
+  function skipIntro() {
+    const video = videoRef.current;
+    if (!video || !payload) return;
+    video.currentTime = payload.intro ? payload.intro.end : introSkip;
+  }
+
+  function failOver() {
+    if (!payload?.alts?.length) {
+      setFailNote("That source failed, and there isn’t another one ready.");
+      return;
+    }
+    const [next, ...rest] = payload.alts;
+    setFailNote("That source failed. Playing the next one.");
+    setPayload({ ...payload, url: next || payload.url, alts: rest });
   }
 
   function onScrub(clientX: number, bar: HTMLElement) {
@@ -251,7 +338,7 @@ function WatchPage() {
         ) : (
           <div>
             <div className="relative bg-bg">
-              <video ref={videoRef} playsInline className="aspect-video w-full bg-bg" onTimeUpdate={tick} onPause={() => {
+              <video ref={videoRef} playsInline className="aspect-video w-full bg-bg" onError={failOver} onTimeUpdate={tick} onPause={() => {
                 persist(true);
                 const video = videoRef.current;
                 if (trakt?.token && video?.duration && payload.id.startsWith("tt")) {
@@ -267,6 +354,11 @@ function WatchPage() {
                 }
               }} onEnded={() => { persist(true); if (autoNext) nextEpisode(); }} />
               <video ref={previewRef} muted playsInline preload="metadata" className={`pointer-events-none absolute bottom-16 w-40 rounded-xl border border-line bg-bg ${hover == null ? "hidden" : ""}`} style={{ left: `clamp(0.5rem, calc(${hover?.x ?? 0}% - 5rem), calc(100% - 10.5rem))` }} />
+              {line2 ? (
+                <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${style.position + 8}%`, fontSize: `${style.size / 110}rem`, color: "#f5d76e", fontFamily: style.font, textShadow: "0 0 4px #000" }}>
+                  {line2}
+                </p>
+              ) : null}
               {line ? (
                 <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${style.position}%`, fontSize: `${style.size / 90}rem`, color: style.color, fontFamily: arabic ? style.arabicFont : style.font, opacity: style.brightness / 100, textShadow: style.outline ? "0 0 4px #000, 0 0 4px #000" : "none", background: style.background === "none" ? "transparent" : style.background }}>
                   {line}
@@ -274,7 +366,7 @@ function WatchPage() {
               ) : null}
               {hover != null ? <p className="absolute right-3 bottom-20 rounded-full bg-bg px-2 py-1 text-xs text-fg">{format(hover.time)}</p> : null}
               {showSkip ? (
-                <button onClick={() => { if (videoRef.current) videoRef.current.currentTime = introSkip; }} className="absolute bottom-16 left-4 h-10 rounded-full bg-chip-on px-4 text-sm font-semibold text-chip-on-fg">Skip intro</button>
+                <button onClick={skipIntro} className="absolute bottom-16 left-4 h-10 rounded-full bg-chip-on px-4 text-sm font-semibold text-chip-on-fg">{payload.intro ? "Skip intro" : "Skip intro"}</button>
               ) : null}
             </div>
             <div
@@ -294,10 +386,21 @@ function WatchPage() {
             <div className="flex flex-wrap items-center gap-2 px-4 py-3">
               <button onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) void v.play(); else v.pause(); }} className="h-10 rounded-full bg-chip-on px-4 text-sm font-semibold text-chip-on-fg">Play / pause</button>
               <button onClick={() => setPanel(panel === "subs" ? null : "subs")} className="h-10 rounded-full bg-chip px-4 text-sm text-fg">Subtitles</button>
+              <button onClick={() => void translateNow()} className="h-10 rounded-full bg-chip px-4 text-sm text-fg">Translate</button>
               <button onClick={() => setPanel(panel === "style" ? null : "style")} className="h-10 rounded-full bg-chip px-4 text-sm text-fg">Style</button>
               {nearEnd ? <button onClick={nextEpisode} className="h-10 rounded-full bg-chip-on px-4 text-sm font-semibold text-chip-on-fg">Next episode</button> : null}
               <a href={payload.url} target="_blank" rel="noreferrer" className="text-sm text-muted">Open outside</a>
             </div>
+            {failNote ? <p className="px-4 text-sm text-muted">{failNote}</p> : null}
+            {payload.chapters?.length ? (
+              <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-2">
+                {payload.chapters.map((chapter) => (
+                  <button key={`${chapter.start}-${chapter.title}`} type="button" onClick={() => { if (videoRef.current) videoRef.current.currentTime = chapter.start; }} className="h-9 shrink-0 rounded-full bg-chip px-3 text-xs text-fg">
+                    {chapter.title}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className="px-4">
               <p className="text-sm font-semibold text-fg">{payload.name}</p>
               {payload.episodeTitle ? <p className="text-xs text-muted">S{payload.season} E{payload.episode} · {payload.episodeTitle}</p> : null}
@@ -306,7 +409,10 @@ function WatchPage() {
               <ul className="mx-4 mt-2 overflow-hidden rounded-2xl border border-line bg-surface">
                 {subs.length ? subs.map((sub) => (
                   <li key={sub.url}>
-                    <button onClick={() => void loadCues(sub.url)} className="w-full border-t border-line px-4 py-3 text-left text-sm text-fg first:border-t-0">{sub.label}</button>
+                    <span className="flex gap-2">
+                      <button onClick={() => void loadCues(sub.url, 1)} className="flex-1 border-t border-line px-4 py-3 text-left text-sm text-fg first:border-t-0">{sub.label}</button>
+                      <button onClick={() => void loadCues(sub.url, 2)} className="border-t border-line px-3 text-xs text-muted">2</button>
+                    </span>
                   </li>
                 )) : <li className="px-4 py-3 text-sm text-muted">No subtitles from your addons for this title. The choice is remembered for the next episode.</li>}
               </ul>
@@ -344,6 +450,22 @@ function WatchPage() {
       </main>
     </Shell>
   );
+}
+
+function rankSub(sub: SubtitleHit, langs: string[], preferSdh: boolean) {
+  const index = langs.findIndex((lang) => sub.lang.toLowerCase().startsWith(lang));
+  let score = index < 0 ? 0 : 30 - index * 8;
+  if (preferSdh && sub.sdh) score += 12;
+  return score;
+}
+
+function stampBack(seconds: number) {
+  const ms = Math.max(0, Math.floor(seconds * 1000));
+  const h = Math.floor(ms / 3600000);
+  const m = Math.floor((ms % 3600000) / 60000);
+  const s = Math.floor((ms % 60000) / 1000);
+  const milli = ms % 1000;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(milli).padStart(3, "0")}`;
 }
 
 function format(seconds: number) {

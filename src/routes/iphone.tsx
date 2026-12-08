@@ -14,14 +14,14 @@ function IphonePage() {
         </Link>
         <p className="site-kick">iPhone and iPad</p>
         <h1>Piece View on iPhone</h1>
-        <p className="site-tag">Release v1.0.0</p>
+        <p className="site-tag">Release v1.1.0</p>
         <p className="site-lead">
-          The iPhone file is PieceView-1.0.0-unsigned.ipa on the Piece View GitHub release. It is unsigned, so you
+          The iPhone file is PieceView-1.1.0-unsigned.ipa on the Piece View GitHub release. It is unsigned, so you
           install it with Sideloadly, AltStore, or SideStore and your own Apple ID. It is not the Mxsify music IPA.
         </p>
-        <p>
-          <a href="https://github.com/xami666999-lgtm/piece-view/releases/latest">Download the iPhone file</a>
-        </p>
+        <a className="site-btn site-btn-primary" href="https://github.com/xami666999-lgtm/piece-view/releases/download/v1.1.0/PieceView-1.1.0-unsigned.ipa">
+          Download PieceView-1.1.0-unsigned.ipa
+        </a>
         <h2>When a file exists</h2>
         <ol>
           <li>Install Sideloadly, AltStore, or SideStore on a computer.</li>

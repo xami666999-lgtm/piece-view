@@ -10,20 +10,25 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CalendarRouteImport } from './routes/calendar'
 import { Route as DiscoverRouteImport } from './routes/discover'
 import { Route as DownloadsRouteImport } from './routes/downloads'
 import { Route as HomeRouteImport } from './routes/home'
 import { Route as IphoneRouteImport } from './routes/iphone'
 import { Route as LibraryRouteImport } from './routes/library'
+import { Route as PartyRouteImport } from './routes/party'
 import { Route as RemoteRouteImport } from './routes/remote'
+import { Route as ScoutRouteImport } from './routes/scout'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as StudioRouteImport } from './routes/studio'
 import { Route as TvRouteImport } from './routes/tv'
 import { Route as WindowsRouteImport } from './routes/windows'
+import { Route as ApiRtcRouteImport } from './routes/api/rtc'
 import { Route as SettingsAboutRouteImport } from './routes/settings.about'
 import { Route as SettingsAddonsRouteImport } from './routes/settings.addons'
 import { Route as SettingsAppearanceRouteImport } from './routes/settings.appearance'
+import { Route as SettingsDebridRouteImport } from './routes/settings.debrid'
 import { Route as SettingsPlaybackRouteImport } from './routes/settings.playback'
 import { Route as SettingsProfileRouteImport } from './routes/settings.profile'
 import { Route as SettingsTraktRouteImport } from './routes/settings.trakt'
@@ -34,6 +39,11 @@ import { Route as WatchTypeIdRouteImport } from './routes/watch.$type.$id'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CalendarRoute = CalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DiscoverRoute = DiscoverRouteImport.update({
@@ -61,9 +71,19 @@ const LibraryRoute = LibraryRouteImport.update({
   path: '/library',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PartyRoute = PartyRouteImport.update({
+  id: '/party',
+  path: '/party',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RemoteRoute = RemoteRouteImport.update({
   id: '/remote',
   path: '/remote',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ScoutRoute = ScoutRouteImport.update({
+  id: '/scout',
+  path: '/scout',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SearchRoute = SearchRouteImport.update({
@@ -91,6 +111,11 @@ const WindowsRoute = WindowsRouteImport.update({
   path: '/windows',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiRtcRoute = ApiRtcRouteImport.update({
+  id: '/api/rtc',
+  path: '/api/rtc',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsAboutRoute = SettingsAboutRouteImport.update({
   id: '/about',
   path: '/about',
@@ -104,6 +129,11 @@ const SettingsAddonsRoute = SettingsAddonsRouteImport.update({
 const SettingsAppearanceRoute = SettingsAppearanceRouteImport.update({
   id: '/appearance',
   path: '/appearance',
+  getParentRoute: () => SettingsRoute,
+} as any)
+const SettingsDebridRoute = SettingsDebridRouteImport.update({
+  id: '/debrid',
+  path: '/debrid',
   getParentRoute: () => SettingsRoute,
 } as any)
 const SettingsPlaybackRoute = SettingsPlaybackRouteImport.update({
@@ -139,20 +169,25 @@ const WatchTypeIdRoute = WatchTypeIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/calendar': typeof CalendarRoute
   '/discover': typeof DiscoverRoute
   '/downloads': typeof DownloadsRoute
   '/home': typeof HomeRoute
   '/iphone': typeof IphoneRoute
   '/library': typeof LibraryRoute
+  '/party': typeof PartyRoute
   '/remote': typeof RemoteRoute
+  '/scout': typeof ScoutRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
   '/studio': typeof StudioRouteWithChildren
   '/tv': typeof TvRoute
   '/windows': typeof WindowsRoute
+  '/api/rtc': typeof ApiRtcRoute
   '/settings/about': typeof SettingsAboutRoute
   '/settings/addons': typeof SettingsAddonsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/debrid': typeof SettingsDebridRoute
   '/settings/playback': typeof SettingsPlaybackRoute
   '/settings/profile': typeof SettingsProfileRoute
   '/settings/trakt': typeof SettingsTraktRoute
@@ -162,20 +197,25 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/calendar': typeof CalendarRoute
   '/discover': typeof DiscoverRoute
   '/downloads': typeof DownloadsRoute
   '/home': typeof HomeRoute
   '/iphone': typeof IphoneRoute
   '/library': typeof LibraryRoute
+  '/party': typeof PartyRoute
   '/remote': typeof RemoteRoute
+  '/scout': typeof ScoutRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
   '/studio': typeof StudioRouteWithChildren
   '/tv': typeof TvRoute
   '/windows': typeof WindowsRoute
+  '/api/rtc': typeof ApiRtcRoute
   '/settings/about': typeof SettingsAboutRoute
   '/settings/addons': typeof SettingsAddonsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/debrid': typeof SettingsDebridRoute
   '/settings/playback': typeof SettingsPlaybackRoute
   '/settings/profile': typeof SettingsProfileRoute
   '/settings/trakt': typeof SettingsTraktRoute
@@ -186,20 +226,25 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/calendar': typeof CalendarRoute
   '/discover': typeof DiscoverRoute
   '/downloads': typeof DownloadsRoute
   '/home': typeof HomeRoute
   '/iphone': typeof IphoneRoute
   '/library': typeof LibraryRoute
+  '/party': typeof PartyRoute
   '/remote': typeof RemoteRoute
+  '/scout': typeof ScoutRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
   '/studio': typeof StudioRouteWithChildren
   '/tv': typeof TvRoute
   '/windows': typeof WindowsRoute
+  '/api/rtc': typeof ApiRtcRoute
   '/settings/about': typeof SettingsAboutRoute
   '/settings/addons': typeof SettingsAddonsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
+  '/settings/debrid': typeof SettingsDebridRoute
   '/settings/playback': typeof SettingsPlaybackRoute
   '/settings/profile': typeof SettingsProfileRoute
   '/settings/trakt': typeof SettingsTraktRoute
@@ -211,20 +256,25 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/calendar'
     | '/discover'
     | '/downloads'
     | '/home'
     | '/iphone'
     | '/library'
+    | '/party'
     | '/remote'
+    | '/scout'
     | '/search'
     | '/settings'
     | '/studio'
     | '/tv'
     | '/windows'
+    | '/api/rtc'
     | '/settings/about'
     | '/settings/addons'
     | '/settings/appearance'
+    | '/settings/debrid'
     | '/settings/playback'
     | '/settings/profile'
     | '/settings/trakt'
@@ -234,20 +284,25 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/calendar'
     | '/discover'
     | '/downloads'
     | '/home'
     | '/iphone'
     | '/library'
+    | '/party'
     | '/remote'
+    | '/scout'
     | '/search'
     | '/settings'
     | '/studio'
     | '/tv'
     | '/windows'
+    | '/api/rtc'
     | '/settings/about'
     | '/settings/addons'
     | '/settings/appearance'
+    | '/settings/debrid'
     | '/settings/playback'
     | '/settings/profile'
     | '/settings/trakt'
@@ -257,20 +312,25 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/calendar'
     | '/discover'
     | '/downloads'
     | '/home'
     | '/iphone'
     | '/library'
+    | '/party'
     | '/remote'
+    | '/scout'
     | '/search'
     | '/settings'
     | '/studio'
     | '/tv'
     | '/windows'
+    | '/api/rtc'
     | '/settings/about'
     | '/settings/addons'
     | '/settings/appearance'
+    | '/settings/debrid'
     | '/settings/playback'
     | '/settings/profile'
     | '/settings/trakt'
@@ -281,17 +341,21 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CalendarRoute: typeof CalendarRoute
   DiscoverRoute: typeof DiscoverRoute
   DownloadsRoute: typeof DownloadsRoute
   HomeRoute: typeof HomeRoute
   IphoneRoute: typeof IphoneRoute
   LibraryRoute: typeof LibraryRoute
+  PartyRoute: typeof PartyRoute
   RemoteRoute: typeof RemoteRoute
+  ScoutRoute: typeof ScoutRoute
   SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRouteWithChildren
   StudioRoute: typeof StudioRouteWithChildren
   TvRoute: typeof TvRoute
   WindowsRoute: typeof WindowsRoute
+  ApiRtcRoute: typeof ApiRtcRoute
   TitleTypeIdRoute: typeof TitleTypeIdRoute
   WatchTypeIdRoute: typeof WatchTypeIdRoute
 }
@@ -303,6 +367,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/calendar': {
+      id: '/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof CalendarRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/discover': {
@@ -340,11 +411,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LibraryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/party': {
+      id: '/party'
+      path: '/party'
+      fullPath: '/party'
+      preLoaderRoute: typeof PartyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/remote': {
       id: '/remote'
       path: '/remote'
       fullPath: '/remote'
       preLoaderRoute: typeof RemoteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/scout': {
+      id: '/scout'
+      path: '/scout'
+      fullPath: '/scout'
+      preLoaderRoute: typeof ScoutRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/search': {
@@ -382,6 +467,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WindowsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/rtc': {
+      id: '/api/rtc'
+      path: '/api/rtc'
+      fullPath: '/api/rtc'
+      preLoaderRoute: typeof ApiRtcRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings/about': {
       id: '/settings/about'
       path: '/about'
@@ -401,6 +493,13 @@ declare module '@tanstack/react-router' {
       path: '/appearance'
       fullPath: '/settings/appearance'
       preLoaderRoute: typeof SettingsAppearanceRouteImport
+      parentRoute: typeof SettingsRoute
+    }
+    '/settings/debrid': {
+      id: '/settings/debrid'
+      path: '/debrid'
+      fullPath: '/settings/debrid'
+      preLoaderRoute: typeof SettingsDebridRouteImport
       parentRoute: typeof SettingsRoute
     }
     '/settings/playback': {
@@ -452,6 +551,7 @@ interface SettingsRouteChildren {
   SettingsAboutRoute: typeof SettingsAboutRoute
   SettingsAddonsRoute: typeof SettingsAddonsRoute
   SettingsAppearanceRoute: typeof SettingsAppearanceRoute
+  SettingsDebridRoute: typeof SettingsDebridRoute
   SettingsPlaybackRoute: typeof SettingsPlaybackRoute
   SettingsProfileRoute: typeof SettingsProfileRoute
   SettingsTraktRoute: typeof SettingsTraktRoute
@@ -461,6 +561,7 @@ const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsAboutRoute: SettingsAboutRoute,
   SettingsAddonsRoute: SettingsAddonsRoute,
   SettingsAppearanceRoute: SettingsAppearanceRoute,
+  SettingsDebridRoute: SettingsDebridRoute,
   SettingsPlaybackRoute: SettingsPlaybackRoute,
   SettingsProfileRoute: SettingsProfileRoute,
   SettingsTraktRoute: SettingsTraktRoute,
@@ -483,17 +584,21 @@ const StudioRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CalendarRoute: CalendarRoute,
   DiscoverRoute: DiscoverRoute,
   DownloadsRoute: DownloadsRoute,
   HomeRoute: HomeRoute,
   IphoneRoute: IphoneRoute,
   LibraryRoute: LibraryRoute,
+  PartyRoute: PartyRoute,
   RemoteRoute: RemoteRoute,
+  ScoutRoute: ScoutRoute,
   SearchRoute: SearchRoute,
   SettingsRoute: SettingsRouteWithChildren,
   StudioRoute: StudioRouteWithChildren,
   TvRoute: TvRoute,
   WindowsRoute: WindowsRoute,
+  ApiRtcRoute: ApiRtcRoute,
   TitleTypeIdRoute: TitleTypeIdRoute,
   WatchTypeIdRoute: WatchTypeIdRoute,
 }

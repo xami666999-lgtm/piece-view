@@ -14,15 +14,15 @@ function WindowsPage() {
         </Link>
         <p className="site-kick">Windows</p>
         <h1>Piece View for Windows</h1>
-        <p className="site-tag">Release v1.0.0</p>
+        <p className="site-tag">Release v1.1.0</p>
         <p className="site-lead">
-          The Windows file is PieceView-Setup-1.0.0.exe on the Piece View GitHub release. It is an installer with a
+          The Windows file is PieceView-Setup-1.1.0.exe on the Piece View GitHub release. It is an installer with a
           desktop shortcut. It is not code-signed, so Windows may say unknown publisher. It is not the Mxsify music
           setup.
         </p>
-        <p>
-          <a href="https://github.com/xami666999-lgtm/piece-view/releases/latest">Download the Windows installer</a>
-        </p>
+        <a className="site-btn site-btn-primary" href="https://github.com/xami666999-lgtm/piece-view/releases/download/v1.1.0/PieceView-Setup-1.1.0.exe">
+          Download PieceView-Setup-1.1.0.exe
+        </a>
         <h2>When a file exists</h2>
         <ol>
           <li>Download the setup from the Piece View GitHub release, not from another project.</li>

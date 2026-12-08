@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
-import type { Channel, Detail, HomeData, Kind, StreamHit, SubtitleHit, Title } from "./types";
+import { strFromU8, unzipSync } from "fflate";
+import type { AddonHealth, CalendarItem, Channel, Detail, HomeData, Kind, StreamHit, StreamPack, SubtitleHit, Title } from "./types";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 
@@ -62,9 +63,9 @@ function assertSafe(raw: string) {
   return url.toString();
 }
 
-async function getJson(url: string): Promise<Record<string, unknown>> {
+async function getJson(url: string, timeoutMs = 12000): Promise<Record<string, unknown>> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12000);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(assertSafe(url), {
       signal: ctrl.signal,
@@ -216,6 +217,7 @@ export const loadDetail = createServerFn({ method: "GET" })
           thumbnail: row.thumbnail ? String(row.thumbnail) : undefined,
           overview: row.overview || row.description ? String(row.overview || row.description) : undefined,
           released: row.released ? String(row.released) : undefined,
+          rating: row.rating != null ? String(row.rating) : undefined,
         };
       })
       .filter((v) => v.id);
@@ -229,6 +231,7 @@ export const loadDetail = createServerFn({ method: "GET" })
       country: meta.country ? String(meta.country) : undefined,
       awards: meta.awards ? String(meta.awards) : undefined,
       trailer: firstTrailer?.source ? String(firstTrailer.source) : undefined,
+      guide: meta.certification || meta.age || meta.contentRating ? String(meta.certification || meta.age || meta.contentRating) : undefined,
     };
   });
 
@@ -250,41 +253,79 @@ export const readManifest = createServerFn({ method: "GET" })
   });
 
 export const loadStreams = createServerFn({ method: "POST" })
-  .validator((input: { type: string; id: string; addons: { name: string; base: string }[] }) => {
+  .validator((input: { type: string; id: string; addons: { name: string; base: string }[]; timeout?: number }) => {
     const type = String(input?.type ?? "");
     const id = String(input?.id ?? "");
     const addons = Array.isArray(input?.addons) ? input.addons.slice(0, 12) : [];
     if (!type || !id) throw new Error("Missing title.");
+    const timeout = Math.min(30, Math.max(8, Number(input?.timeout) || 12));
     return {
       type,
       id,
+      timeout,
       addons: addons.map((a) => ({ name: String(a.name || "Addon"), base: String(a.base || "") })),
     };
   })
-  .handler(async ({ data }): Promise<StreamHit[]> => {
-    const lists = await Promise.all(
+  .handler(async ({ data }): Promise<StreamPack> => {
+    const rows = await Promise.all(
       data.addons.map(async (addon) => {
+        const started = Date.now();
         try {
           const url = `${addon.base.replace(/\/$/, "")}/stream/${encodeURIComponent(data.type)}/${encodeURIComponent(data.id)}.json`;
-          const json = await getJson(url);
+          const json = await getJson(url, data.timeout * 1000);
+          const ms = Date.now() - started;
           const streams = Array.isArray(json.streams) ? json.streams : [];
-          return streams
-            .map((s) => s as Record<string, unknown>)
-            .filter((s) => typeof s.url === "string" && String(s.url).startsWith("http"))
-            .slice(0, 16)
-            .map((s) => ({
-              addon: addon.name,
-              name: String(s.name || s.title || addon.name),
-              title: s.title ? String(s.title) : "",
-              url: String(s.url),
-            }));
+          const hits = streams
+            .map((s) => mapStream(s as Record<string, unknown>, addon.name))
+            .filter((s): s is StreamHit => Boolean(s))
+            .slice(0, 16);
+          const health: AddonHealth = { name: addon.name, ms, status: ms > 4000 ? "slow" : "ok" };
+          return { hits, health };
         } catch {
-          return [] as StreamHit[];
+          return { hits: [] as StreamHit[], health: { name: addon.name, ms: Date.now() - started, status: "down" as const } };
         }
       }),
     );
-    return lists.flat().sort((a, b) => scoreStream(b) - scoreStream(a));
+    return {
+      streams: rows.flatMap((row) => row.hits).sort((a, b) => scoreStream(b) - scoreStream(a)),
+      health: rows.map((row) => row.health),
+    };
   });
+
+function span(value: unknown): { start: number; end: number } | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const row = value as { start?: unknown; end?: unknown; from?: unknown; to?: unknown };
+  const start = Number(row.start ?? row.from);
+  const end = Number(row.end ?? row.to);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return undefined;
+  return { start, end };
+}
+
+function mapStream(raw: Record<string, unknown>, addon: string): StreamHit | null {
+  const hints = (raw.behaviorHints || {}) as Record<string, unknown>;
+  const url = typeof raw.url === "string" ? raw.url : "";
+  const infoHash = raw.infoHash ? String(raw.infoHash) : hints.infoHash ? String(hints.infoHash) : undefined;
+  if (!url.startsWith("http") && !infoHash) return null;
+  const chaptersRaw = Array.isArray(hints.chapters) ? hints.chapters : Array.isArray(raw.chapters) ? raw.chapters : [];
+  const chapters = chaptersRaw
+    .map((c) => {
+      const row = c as { start?: unknown; title?: unknown; name?: unknown };
+      const start = Number(row.start);
+      if (!Number.isFinite(start)) return null;
+      return { start, title: String(row.title || row.name || "Chapter") };
+    })
+    .filter((c): c is { start: number; title: string } => Boolean(c))
+    .slice(0, 40);
+  return {
+    addon,
+    name: String(raw.name || raw.title || addon),
+    title: raw.title ? String(raw.title) : "",
+    url,
+    infoHash,
+    intro: span(hints.intro) || span(raw.intro),
+    chapters: chapters.length ? chapters : undefined,
+  };
+}
 
 function scoreStream(stream: StreamHit) {
   const text = `${stream.name} ${stream.title}`.toLowerCase();
@@ -318,20 +359,25 @@ export const loadSubtitles = createServerFn({ method: "POST" })
             .map((s) => s as Record<string, unknown>)
             .filter((s) => typeof s.url === "string")
             .slice(0, 20)
-            .map((s) => ({
-              lang: String(s.lang || "und"),
-              url: String(s.url),
-              label: `${String(s.lang || "Subtitle")}${s.id ? "" : ""}`,
-              addon: addon.name,
-            }));
+            .map((s) => {
+              const lang = String(s.lang || "und");
+              const id = String(s.id || "");
+              const sdh = /sdh|hearing|hi\b/i.test(`${lang} ${id}`);
+              return {
+                lang,
+                url: String(s.url),
+                label: `${lang}${sdh ? " SDH" : ""}${addon.name ? ` · ${addon.name}` : ""}`,
+                sdh,
+              };
+            });
         } catch {
-          return [] as Array<SubtitleHit & { addon?: string }>;
+          return [] as SubtitleHit[];
         }
       }),
     );
     const all = lists.flat();
     all.sort((a, b) => Number(b.lang.toLowerCase().startsWith("en")) - Number(a.lang.toLowerCase().startsWith("en")));
-    return all.slice(0, 24).map((s) => ({ lang: s.lang, url: s.url, label: s.addon ? `${s.label} · ${s.addon}` : s.label }));
+    return all.slice(0, 40);
   });
 
 export const loadAnilistProfile = createServerFn({ method: "GET" })
@@ -473,3 +519,314 @@ export const traktScrobble = createServerFn({ method: "POST" })
     });
     return { ok: res.ok };
   });
+
+function srtToVtt(text: string) {
+  if (text.trimStart().startsWith("WEBVTT")) return text;
+  const body = text
+    .replace(/\r/g, "")
+    .replace(/^\d+\n/gm, "")
+    .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2");
+  return `WEBVTT\n\n${body}`;
+}
+
+function pickZipEntry(files: Record<string, Uint8Array>, episode?: number) {
+  const names = Object.keys(files).filter((name) => /\.(srt|vtt|ass)$/i.test(name));
+  if (!names.length) return "";
+  if (episode) {
+    const tag = String(episode);
+    const padded = tag.padStart(2, "0");
+    const match = names.find((name) => new RegExp(`e0?${padded}|episode[ ._-]?${tag}`, "i").test(name));
+    if (match) return match;
+  }
+  return names[0] || "";
+}
+
+export const openSubtitle = createServerFn({ method: "POST" })
+  .validator((input: { url: string; episode?: number }) => {
+    const url = assertSafe(String(input?.url ?? ""));
+    return { url, episode: Number(input?.episode) || 0 };
+  })
+  .handler(async ({ data }) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(data.url, { signal: ctrl.signal });
+      if (!res.ok) throw new Error("That subtitle file did not download.");
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.byteLength > 2_000_000) throw new Error("That subtitle file is too large.");
+      const zipped = data.url.toLowerCase().includes(".zip") || (bytes[0] === 0x50 && bytes[1] === 0x4b);
+      if (!zipped) return { text: srtToVtt(new TextDecoder().decode(bytes)) };
+      const files = unzipSync(bytes);
+      const name = pickZipEntry(files, data.episode);
+      if (!name) throw new Error("The zip had no subtitle file.");
+      return { text: srtToVtt(strFromU8(files[name] || new Uint8Array())) };
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
+export const translateCues = createServerFn({ method: "POST" })
+  .validator((input: { vtt: string; to: string }) => {
+    const vtt = String(input?.vtt ?? "").slice(0, 8000);
+    const to = String(input?.to ?? "English").slice(0, 40);
+    if (vtt.length < 12) throw new Error("Load a subtitle first.");
+    return { vtt, to };
+  })
+  .handler(async ({ data }) => {
+    const apiKey = process.env.XAI_API_KEY;
+    if (!apiKey) return { ok: false as const, error: "Translation is not available right now." };
+    const res = await fetch("https://api.x.ai/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: "grok-4.5",
+        max_tokens: 1800,
+        messages: [
+          {
+            role: "system",
+            content: `Translate the dialogue in this WebVTT to ${data.to}. Keep every timestamp. Return only WEBVTT text, no commentary.`,
+          },
+          { role: "user", content: data.vtt },
+        ],
+      }),
+    });
+    if (!res.ok) return { ok: false as const, error: "Translation did not answer." };
+    const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const text = json.choices?.[0]?.message?.content || "";
+    if (!text.includes("-->")) return { ok: false as const, error: "Translation came back without timings." };
+    return { ok: true as const, text: text.replace(/^```[a-z]*\n?/i, "").replace(/```$/, "") };
+  });
+
+const STOP = new Set(["the", "a", "an", "and", "or", "but", "with", "without", "like", "film", "films", "movie", "movies", "show", "shows", "for", "from", "that", "this", "into", "about"]);
+
+export const scoutAsk = createServerFn({ method: "POST" })
+  .validator((input: { sentence: string; family: boolean }) => {
+    const sentence = String(input?.sentence ?? "").trim();
+    if (sentence.length < 3 || sentence.length > 180) throw new Error("Ask in one sentence.");
+    return { sentence, family: Boolean(input?.family) };
+  })
+  .handler(async ({ data }) => {
+    const words = data.sentence
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length > 3 && !STOP.has(w))
+      .slice(0, 3);
+    const queries = words.length ? words : [data.sentence.slice(0, 40)];
+    const batches = await Promise.all(
+      queries.map(async (word) => {
+        const q = encodeURIComponent(word);
+        const [movies, series] = await Promise.all([
+          getJson(`${CINEMETA}/catalog/movie/top/search=${q}.json`).catch(() => ({})),
+          getJson(`${CINEMETA}/catalog/series/top/search=${q}.json`).catch(() => ({})),
+        ]);
+        return [...take(movies, "movie"), ...take(series, "series")];
+      }),
+    );
+    const seen = new Set<string>();
+    let found: Title[] = [];
+    for (const row of batches.flat()) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      if (data.family && (row.genres || []).some((g) => /horror|thriller/i.test(g))) continue;
+      found.push(row);
+    }
+    found = found.slice(0, 24);
+    if (!found.length) return { picks: [] as { title: Title; reason: string }[], note: "Nothing in the catalog matched that." };
+    const apiKey = process.env.XAI_API_KEY;
+    if (!apiKey) {
+      return {
+        picks: found.slice(0, 12).map((title) => ({ title, reason: "Matched the words in your sentence." })),
+        note: "Catalog matches. A ranked reason needs the assistant, which is off right now.",
+      };
+    }
+    const list = found.map((t) => `${t.id} | ${t.name} | ${t.year || ""} | ${(t.genres || []).join(", ")}`).join("\n");
+    const res = await fetch("https://api.x.ai/v1/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model: "grok-4.5",
+        max_tokens: 500,
+        messages: [
+          {
+            role: "system",
+            content:
+              "Pick at most 8 ids from the list. Every id must be copied from the list. Reply with JSON only: {\"picks\":[{\"id\":\"...\",\"reason\":\"short\"}]}. Never invent a title.",
+          },
+          { role: "user", content: `Request: ${data.sentence}\n\n${list}` },
+        ],
+      }),
+    });
+    if (!res.ok) {
+      return { picks: found.slice(0, 8).map((title) => ({ title, reason: "Matched the words in your sentence." })), note: "" };
+    }
+    const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const raw = json.choices?.[0]?.message?.content || "";
+    const match = raw.match(/\{[\s\S]*\}/);
+    let picks: { title: Title; reason: string }[] = [];
+    if (match) {
+      try {
+        const parsed = JSON.parse(match[0]) as { picks?: { id?: string; reason?: string }[] };
+        for (const row of parsed.picks || []) {
+          const title = found.find((item) => item.id === row.id);
+          if (title) picks.push({ title, reason: String(row.reason || "From your sentence.").slice(0, 140) });
+        }
+      } catch {
+        picks = [];
+      }
+    }
+    if (!picks.length) picks = found.slice(0, 8).map((title) => ({ title, reason: "Matched the words in your sentence." }));
+    return { picks: picks.slice(0, 8), note: "" };
+  });
+
+export const loadCalendar = createServerFn({ method: "GET" })
+  .validator((input: { days?: number }) => ({ days: Math.min(7, Math.max(1, Number(input?.days) || 3)) }))
+  .handler(async ({ data }): Promise<CalendarItem[]> => {
+    const items: CalendarItem[] = [];
+    const start = new Date();
+    for (let i = 0; i < data.days; i++) {
+      const day = new Date(start.getTime() + i * 86400000);
+      const stamp = day.toISOString().slice(0, 10);
+      const res = await fetch(`https://api.tvmaze.com/schedule?date=${stamp}`);
+      if (!res.ok) continue;
+      const rows = (await res.json()) as {
+        name?: string;
+        season?: number;
+        number?: number;
+        airstamp?: string;
+        show?: { name?: string; externals?: { imdb?: string }; image?: { medium?: string } };
+      }[];
+      for (const row of rows.slice(0, 40)) {
+        const imdb = row.show?.externals?.imdb;
+        if (!imdb || !row.show?.name) continue;
+        items.push({
+          id: imdb,
+          type: "series",
+          name: row.show.name,
+          poster: row.show.image?.medium,
+          when: row.airstamp || stamp,
+          detail: `S${row.season || "?"}E${row.number || "?"} ${row.name || ""}`.trim(),
+        });
+      }
+    }
+    const seen = new Set<string>();
+    return items.filter((item) => {
+      const key = `${item.id}:${item.detail}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 40);
+  });
+
+export const traktListRows = createServerFn({ method: "POST" })
+  .validator((input: { clientId: string; token: string }) => ({
+    clientId: String(input?.clientId ?? ""),
+    token: String(input?.token ?? ""),
+  }))
+  .handler(async ({ data }) => {
+    if (!data.token) return [] as { name: string; items: Title[] }[];
+    const headers = {
+      "content-type": "application/json",
+      "trakt-api-version": "2",
+      "trakt-api-key": data.clientId,
+      authorization: `Bearer ${data.token}`,
+    };
+    const listsRes = await fetch("https://api.trakt.tv/users/me/lists", { headers });
+    if (!listsRes.ok) return [];
+    const lists = (await listsRes.json()) as { name?: string; ids?: { slug?: string } }[];
+    const rows: { name: string; items: Title[] }[] = [];
+    for (const list of lists.slice(0, 3)) {
+      const slug = list.ids?.slug;
+      if (!slug) continue;
+      const itemsRes = await fetch(`https://api.trakt.tv/users/me/lists/${slug}/items`, { headers });
+      if (!itemsRes.ok) continue;
+      const body = (await itemsRes.json()) as { movie?: { title?: string; ids?: { imdb?: string }; year?: number }; show?: { title?: string; ids?: { imdb?: string }; year?: number } }[];
+      const items: Title[] = [];
+      for (const entry of body.slice(0, 18)) {
+        const media = entry.movie || entry.show;
+        const id = media?.ids?.imdb;
+        if (!id || !media?.title) continue;
+        items.push({
+          id,
+          type: entry.movie ? "movie" : "series",
+          name: media.title,
+          year: media.year ? String(media.year) : undefined,
+        });
+      }
+      if (items.length) rows.push({ name: list.name || "List", items });
+    }
+    return rows;
+  });
+
+async function rdUnrestrict(token: string, link: string) {
+  const res = await fetch("https://api.real-debrid.com/rest/1.0/unrestrict/link", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ link }),
+  });
+  if (!res.ok) throw new Error("Real-Debrid did not unlock that link.");
+  const json = (await res.json()) as { download?: string };
+  if (!json.download) throw new Error("Real-Debrid returned no file.");
+  return json.download;
+}
+
+export const resolveDebrid = createServerFn({ method: "POST" })
+  .validator((input: { url: string; infoHash?: string; service: string; token: string }) => {
+    const service = String(input?.service || "");
+    if (service !== "rd" && service !== "ad" && service !== "tb" && service !== "pm") throw new Error("Unknown debrid service.");
+    const token = String(input?.token || "").trim();
+    if (token.length < 8 || token.length > 200) throw new Error("Paste your debrid API token.");
+    return { url: String(input?.url || ""), infoHash: String(input?.infoHash || "").trim(), service, token };
+  })
+  .handler(async ({ data }) => {
+    if (data.service === "ad") {
+      const link = data.url || (data.infoHash ? `magnet:?xt=urn:btih:${data.infoHash}` : "");
+      const res = await fetch(`https://api.alldebrid.com/v4/link/unlock?agent=PieceView&apikey=${encodeURIComponent(data.token)}&link=${encodeURIComponent(link)}`);
+      const json = (await res.json()) as { data?: { link?: string }; error?: { message?: string } };
+      if (!json.data?.link) throw new Error(json.error?.message || "AllDebrid did not unlock that link.");
+      return { url: json.data.link };
+    }
+    if (data.service === "pm") {
+      const src = data.url || (data.infoHash ? `magnet:?xt=urn:btih:${data.infoHash}` : "");
+      const res = await fetch(`https://www.premiumize.me/api/transfer/directdl?apikey=${encodeURIComponent(data.token)}&src=${encodeURIComponent(src)}`);
+      const json = (await res.json()) as { content?: { link?: string }[]; location?: string };
+      const url = json.content?.find((row) => row.link)?.link || json.location;
+      if (!url) throw new Error("Premiumize did not return a file.");
+      return { url };
+    }
+    if (data.service === "tb") {
+      const link = data.url || (data.infoHash ? `magnet:?xt=urn:btih:${data.infoHash}` : "");
+      const res = await fetch("https://api.torbox.app/v1/api/webdl/createwebdownload", {
+        method: "POST",
+        headers: { authorization: `Bearer ${data.token}`, "content-type": "application/json" },
+        body: JSON.stringify({ link }),
+      });
+      if (!res.ok) throw new Error("TorBox did not accept that link.");
+      const json = (await res.json()) as { data?: { hash?: string; id?: number } };
+      if (!json.data) throw new Error("TorBox did not return a download.");
+      return { url: data.url, note: "TorBox accepted it. If playback fails, open the file from TorBox." };
+    }
+    let link = data.url;
+    if (data.infoHash) {
+      const added = await fetch("https://api.real-debrid.com/rest/1.0/torrents/addMagnet", {
+        method: "POST",
+        headers: { authorization: `Bearer ${data.token}`, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ magnet: `magnet:?xt=urn:btih:${data.infoHash}` }),
+      });
+      if (!added.ok) throw new Error("Real-Debrid did not accept that source.");
+      const body = (await added.json()) as { id?: string };
+      if (!body.id) throw new Error("Real-Debrid did not accept that source.");
+      await fetch(`https://api.real-debrid.com/rest/1.0/torrents/selectFiles/${body.id}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${data.token}`, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ files: "all" }),
+      });
+      const info = await fetch(`https://api.real-debrid.com/rest/1.0/torrents/info/${body.id}`, {
+        headers: { authorization: `Bearer ${data.token}` },
+      });
+      const torrent = (await info.json()) as { links?: string[] };
+      link = torrent.links?.[0] || link;
+    }
+    if (!link.startsWith("http")) throw new Error("There is no link to unlock.");
+    return { url: await rdUnrestrict(data.token, link) };
+  });
+

@@ -3,7 +3,7 @@ import { Clapperboard, Flame, Sparkles, SunMedium } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ContinueCard, HeroSlide, PosterLink, Row } from "@/components/media";
 import { Shell } from "@/components/shell";
-import { loadHome } from "@/lib/media.functions";
+import { loadCalendar, loadHome, traktListRows } from "@/lib/media.functions";
 import { defaultRows, usePiece, type LayoutMode } from "@/lib/store";
 import type { Title } from "@/lib/types";
 
@@ -68,13 +68,19 @@ function Home() {
   const [filter, setFilter] = useState<Filter>("all");
   const [sheet, setSheet] = useState(false);
   const [studio, setStudio] = useState(false);
-  const [ratingFor, setRatingFor] = useState<Title | null>(null);
+  const familyNight = usePiece((s) => s.familyNight);
+  const setFamilyNight = usePiece((s) => s.setFamilyNight);
+  const trakt = usePiece((s) => s.trakt);
+  const [coming, setComing] = useState<Title[]>([]);
+  const [lists, setLists] = useState<{ name: string; items: Title[] }[]>([]);
   const [hero, setHero] = useState(0);
+  const [ratingFor, setRatingFor] = useState<Title | null>(null);
 
   const pool = useMemo(() => {
     const movies = [...home.popularMovies, ...home.topMovies];
     const series = [...home.popularSeries, ...home.topSeries];
-    const apply = (list: Title[]) => list.filter((item) => matchMood(item, mood));
+    const apply = (list: Title[]) =>
+      list.filter((item) => matchMood(item, mood) && (!familyNight || !(item.genres || []).some((g) => /horror|thriller/i.test(g))));
     return {
       movies: apply(dedupe(movies)),
       series: apply(dedupe(series)),
@@ -82,9 +88,11 @@ function Home() {
       popularSeries: apply(home.popularSeries),
       topMovies: apply(home.topMovies),
       topSeries: apply(home.topSeries),
-      anime: mood === "for-you" ? home.anime : home.anime.filter((a) => matchMood(a, mood)),
+      anime: (mood === "for-you" ? home.anime : home.anime.filter((a) => matchMood(a, mood))).filter(
+        (item) => !familyNight || !(item.genres || []).some((g) => /horror|thriller/i.test(g)),
+      ),
     };
-  }, [home, mood]);
+  }, [home, mood, familyNight]);
 
   const slides = useMemo(() => {
     const mixed: Title[] = [];
@@ -101,6 +109,28 @@ function Home() {
   useEffect(() => {
     setHero(0);
   }, [mood, filter]);
+
+  useEffect(() => {
+    void loadCalendar({ data: { days: 2 } })
+      .then((rows) =>
+        setComing(
+          rows.slice(0, 16).map((item) => ({
+            id: item.id,
+            type: item.type,
+            name: item.name,
+            poster: item.poster,
+          })),
+        ),
+      )
+      .catch(() => setComing([]));
+  }, []);
+
+  useEffect(() => {
+    if (!trakt?.token) return;
+    void traktListRows({ data: { clientId: trakt.clientId, token: trakt.token } })
+      .then(setLists)
+      .catch(() => setLists([]));
+  }, [trakt]);
 
   useEffect(() => {
     if (slides.length < 2) return;
@@ -206,6 +236,18 @@ function Home() {
           </section>
         ) : null}
 
+        <div className="mt-4 flex gap-3 px-4 text-sm text-fg md:px-8">
+          <Link to="/scout">Scout</Link>
+          <Link to="/calendar">Calendar</Link>
+          <button type="button" onClick={() => setFamilyNight(!familyNight)} className={familyNight ? "text-fg" : "text-muted"}>
+            Family night {familyNight ? "on" : "off"}
+          </button>
+        </div>
+        <Row title="Coming up" items={dedupe(coming)} />
+        {lists.map((list) => (
+          <Row key={list.name} title={list.name} items={list.items} />
+        ))}
+
         <div className={`no-scrollbar mt-5 flex gap-2 overflow-x-auto px-4 md:px-8 ${layout === "cinema" ? "md:hidden" : ""}`}>
           {moods.map((m) => {
             const Icon = m.icon;
@@ -296,6 +338,20 @@ function Home() {
           <div className="sheet w-full rounded-t-3xl p-5 md:max-w-sm md:rounded-3xl">
             <p className="text-xs text-muted">Rate</p>
             <h2 className="mt-1 font-display text-2xl text-fg">{ratingFor.name}</h2>
+            <div className="mt-4 flex gap-2">
+              {(["love", "like", "no"] as const).map((mark) => (
+                <button
+                  key={mark}
+                  onClick={() => {
+                    usePiece.getState().setTaste(ratingFor, mark);
+                    setRatingFor(null);
+                  }}
+                  className="h-11 flex-1 rounded-full bg-chip text-xs font-semibold text-fg"
+                >
+                  {mark === "no" ? "Not for me" : mark === "love" ? "Love" : "Like"}
+                </button>
+              ))}
+            </div>
             <div className="mt-4 grid grid-cols-5 gap-2">
               {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
                 <button

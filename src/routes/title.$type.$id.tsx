@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Download, Eye, Menu, Play, Plus, Youtube } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
-import { loadDetail, loadStreams, searchTitles } from "@/lib/media.functions";
+import { loadDetail, loadStreams, resolveDebrid, searchTitles } from "@/lib/media.functions";
 import { fileLike, kindLabel, usePiece } from "@/lib/store";
 import type { Kind, StreamHit, Title } from "@/lib/types";
 
@@ -32,6 +32,11 @@ function TitlePage() {
   const hideSpoilers = usePiece((s) => s.hideSpoilers);
   const setHideSpoilers = usePiece((s) => s.setHideSpoilers);
   const addDownload = usePiece((s) => s.addDownload);
+  const titlesAsText = usePiece((s) => s.titlesAsText);
+  const taste = usePiece((s) => s.taste[detail.id]);
+  const setTaste = usePiece((s) => s.setTaste);
+  const prefetch = usePiece((s) => s.prefetch);
+  const [trailerOpen, setTrailerOpen] = useState(false);
   const [open, setOpen] = useState(false);
   const [streams, setStreams] = useState<StreamHit[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,15 +73,17 @@ function TitlePage() {
   async function sources(forId = streamId) {
     setBusy(true);
     try {
-      const hits = await loadStreams({
+      const pack = await loadStreams({
         data: {
           type: detail.type === "anime" ? "series" : detail.type,
           id: forId,
+          timeout: usePiece.getState().addonTimeout,
           addons: addons.map((a) => ({ name: a.name, base: a.base })),
         },
       });
-      setStreams(hits);
-      return hits;
+      usePiece.getState().setAddonHealth(pack.health);
+      setStreams(pack.streams);
+      return pack.streams;
     } catch {
       setStreams([]);
       return [];
@@ -85,11 +92,32 @@ function TitlePage() {
     }
   }
 
-  function go(url: string, video = selected) {
+  useEffect(() => {
+    if (!prefetch || !addons.length) return;
+    void sources();
+    // Prefetch once per title so Play can start from sources already found.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail.id, prefetch]);
+
+  async function unlock(hit: StreamHit) {
+    const keys = usePiece.getState().debrid;
+    const service = keys.rd ? "rd" : keys.ad ? "ad" : keys.pm ? "pm" : keys.tb ? "tb" : "";
+    const token = service ? keys[service] : "";
+    const direct = /\.(mp4|mkv|webm|m3u8)(\?|$)/i.test(hit.url);
+    if (!service || !token || (direct && !hit.infoHash)) return hit;
+    try {
+      const next = await resolveDebrid({ data: { url: hit.url, infoHash: hit.infoHash, service, token } });
+      return next.url ? { ...hit, url: next.url } : hit;
+    } catch {
+      return hit;
+    }
+  }
+
+  function go(hit: StreamHit, video = selected, alts: StreamHit[] = streams || []) {
     sessionStorage.setItem(
       "pv:play",
       JSON.stringify({
-        url,
+        url: hit.url,
         type: detail.type,
         id: detail.id,
         name: detail.name,
@@ -100,6 +128,10 @@ function TitlePage() {
         episode: video?.episode,
         episodeTitle: video?.title,
         videos: detail.videos,
+        episodesTotal: detail.videos.length,
+        intro: hit.intro,
+        chapters: hit.chapters,
+        alts: alts.map((item) => item.url).filter((url) => url && url !== hit.url),
       }),
     );
     void navigate({ to: "/watch/$type/$id", params: { type: detail.type, id: detail.id } });
@@ -111,7 +143,7 @@ function TitlePage() {
       setOpen(true);
       return;
     }
-    go(hits[0].url);
+    go(await unlock(hits[0]), selected, hits);
   }
 
   function startHold() {
@@ -135,17 +167,24 @@ function TitlePage() {
       setOpen(true);
       return;
     }
-    go(hits[0].url, video);
+    go(await unlock(hits[0]), video, hits);
   }
 
-  async function saveFile(forId: string, name: string) {
-    const hits = await loadStreams({
+  async function packFor(forId: string) {
+    const pack = await loadStreams({
       data: {
         type: detail.type === "anime" ? "series" : detail.type,
         id: forId,
+        timeout: usePiece.getState().addonTimeout,
         addons: addons.map((a) => ({ name: a.name, base: a.base })),
       },
     });
+    usePiece.getState().setAddonHealth(pack.health);
+    return pack.streams;
+  }
+
+  async function saveFile(forId: string, name: string) {
+    const hits = await packFor(forId);
     const file = hits.find((hit) => fileLike(hit.url));
     if (!file) {
       setStreams(hits);
@@ -159,13 +198,7 @@ function TitlePage() {
   async function downloadSeason() {
     const list = episodes.slice(0, 12);
     for (const episode of list) {
-      const hits = await loadStreams({
-        data: {
-          type: detail.type === "anime" ? "series" : detail.type,
-          id: episode.id,
-          addons: addons.map((a) => ({ name: a.name, base: a.base })),
-        },
-      });
+      const hits = await packFor(episode.id);
       const file = hits.find((hit) => fileLike(hit.url));
       if (!file) continue;
       addDownload({ id: episode.id, name: `${detail.name} S${episode.season}E${episode.episode}`, url: file.url, at: Date.now() });
@@ -188,7 +221,7 @@ function TitlePage() {
           <div className="hero-fade absolute inset-0" />
           <div className="relative z-10 flex min-h-[68svh] flex-col justify-end px-5 pb-6 md:min-h-[78vh] md:grid md:grid-cols-[minmax(0,1fr)_15rem] md:items-end md:gap-10 md:px-16 md:pb-12">
             <div>
-              {detail.logo ? (
+              {detail.logo && !titlesAsText ? (
                 <img src={detail.logo} alt="" className="max-h-24 w-auto object-contain" />
               ) : (
                 <h1 className="font-display text-4xl text-fg uppercase md:text-6xl">{detail.name}</h1>
@@ -219,9 +252,9 @@ function TitlePage() {
                 <Round icon={<Download size={18} />} label="Download" onClick={() => void saveFile(streamId, detail.name)} />
                 <Round icon={<Plus size={18} />} label={saved ? "In my list" : "My list"} onClick={() => toggleLibrary(detail)} />
                 {detail.trailer ? (
-                  <a href={`https://www.youtube.com/watch?v=${detail.trailer}`} target="_blank" rel="noreferrer" aria-label="Trailer" className="grid h-11 w-11 place-items-center rounded-full border border-line bg-bg/50 text-fg">
+                  <button type="button" aria-label="Trailer" onClick={() => setTrailerOpen(true)} className="grid h-11 w-11 place-items-center rounded-full border border-line bg-bg/50 text-fg">
                     <Youtube size={18} />
-                  </a>
+                  </button>
                 ) : null}
                 <Round icon={<Eye size={18} />} label="Spoilers" onClick={() => setHideSpoilers(!hideSpoilers)} />
                 <Round
@@ -233,7 +266,18 @@ function TitlePage() {
                   }}
                 />
               </div>
-              <p className="mt-2 text-xs text-faint">Plays the best stream. Hold Play to choose one.</p>
+              <p className="mt-2 text-xs text-faint">
+                {streams?.length ? `${streams.length} sources ready. ` : "Sources load before Play when that is on. "}
+                Plays the best stream. Hold Play to choose one.
+              </p>
+              <div className="mt-3 flex gap-2">
+                {(["love", "like", "no"] as const).map((mark) => (
+                  <button key={mark} type="button" onClick={() => setTaste(detail, mark)} className={`h-9 rounded-full px-3 text-xs ${taste === mark ? "bg-chip-on text-chip-on-fg" : "bg-chip text-fg"}`}>
+                    {mark === "no" ? "Not for me" : mark === "love" ? "Love" : "Like"}
+                  </button>
+                ))}
+              </div>
+              {detail.guide ? <p className="mt-3 text-sm text-fg">Guide: {detail.guide}</p> : <p className="mt-3 text-xs text-faint">No parental guide was in this catalog entry.</p>}
               {detail.description ? <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">{detail.description}</p> : null}
             </div>
             {detail.poster ? (
@@ -291,7 +335,7 @@ function TitlePage() {
                         {upcoming ? <span className="absolute top-2 left-2 rounded-full bg-bg/80 px-2 py-1 text-[11px] text-fg">Upcoming · {video.released?.slice(0, 10)}</span> : null}
                         {hidden && !upcoming ? <span className="absolute inset-0 grid place-items-center text-fg"><Eye size={18} /></span> : null}
                       </span>
-                      <span className="mt-2 block text-sm text-fg">{video.episode}. {hidden ? "Hidden" : video.title}</span>
+                      <span className="mt-2 block text-sm text-fg">{video.episode}. {hidden ? "Hidden" : video.title}{video.rating ? ` · ${video.rating}` : ""}</span>
                       <span className="mt-1 line-clamp-2 block text-xs text-muted">
                         {upcoming ? "Expected later." : hidden ? "No spoilers until you get here." : video.overview}
                       </span>
@@ -335,7 +379,7 @@ function TitlePage() {
             <ul className="mt-3">
               {(streams || []).map((stream) => (
                 <li key={stream.url} className="flex items-center border-t border-line">
-                  <button onClick={() => go(stream.url)} className="flex-1 py-3 text-left">
+                  <button onClick={() => go(stream)} className="flex-1 py-3 text-left">
                     <p className="text-sm text-fg">{stream.name}</p>
                     <p className="text-xs text-faint">{stream.addon}</p>
                   </button>
@@ -353,6 +397,20 @@ function TitlePage() {
                 </li>
               ))}
             </ul>
+          </div>
+        </div>
+      ) : null}
+      {trailerOpen && detail.trailer ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-bg/80 p-4">
+          <div className="w-full max-w-3xl">
+            {detail.trailer.startsWith("http") ? (
+              <video src={detail.trailer} controls autoPlay className="aspect-video w-full bg-bg" />
+            ) : (
+              <iframe title="Trailer" src={`https://www.youtube-nocookie.com/embed/${detail.trailer}`} className="aspect-video w-full" allow="autoplay; encrypted-media" />
+            )}
+            <button type="button" onClick={() => setTrailerOpen(false)} className="mt-3 h-10 rounded-full bg-chip px-4 text-sm text-fg">
+              Close
+            </button>
           </div>
         </div>
       ) : null}

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Blocks, ChevronRight, CirclePlay, Download, Globe, Info, Palette, UserRound } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
 import { usePiece } from "@/lib/store";
 
@@ -27,6 +27,9 @@ function SettingsPage() {
           <Label>Watch</Label>
           <Group>
             <Row to="/settings/playback" icon={<CirclePlay size={18} />} label="Playback" />
+            <Row to="/scout" icon={<CirclePlay size={18} />} label="Scout" />
+            <Row to="/calendar" icon={<Globe size={18} />} label="Calendar" />
+            <Row to="/party" icon={<CirclePlay size={18} />} label="Watch party" />
             <Row to="/downloads" icon={<Download size={18} />} label="Downloads" />
           </Group>
 
@@ -41,15 +44,64 @@ function SettingsPage() {
           <Label>Account and system</Label>
           <Group>
             <Row to="/settings/addons" icon={<Blocks size={18} />} label="Addons" />
+            <Row to="/settings/debrid" icon={<Blocks size={18} />} label="Debrid" />
             <Row to="/tv" icon={<Globe size={18} />} label="Live TV" />
             <Row to="/remote" icon={<CirclePlay size={18} />} label="Remote" />
             <Row to="/settings/trakt" icon={<UserRound size={18} />} label="Trakt" />
             <Row to="/settings/profile" icon={<UserRound size={18} />} label="AniList" />
             <Row to="/settings/about" icon={<Info size={18} />} label="About" />
           </Group>
+          <Backup />
         </div>
       </main>
     </Shell>
+  );
+}
+
+function Backup() {
+  const [note, setNote] = useState("");
+  function save() {
+    const raw = localStorage.getItem("piece-view");
+    if (!raw) {
+      setNote("Nothing saved on this device yet.");
+      return;
+    }
+    const blob = new Blob([raw], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "piece-view-backup.json";
+    link.click();
+    setNote("Backup downloaded. Debrid keys are inside it, so keep the file private.");
+  }
+  function restore(file: File) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const text = String(reader.result || "");
+        JSON.parse(text);
+        localStorage.setItem("piece-view", text);
+        window.location.reload();
+      } catch {
+        setNote("That file is not a Piece View backup.");
+      }
+    };
+    reader.readAsText(file);
+  }
+  return (
+    <div className="mt-6 rounded-2xl border border-line bg-surface px-4 py-4">
+      <p className="text-sm font-medium text-fg">Backup</p>
+      <p className="mt-1 text-sm text-muted">Save settings, lists, and keys to a file, or bring them back.</p>
+      <div className="mt-3 flex gap-2">
+        <button type="button" onClick={save} className="h-10 rounded-full bg-chip-on px-4 text-sm font-semibold text-chip-on-fg">
+          Save file
+        </button>
+        <label className="grid h-10 cursor-pointer place-items-center rounded-full bg-chip px-4 text-sm text-fg">
+          Restore
+          <input type="file" accept="application/json" className="hidden" onChange={(e) => { const file = e.target.files?.[0]; if (file) restore(file); }} />
+        </label>
+      </div>
+      {note ? <p className="mt-2 text-xs text-muted">{note}</p> : null}
+    </div>
   );
 }
 
@@ -61,7 +113,7 @@ function Group({ children }: { children: ReactNode }) {
   return <div className="overflow-hidden rounded-2xl border border-line bg-surface">{children}</div>;
 }
 
-function Row({ to, icon, label }: { to: "/settings/playback" | "/downloads" | "/settings/appearance" | "/settings/addons" | "/settings/profile" | "/settings/about" | "/studio" | "/studio/player" | "/tv" | "/settings/trakt" | "/remote"; icon: ReactNode; label: string }) {
+function Row({ to, icon, label }: { to: "/settings/playback" | "/downloads" | "/settings/appearance" | "/settings/addons" | "/settings/debrid" | "/settings/profile" | "/settings/about" | "/studio" | "/studio/player" | "/tv" | "/settings/trakt" | "/remote" | "/scout" | "/calendar" | "/party"; icon: ReactNode; label: string }) {
   return (
     <Link to={to} className="flex items-center gap-3 border-t border-line px-4 py-3.5 first:border-t-0">
       <span className="text-fg">{icon}</span>

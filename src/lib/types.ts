@@ -23,6 +23,7 @@ export type Episode = {
   thumbnail?: string;
   overview?: string;
   released?: string;
+  rating?: string;
 };
 
 export type Detail = Title & {
@@ -31,6 +32,7 @@ export type Detail = Title & {
   country?: string;
   awards?: string;
   trailer?: string;
+  guide?: string;
 };
 
 export type HomeData = {
@@ -46,12 +48,36 @@ export type StreamHit = {
   name: string;
   title: string;
   url: string;
+  infoHash?: string;
+  intro?: { start: number; end: number };
+  chapters?: { start: number; title: string }[];
+};
+
+export type AddonHealth = {
+  name: string;
+  ms: number;
+  status: "ok" | "slow" | "down";
+};
+
+export type StreamPack = {
+  streams: StreamHit[];
+  health: AddonHealth[];
 };
 
 export type SubtitleHit = {
   lang: string;
   url: string;
   label: string;
+  sdh?: boolean;
+};
+
+export type CalendarItem = {
+  id: string;
+  type: Kind;
+  name: string;
+  poster?: string;
+  when: string;
+  detail: string;
 };
 
 export type Channel = {

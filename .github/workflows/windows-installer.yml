@@ -40,7 +40,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if ! gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "Windows installer and iPhone package. Unsigned. You bring your own Stremio addons."
+            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "Scout, calendar, dual subtitles, chapters, dead-link skip, Trakt lists, debrid unlock, watch party, backup, and the Windows installer. Unsigned. You bring your own addons."
           fi
           gh release upload "v$VERSION" release/*Setup*.exe --clobber
         env:
