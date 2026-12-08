@@ -24,12 +24,29 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Build the web app
-        run: npm run build
+        run: npm run desktop:build
       - name: Add the iOS shell
         run: |
           mkdir -p site
-          cp -R .vercel/output/static/. site/
-          if [ -f site/.html ]; then cp site/.html site/index.html; fi
+          if [ -d .output/public ]; then cp -R .output/public/. site/; fi
+          PORT=4173
+          HOST=127.0.0.1 PORT=$PORT NITRO_HOST=127.0.0.1 NITRO_PORT=$PORT node .output/server/index.mjs > /tmp/piece-server.log 2>&1 &
+          pid=$!
+          ok=0
+          for i in $(seq 1 50); do
+            if curl -sf -o site/index.html "http://127.0.0.1:$PORT/"; then
+              ok=1
+              break
+            fi
+            sleep 0.4
+          done
+          kill "$pid" >/dev/null 2>&1 || true
+          if [ "$ok" != 1 ]; then
+            echo "Server did not render index.html"
+            cat /tmp/piece-server.log || true
+            exit 1
+          fi
+          test -s site/index.html
           npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
           cat > capacitor.config.json << 'EOF'
           {
