@@ -15,7 +15,8 @@ type DesktopBridge = {
   installUpdate?: () => Promise<{ ok: boolean; error?: string }>;
   seanime?: (request: SeanimeRequest) => Promise<unknown>;
   quit?: () => Promise<void>;
-  anilistOAuth?: (input: { clientId: string; clientSecret: string }) => Promise<{ opened: boolean }>;
+  anilistOAuth?: (input: { clientId: string; clientSecret: string }) => Promise<{ token: string }>;
+  stremioBrowser?: () => Promise<{ opened: boolean }>;
 };
 
 export function desktop(): DesktopBridge | null {

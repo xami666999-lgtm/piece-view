@@ -215,6 +215,7 @@ function AnilistGate() {
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [stremioBusy, setStremioBusy] = useState(false);
   const [tokenPaste, setTokenPaste] = useState("");
   const inApp = Boolean(desktop()?.anilistOAuth);
 
@@ -235,20 +236,41 @@ function AnilistGate() {
     });
   }
 
-  async function openPin(event: React.FormEvent) {
+  async function connectOAuth(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     setNote("");
     try {
       const bridge = desktop();
       if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
-      await bridge.anilistOAuth({ clientId: client.id, clientSecret: "" });
-      setNote("AniList opened. Copy the token from that page and paste it below.");
+      const { token } = await bridge.anilistOAuth({ clientId: client.id, clientSecret: client.secret });
+      await finish(token);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "AniList sign-in failed.");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function connectStremio(event: React.FormEvent) {
+    event.preventDefault();
+    if (!email || !password) return;
+    setStremioBusy(true);
+    try {
+      const pull = await importStremioLibrary({ data: { email, password } });
+      setStremio({ email: pull.email, authKey: pull.authKey });
+      importStremio(pull);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Stremio sign-in failed.");
+    } finally {
+      setStremioBusy(false);
+    }
+  }
+
+  async function openStremio() {
+    const bridge = desktop();
+    if (bridge?.stremioBrowser) await bridge.stremioBrowser();
+    else window.open("https://web.stremio.com/", "_blank");
   }
 
   async function connectToken(event: React.FormEvent) {
@@ -266,7 +288,7 @@ function AnilistGate() {
 
   return (
     <main className="grid min-h-screen place-items-center bg-black px-6 text-white">
-      <form onSubmit={(event) => void (inApp ? openPin(event) : connectToken(event))} className="w-full max-w-md">
+      <form onSubmit={(event) => void (inApp ? connectOAuth(event) : connectToken(event))} className="w-full max-w-md">
         <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in with AniList</h1>
         <p className="mt-2 text-sm leading-relaxed text-zinc-400">
@@ -283,22 +305,21 @@ function AnilistGate() {
                 className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
               />
             </label>
-            <p className="mt-2 text-xs text-zinc-500">
-              Create one at anilist.co/settings/developer. Set the Redirect URL to https://anilist.co/api/v2/oauth/pin
-            </p>
-            <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
-              {busy ? "Opening…" : "Open AniList"}
-            </button>
             <label className="mt-4 block text-sm text-zinc-300">
-              Paste the token from AniList
+              AniList Client Secret
               <input
-                value={tokenPaste}
-                onChange={(e) => setTokenPaste(e.target.value)}
+                value={client.secret}
+                onChange={(e) => setClient({ ...client, secret: e.target.value })}
+                type="password"
+                required
                 className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
               />
             </label>
-            <button type="button" disabled={busy || !tokenPaste.trim()} onClick={(e) => void connectToken(e)} className="mt-3 h-12 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
-              {busy ? "Checking…" : "Connect account"}
+            <p className="mt-2 text-xs text-zinc-500">
+              Create one at anilist.co/settings/developer. Set the Redirect URL to http://127.0.0.1:48921/callback
+            </p>
+            <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
+              {busy ? "Waiting for AniList…" : "Sign in with AniList"}
             </button>
           </>
         ) : (
@@ -347,6 +368,12 @@ function AnilistGate() {
             autoComplete="current-password"
             className="mt-2 h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
           />
+          <button type="button" onClick={() => void openStremio()} className="mt-3 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white">
+            Open Stremio
+          </button>
+          <button type="button" onClick={(e) => void connectStremio(e)} disabled={stremioBusy} className="mt-2 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
+            {stremioBusy ? "Connecting…" : "Sign in with Stremio"}
+          </button>
         </div>
       </form>
     </main>

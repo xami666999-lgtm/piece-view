@@ -22,4 +22,7 @@ contextBridge.exposeInMainWorld("pieceViewDesktop", {
   anilistOAuth(input) {
     return ipcRenderer.invoke("anilist-oauth", input);
   },
+  stremioBrowser() {
+    return ipcRenderer.invoke("stremio-browser");
+  },
 });
