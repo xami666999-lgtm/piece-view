@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { strFromU8, unzipSync } from "fflate";
-import type { AddonHealth, CalendarItem, Channel, Detail, HomeData, Kind, StreamHit, StreamPack, SubtitleHit, Title } from "./types";
+import type { AddonHealth, Board, BoardItem, CalendarItem, Channel, Detail, HomeData, Kind, StreamHit, StreamPack, SubtitleHit, Title } from "./types";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 
@@ -437,6 +437,67 @@ export const loadChannels = createServerFn({ method: "POST" })
       }
     }
     return found.slice(0, 80);
+  });
+
+const SPORT = /sport|nfl|nba|nhl|mlb|ufc|f1|fixture|league|match|soccer|football|cricket|rugby|tennis|golf|wwe|nascar|fifa|mma|racing|highlight/i;
+
+function catalogWhen(raw: Record<string, unknown>) {
+  const released = raw.released ? String(raw.released) : "";
+  if (released && !Number.isNaN(Date.parse(released))) return released;
+  return undefined;
+}
+
+export const loadAddonBoards = createServerFn({ method: "POST" })
+  .validator((input: { addons: { name: string; base: string }[] }) => ({
+    addons: (input?.addons ?? []).slice(0, 8).map((a) => ({
+      name: String(a.name || "Addon"),
+      base: String(a.base || ""),
+    })),
+  }))
+  .handler(async ({ data }): Promise<Board[]> => {
+    const boards: Board[] = [];
+    for (const addon of data.addons) {
+      try {
+        const manifest = await getJson(`${addon.base.replace(/\/$/, "")}/manifest.json`);
+        const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
+        const addonSports = SPORT.test(addon.name);
+        const picked = (catalogs as { type?: string; id?: string; name?: string }[])
+          .filter((catalog) => catalog.id && catalog.type)
+          .filter((catalog) => {
+            const text = `${catalog.type} ${catalog.id} ${catalog.name || ""}`;
+            if (catalog.type === "tv" || catalog.type === "channel") return addonSports || SPORT.test(text);
+            return addonSports || SPORT.test(text);
+          })
+          .slice(0, 4);
+        for (const catalog of picked) {
+          const json = await getJson(
+            `${addon.base.replace(/\/$/, "")}/catalog/${encodeURIComponent(catalog.type || "movie")}/${encodeURIComponent(catalog.id || "")}.json`,
+          );
+          const metas = Array.isArray(json.metas) ? json.metas : [];
+          const items: BoardItem[] = [];
+          for (const raw of metas.slice(0, 24)) {
+            const row = raw as Record<string, unknown>;
+            if (!row.id || !row.name) continue;
+            const playId = String(row.id);
+            items.push({
+              id: `${addon.name}:${catalog.id}:${playId}`,
+              name: String(row.name),
+              poster: row.poster ? String(row.poster) : row.logo ? String(row.logo) : undefined,
+              description: row.description ? String(row.description).slice(0, 180) : undefined,
+              when: catalogWhen(row),
+              addon: addon.name,
+              catalog: String(catalog.name || catalog.id),
+              playType: String(catalog.type || "movie"),
+              playId,
+            });
+          }
+          if (items.length) boards.push({ addon: addon.name, catalog: String(catalog.name || catalog.id), items });
+        }
+      } catch {
+        continue;
+      }
+    }
+    return boards.slice(0, 12);
   });
 
 export const traktStart = createServerFn({ method: "POST" })

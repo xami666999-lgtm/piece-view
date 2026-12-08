@@ -21,6 +21,7 @@ import { Route as RemoteRouteImport } from './routes/remote'
 import { Route as ScoutRouteImport } from './routes/scout'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SportsRouteImport } from './routes/sports'
 import { Route as StudioRouteImport } from './routes/studio'
 import { Route as TvRouteImport } from './routes/tv'
 import { Route as WindowsRouteImport } from './routes/windows'
@@ -94,6 +95,11 @@ const SearchRoute = SearchRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SportsRoute = SportsRouteImport.update({
+  id: '/sports',
+  path: '/sports',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StudioRoute = StudioRouteImport.update({
@@ -180,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/scout': typeof ScoutRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/sports': typeof SportsRoute
   '/studio': typeof StudioRouteWithChildren
   '/tv': typeof TvRoute
   '/windows': typeof WindowsRoute
@@ -208,6 +215,7 @@ export interface FileRoutesByTo {
   '/scout': typeof ScoutRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/sports': typeof SportsRoute
   '/studio': typeof StudioRouteWithChildren
   '/tv': typeof TvRoute
   '/windows': typeof WindowsRoute
@@ -237,6 +245,7 @@ export interface FileRoutesById {
   '/scout': typeof ScoutRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/sports': typeof SportsRoute
   '/studio': typeof StudioRouteWithChildren
   '/tv': typeof TvRoute
   '/windows': typeof WindowsRoute
@@ -267,6 +276,7 @@ export interface FileRouteTypes {
     | '/scout'
     | '/search'
     | '/settings'
+    | '/sports'
     | '/studio'
     | '/tv'
     | '/windows'
@@ -295,6 +305,7 @@ export interface FileRouteTypes {
     | '/scout'
     | '/search'
     | '/settings'
+    | '/sports'
     | '/studio'
     | '/tv'
     | '/windows'
@@ -323,6 +334,7 @@ export interface FileRouteTypes {
     | '/scout'
     | '/search'
     | '/settings'
+    | '/sports'
     | '/studio'
     | '/tv'
     | '/windows'
@@ -352,6 +364,7 @@ export interface RootRouteChildren {
   ScoutRoute: typeof ScoutRoute
   SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRouteWithChildren
+  SportsRoute: typeof SportsRoute
   StudioRoute: typeof StudioRouteWithChildren
   TvRoute: typeof TvRoute
   WindowsRoute: typeof WindowsRoute
@@ -444,6 +457,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sports': {
+      id: '/sports'
+      path: '/sports'
+      fullPath: '/sports'
+      preLoaderRoute: typeof SportsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/studio': {
@@ -595,6 +615,7 @@ const rootRouteChildren: RootRouteChildren = {
   ScoutRoute: ScoutRoute,
   SearchRoute: SearchRoute,
   SettingsRoute: SettingsRouteWithChildren,
+  SportsRoute: SportsRoute,
   StudioRoute: StudioRouteWithChildren,
   TvRoute: TvRoute,
   WindowsRoute: WindowsRoute,

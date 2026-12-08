@@ -79,7 +79,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if ! gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "Scout, calendar, dual subtitles, chapters, dead-link skip, Trakt lists, debrid unlock, watch party, backup, and the iPhone package. Unsigned. You bring your own addons."
+            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "Sports catalogs from your own addons, calendar list/week/month, reminders, and the iPhone package. No built-in channels. Unsigned."
           fi
           gh release upload "v$VERSION" PieceView-*-unsigned.ipa --clobber
         env:

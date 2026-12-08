@@ -239,6 +239,7 @@ function Home() {
         <div className="mt-4 flex gap-3 px-4 text-sm text-fg md:px-8">
           <Link to="/scout">Scout</Link>
           <Link to="/calendar">Calendar</Link>
+          <Link to="/sports">Sports</Link>
           <button type="button" onClick={() => setFamilyNight(!familyNight)} className={familyNight ? "text-fg" : "text-muted"}>
             Family night {familyNight ? "on" : "off"}
           </button>

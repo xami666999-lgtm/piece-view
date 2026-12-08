@@ -17,8 +17,9 @@ export type LayoutMode = "classic" | "cinema" | "unfold";
 export type WatchedMode = "show" | "dim" | "hide";
 export type Taste = "love" | "like" | "no";
 export type DebridKeys = { rd: string; ad: string; tb: string; pm: string };
-
 export const emptyDebrid: DebridKeys = { rd: "", ad: "", tb: "", pm: "" };
+
+export type Reminder = { id: string; name: string; when: string };
 
 export type SubStyle = {
   size: number;
@@ -125,6 +126,11 @@ type PieceState = {
   toggleTvFav: (id: string) => void;
   tvRecent: string[];
   touchChannel: (id: string) => void;
+  sportFollows: string[];
+  toggleSportFollow: (id: string) => void;
+  reminders: Reminder[];
+  addReminder: (item: Reminder) => void;
+  removeReminder: (id: string) => void;
 };
 
 export const usePiece = create<PieceState>()(
@@ -231,6 +237,15 @@ export const usePiece = create<PieceState>()(
         set((s) => ({ tvFavs: s.tvFavs.includes(id) ? s.tvFavs.filter((x) => x !== id) : [id, ...s.tvFavs].slice(0, 30) })),
       tvRecent: [],
       touchChannel: (id) => set((s) => ({ tvRecent: [id, ...s.tvRecent.filter((x) => x !== id)].slice(0, 12) })),
+      sportFollows: [],
+      toggleSportFollow: (id) =>
+        set((s) => ({
+          sportFollows: s.sportFollows.includes(id) ? s.sportFollows.filter((x) => x !== id) : [id, ...s.sportFollows].slice(0, 40),
+        })),
+      reminders: [],
+      addReminder: (item) =>
+        set((s) => ({ reminders: [item, ...s.reminders.filter((row) => row.id !== item.id)].slice(0, 40) })),
+      removeReminder: (id) => set((s) => ({ reminders: s.reminders.filter((row) => row.id !== id) })),
     }),
     {
       name: "piece-view",
@@ -265,6 +280,8 @@ export const usePiece = create<PieceState>()(
         rowOrder: s.rowOrder,
         tvFavs: s.tvFavs,
         tvRecent: s.tvRecent,
+        sportFollows: s.sportFollows,
+        reminders: s.reminders,
       }),
     },
   ),

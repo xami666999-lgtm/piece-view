@@ -29,6 +29,7 @@ function SettingsPage() {
             <Row to="/settings/playback" icon={<CirclePlay size={18} />} label="Playback" />
             <Row to="/scout" icon={<CirclePlay size={18} />} label="Scout" />
             <Row to="/calendar" icon={<Globe size={18} />} label="Calendar" />
+            <Row to="/sports" icon={<CirclePlay size={18} />} label="Sports" />
             <Row to="/party" icon={<CirclePlay size={18} />} label="Watch party" />
             <Row to="/downloads" icon={<Download size={18} />} label="Downloads" />
           </Group>
@@ -113,7 +114,7 @@ function Group({ children }: { children: ReactNode }) {
   return <div className="overflow-hidden rounded-2xl border border-line bg-surface">{children}</div>;
 }
 
-function Row({ to, icon, label }: { to: "/settings/playback" | "/downloads" | "/settings/appearance" | "/settings/addons" | "/settings/debrid" | "/settings/profile" | "/settings/about" | "/studio" | "/studio/player" | "/tv" | "/settings/trakt" | "/remote" | "/scout" | "/calendar" | "/party"; icon: ReactNode; label: string }) {
+function Row({ to, icon, label }: { to: "/settings/playback" | "/downloads" | "/settings/appearance" | "/settings/addons" | "/settings/debrid" | "/settings/profile" | "/settings/about" | "/studio" | "/studio/player" | "/tv" | "/settings/trakt" | "/remote" | "/scout" | "/calendar" | "/party" | "/sports"; icon: ReactNode; label: string }) {
   return (
     <Link to={to} className="flex items-center gap-3 border-t border-line px-4 py-3.5 first:border-t-0">
       <span className="text-fg">{icon}</span>

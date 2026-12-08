@@ -71,6 +71,24 @@ export type SubtitleHit = {
   sdh?: boolean;
 };
 
+export type BoardItem = {
+  id: string;
+  name: string;
+  poster?: string;
+  description?: string;
+  when?: string;
+  addon: string;
+  catalog: string;
+  playType: string;
+  playId: string;
+};
+
+export type Board = {
+  addon: string;
+  catalog: string;
+  items: BoardItem[];
+};
+
 export type CalendarItem = {
   id: string;
   type: Kind;
