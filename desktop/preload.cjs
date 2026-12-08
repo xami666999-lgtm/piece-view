@@ -19,4 +19,7 @@ contextBridge.exposeInMainWorld("pieceViewDesktop", {
   quit() {
     return ipcRenderer.invoke("quit-app");
   },
+  anilistOAuth(input) {
+    return ipcRenderer.invoke("anilist-oauth", input);
+  },
 });

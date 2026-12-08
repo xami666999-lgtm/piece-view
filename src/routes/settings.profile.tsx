@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { Shell } from "@/components/shell";
-import { loadAnilistProfile } from "@/lib/media.functions";
+import { anilistViewer, loadAnilistProfile } from "@/lib/media.functions";
+import { desktop } from "@/lib/desktop";
 import { importStremioLibrary } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
@@ -15,15 +16,69 @@ function ProfilePage() {
   const stremio = usePiece((s) => s.stremio);
   const setStremio = usePiece((s) => s.setStremio);
   const importStremio = usePiece((s) => s.importStremio);
+  const client = usePiece((s) => s.anilistClient);
+  const setClient = usePiece((s) => s.setAnilistClient);
   const [name, setName] = useState(profile?.anilistName || "");
   const [discord, setDiscord] = useState(profile?.discord || "");
   const [pin, setPin] = useState(profile?.pin || "");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [tokenPaste, setTokenPaste] = useState("");
+  const inApp = Boolean(desktop()?.anilistOAuth);
   const [email, setEmail] = useState(stremio?.email || "");
   const [password, setPassword] = useState("");
   const [stremioNote, setStremioNote] = useState("");
   const [stremioBusy, setStremioBusy] = useState(false);
+
+  async function connectOAuth() {
+    setBusy(true);
+    setNote("");
+    try {
+      const bridge = desktop();
+      if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
+      const { token } = await bridge.anilistOAuth({ clientId: client.id, clientSecret: client.secret });
+      const user = await anilistViewer({ data: { token } });
+      setProfile({
+        name: user.name,
+        avatar: user.avatar,
+        anilistName: user.name,
+        anilistId: user.id,
+        anilistToken: token,
+        discord: discord.trim() || undefined,
+        pin: pin.trim() || undefined,
+      });
+      setName(user.name);
+      setNote(`Connected as ${user.name}.`);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "AniList sign-in failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function connectToken() {
+    setBusy(true);
+    setNote("");
+    try {
+      const user = await anilistViewer({ data: { token: tokenPaste.trim() } });
+      setProfile({
+        name: user.name,
+        avatar: user.avatar,
+        anilistName: user.name,
+        anilistId: user.id,
+        anilistToken: tokenPaste.trim(),
+        discord: discord.trim() || undefined,
+        pin: pin.trim() || undefined,
+      });
+      setName(user.name);
+      setTokenPaste("");
+      setNote(`Connected as ${user.name}.`);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "AniList token failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function connect() {
     setBusy(true);
@@ -77,6 +132,32 @@ function ProfilePage() {
         {profile?.avatar ? (
           <img src={profile.avatar} alt="" className="mt-5 h-16 w-16 rounded-full object-cover" />
         ) : null}
+        {inApp ? (
+          <>
+            <label className="mt-5 block text-sm text-muted">
+              AniList Client ID
+              <input value={client.id} onChange={(e) => setClient({ ...client, id: e.target.value })} className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none" />
+            </label>
+            <label className="mt-4 block text-sm text-muted">
+              AniList Client Secret
+              <input value={client.secret} onChange={(e) => setClient({ ...client, secret: e.target.value })} type="password" className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none" />
+            </label>
+            <button disabled={busy} onClick={() => void connectOAuth()} className="mt-4 h-12 w-full rounded-full bg-white text-sm font-semibold text-black disabled:opacity-60">
+              {busy ? "Waiting for AniList…" : "Sign in with AniList"}
+            </button>
+            <p className="mt-2 text-xs text-faint">Create a client at anilist.co/settings/developer. The redirect URL can be any localhost address.</p>
+          </>
+        ) : (
+          <>
+            <label className="mt-5 block text-sm text-muted">
+              AniList access token
+              <input value={tokenPaste} onChange={(e) => setTokenPaste(e.target.value)} className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none" />
+            </label>
+            <button disabled={busy} onClick={() => void connectToken()} className="mt-4 h-12 w-full rounded-full bg-white text-sm font-semibold text-black disabled:opacity-60">
+              {busy ? "Checking…" : "Connect with token"}
+            </button>
+          </>
+        )}
         <label className="mt-5 block text-sm text-muted">
           AniList username
           <input

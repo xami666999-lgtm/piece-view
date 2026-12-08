@@ -2,7 +2,7 @@ import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { Blocks, Bookmark, Cast, ChevronLeft, Dices, Download, House, Power, Search, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { desktop } from "@/lib/desktop";
-import { loadAnilistProfile } from "@/lib/media.functions";
+import { anilistViewer, loadAnilistProfile } from "@/lib/media.functions";
 import { importStremioLibrary } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
@@ -187,27 +187,56 @@ function AnilistGate() {
   const setProfile = usePiece((s) => s.setProfile);
   const setStremio = usePiece((s) => s.setStremio);
   const importStremio = usePiece((s) => s.importStremio);
-  const [name, setName] = useState("");
+  const client = usePiece((s) => s.anilistClient);
+  const setClient = usePiece((s) => s.setAnilistClient);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [tokenPaste, setTokenPaste] = useState("");
+  const inApp = Boolean(desktop()?.anilistOAuth);
 
-  async function connect(event: React.FormEvent) {
+  async function finish(token: string) {
+    const user = await anilistViewer({ data: { token } });
+    if (email && password) {
+      const pull = await importStremioLibrary({ data: { email, password } });
+      setStremio({ email: pull.email, authKey: pull.authKey });
+      importStremio(pull);
+      setPassword("");
+    }
+    setProfile({
+      name: user.name,
+      avatar: user.avatar,
+      anilistName: user.name,
+      anilistId: user.id,
+      anilistToken: token,
+    });
+  }
+
+  async function connectOAuth(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
     setNote("");
     try {
-      const user = await loadAnilistProfile({ data: { name } });
-      if (email && password) {
-        const pull = await importStremioLibrary({ data: { email, password } });
-        setStremio({ email: pull.email, authKey: pull.authKey });
-        importStremio(pull);
-        setPassword("");
-      }
-      setProfile({ name: user.name, avatar: user.avatar, anilistName: user.name });
+      const bridge = desktop();
+      if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
+      const { token } = await bridge.anilistOAuth({ clientId: client.id, clientSecret: client.secret });
+      await finish(token);
     } catch (err) {
-      setNote(err instanceof Error ? err.message : "AniList lookup failed.");
+      setNote(err instanceof Error ? err.message : "AniList sign-in failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function connectToken(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setNote("");
+    try {
+      await finish(tokenPaste.trim());
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "AniList token failed.");
     } finally {
       setBusy(false);
     }
@@ -215,25 +244,67 @@ function AnilistGate() {
 
   return (
     <main className="grid min-h-screen place-items-center bg-black px-6 text-white">
-      <form onSubmit={(event) => void connect(event)} className="w-full max-w-md">
+      <form onSubmit={(event) => void (inApp ? connectOAuth(event) : connectToken(event))} className="w-full max-w-md">
         <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in with AniList</h1>
         <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-          AniList is the profile for this app. Nothing from the catalogs shows until you add an addon.
+          This connects your real AniList account. Nothing from the catalogs shows until you add an addon.
         </p>
-        <label className="mt-6 block text-sm text-zinc-300">
-          AniList username
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoFocus
-            required
-            className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
-          />
-        </label>
-        <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
-          {busy ? "Checking…" : "Continue"}
-        </button>
+        {inApp ? (
+          <>
+            <label className="mt-6 block text-sm text-zinc-300">
+              AniList Client ID
+              <input
+                value={client.id}
+                onChange={(e) => setClient({ ...client, id: e.target.value })}
+                required
+                className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
+              />
+            </label>
+            <label className="mt-4 block text-sm text-zinc-300">
+              AniList Client Secret
+              <input
+                value={client.secret}
+                onChange={(e) => setClient({ ...client, secret: e.target.value })}
+                type="password"
+                required
+                className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
+              />
+            </label>
+            <p className="mt-2 text-xs text-zinc-500">
+              Create one at anilist.co/settings/developer. Set the redirect URL to any localhost address — Piece View uses a temporary one.
+            </p>
+            <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
+              {busy ? "Waiting for AniList…" : "Sign in with AniList"}
+            </button>
+          </>
+        ) : (
+          <>
+            <p className="mt-4 text-sm text-zinc-400">
+              On the website or iPhone, paste the token from the AniList PIN page.
+            </p>
+            <a
+              href="https://anilist.co/api/v2/oauth/authorize?client_id=CLIENT&response_type=token&redirect_uri=https%3A%2F%2Fanilist.co%2Fapi%2Fv2%2Foauth%2Fpin"
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 inline-block text-sm text-white underline"
+            >
+              Open AniList PIN page (replace CLIENT with your Client ID)
+            </a>
+            <label className="mt-4 block text-sm text-zinc-300">
+              Access token
+              <input
+                value={tokenPaste}
+                onChange={(e) => setTokenPaste(e.target.value)}
+                required
+                className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
+              />
+            </label>
+            <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
+              {busy ? "Checking…" : "Connect account"}
+            </button>
+          </>
+        )}
         {note ? <p className="mt-3 text-sm text-zinc-300">{note}</p> : null}
         <div className="mt-8 border-t border-white/10 pt-6">
           <p className="text-sm font-semibold">Stremio, optional</p>

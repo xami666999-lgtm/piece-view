@@ -53,6 +53,8 @@ type Profile = {
   name: string;
   avatar?: string;
   anilistName?: string;
+  anilistId?: number;
+  anilistToken?: string;
   pin?: string;
   discord?: string;
 };
@@ -125,6 +127,8 @@ type PieceState = {
   importStremio: (pull: { library: Title[]; progress: Progress[] }) => void;
   seanime: { url: string; token: string } | null;
   setSeanime: (v: PieceState["seanime"]) => void;
+  anilistClient: { id: string; secret: string };
+  setAnilistClient: (v: { id: string; secret: string }) => void;
   resetHome: () => void;
   rowOrder: string[];
   moveRow: (id: string, dir: -1 | 1) => void;
@@ -244,6 +248,8 @@ export const usePiece = create<PieceState>()(
         }),
       seanime: null,
       setSeanime: (seanime) => set({ seanime }),
+      anilistClient: { id: "", secret: "" },
+      setAnilistClient: (anilistClient) => set({ anilistClient }),
       resetHome: () => set({ layout: "cinema", posterScale: 100, rowOrder: [...defaultRows] }),
       rowOrder: [...defaultRows],
       moveRow: (id, dir) =>
@@ -310,6 +316,7 @@ export const usePiece = create<PieceState>()(
         trakt: s.trakt,
         stremio: s.stremio,
         seanime: s.seanime,
+        anilistClient: s.anilistClient,
         rowOrder: s.rowOrder,
         tvFavs: s.tvFavs,
         tvRecent: s.tvRecent,

@@ -471,6 +471,31 @@ export const loadAnilistProfile = createServerFn({ method: "GET" })
     return { name: user.name, avatar: user.avatar?.large || "" };
   });
 
+
+export const anilistViewer = createServerFn({ method: "POST" })
+  .validator((input: { token: string }) => {
+    const token = String(input?.token ?? "").trim();
+    if (token.length < 20) throw new Error("That AniList token is not valid.");
+    return { token };
+  })
+  .handler(async ({ data }) => {
+    const query = `query { Viewer { id name avatar { large } } }`;
+    const res = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        authorization: `Bearer ${data.token}`,
+      },
+      body: JSON.stringify({ query }),
+    });
+    if (!res.ok) throw new Error("AniList rejected that token.");
+    const json = (await res.json()) as { data?: { Viewer?: { id: number; name: string; avatar?: { large?: string } } } };
+    const user = json.data?.Viewer;
+    if (!user) throw new Error("AniList did not return the signed-in user.");
+    return { id: user.id, name: user.name, avatar: user.avatar?.large || "" };
+  });
+
 export const loadChannels = createServerFn({ method: "POST" })
   .validator((input: { addons: { name: string; base: string }[] }) => ({
     addons: (input?.addons ?? []).slice(0, 8).map((a) => ({
