@@ -36,6 +36,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const setUnlocked = usePiece((s) => s.setUnlocked);
   const [update, setUpdate] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
+  const [updateNote, setUpdateNote] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -63,7 +64,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <AnilistGate />
         {update ? (
           <div className="fixed top-3 right-3 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
-            <span className="font-semibold">Update {update} ready</span>
+            <span className="font-semibold">{updating ? `Updating to ${update}…` : `Update ${update} ready`}</span>
             <button
               type="button"
               disabled={updating}
@@ -112,7 +113,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <div className="md:pl-[4.75rem]">{children}</div>
       {update ? (
         <div className="fixed top-3 right-3 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
-          <span className="font-semibold">Update {update} ready</span>
+          <span className="font-semibold">{updating ? `Updating to ${update}…` : `Update ${update} ready`}</span>
           <button
             type="button"
             disabled={updating}

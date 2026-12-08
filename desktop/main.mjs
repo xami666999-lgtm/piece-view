@@ -29,23 +29,29 @@ function newerVersion(latest, current) {
 }
 
 async function checkForUpdate() {
-  if (!app.isPackaged || pendingUpdate) return pendingUpdate;
+  if (!app.isPackaged) return null;
+  if (pendingUpdate) return pendingUpdate;
   try {
     const response = await fetch("https://api.github.com/repos/xami666999-lgtm/piece-view/releases/latest", {
       headers: { accept: "application/vnd.github+json", "user-agent": "PieceView" },
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      console.log("update check failed", response.status);
+      return null;
+    }
     const release = await response.json();
     const tag = String(release.tag_name || "");
-    if (!newerVersion(tag, app.getVersion())) return null;
+    const current = app.getVersion();
+    console.log("update check", current, "vs", tag);
+    if (!newerVersion(tag, current)) return null;
     const asset = (release.assets || []).find((item) => String(item.name || "").endsWith(".exe"));
     if (!asset?.browser_download_url) return null;
     pendingUpdate = { version: tag.replace(/^v/i, ""), url: asset.browser_download_url, name: asset.name };
     win?.webContents.send("update-available", { version: pendingUpdate.version });
-    // Auto-install on launch so the user does not have to click.
     void autoInstall();
     return { version: pendingUpdate.version };
-  } catch {
+  } catch (err) {
+    console.log("update check error", err);
     return null;
   }
 }
@@ -54,10 +60,15 @@ async function autoInstall() {
   const update = pendingUpdate;
   if (!update?.url) return;
   try {
+    console.log("downloading update", update.version);
     const response = await fetch(update.url, { headers: { "user-agent": "PieceView" } });
-    if (!response.ok || !response.body) return;
+    if (!response.ok || !response.body) {
+      console.log("download failed", response.status);
+      return;
+    }
     const file = path.join(app.getPath("temp"), update.name || "PieceView-Setup.exe");
     await pipeline(Readable.fromWeb(response.body), createWriteStream(file));
+    console.log("downloaded", file);
     const bat = path.join(app.getPath("temp"), "piece-view-update.bat");
     const exe = process.execPath;
     const content = [
@@ -70,8 +81,10 @@ async function autoInstall() {
     await fs.writeFile(bat, content, "utf8");
     const child = spawn("cmd.exe", ["/c", bat], { detached: true, stdio: "ignore", windowsHide: true });
     child.unref();
-    setTimeout(() => app.quit(), 500);
-  } catch {
+    console.log("launching installer");
+    setTimeout(() => app.quit(), 800);
+  } catch (err) {
+    console.log("auto install error", err);
     // keep the banner so the user can retry
   }
 }
@@ -328,8 +341,8 @@ if (!gotLock) {
       startServer(port);
       ensureDesktopShortcut();
       await openWindow(`http://127.0.0.1:${port}/discover`);
-      void checkForUpdate();
-      setInterval(() => void checkForUpdate(), 20 * 60 * 1000);
+      setTimeout(() => void checkForUpdate(), 3000);
+      setInterval(() => void checkForUpdate(), 5 * 60 * 1000);
     } catch (error) {
       dialog.showErrorBox("Piece View", error instanceof Error ? error.message : "Could not open Piece View.");
       app.quit();
