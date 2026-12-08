@@ -52,8 +52,6 @@ jobs:
             exit 1
           fi
           test -s site/index.html
-          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
-          npm install ./native/anilist-auth
           cat > capacitor.config.json << 'EOF'
           {
             "appId": "com.pieceview.app",
@@ -62,6 +60,7 @@ jobs:
             "bundledWebRuntime": false
           }
           EOF
+          npm install --save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7 ./native/anilist-auth
           npx cap add ios
       - name: Package an unsigned IPA
         run: |
