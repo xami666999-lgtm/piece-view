@@ -128,6 +128,8 @@ type PieceState = {
   touchChannel: (id: string) => void;
   sportFollows: string[];
   toggleSportFollow: (id: string) => void;
+  peopleFollows: string[];
+  togglePerson: (name: string) => void;
   reminders: Reminder[];
   addReminder: (item: Reminder) => void;
   removeReminder: (id: string) => void;
@@ -242,6 +244,11 @@ export const usePiece = create<PieceState>()(
         set((s) => ({
           sportFollows: s.sportFollows.includes(id) ? s.sportFollows.filter((x) => x !== id) : [id, ...s.sportFollows].slice(0, 40),
         })),
+      peopleFollows: [],
+      togglePerson: (name) =>
+        set((s) => ({
+          peopleFollows: s.peopleFollows.includes(name) ? s.peopleFollows.filter((x) => x !== name) : [name, ...s.peopleFollows].slice(0, 40),
+        })),
       reminders: [],
       addReminder: (item) =>
         set((s) => ({ reminders: [item, ...s.reminders.filter((row) => row.id !== item.id)].slice(0, 40) })),
@@ -281,6 +288,7 @@ export const usePiece = create<PieceState>()(
         tvFavs: s.tvFavs,
         tvRecent: s.tvRecent,
         sportFollows: s.sportFollows,
+        peopleFollows: s.peopleFollows,
         reminders: s.reminders,
       }),
     },

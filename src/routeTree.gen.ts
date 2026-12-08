@@ -21,11 +21,13 @@ import { Route as RemoteRouteImport } from './routes/remote'
 import { Route as ScoutRouteImport } from './routes/scout'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as ShuffleRouteImport } from './routes/shuffle'
 import { Route as SportsRouteImport } from './routes/sports'
 import { Route as StudioRouteImport } from './routes/studio'
 import { Route as TvRouteImport } from './routes/tv'
 import { Route as WindowsRouteImport } from './routes/windows'
 import { Route as ApiRtcRouteImport } from './routes/api/rtc'
+import { Route as PersonNameRouteImport } from './routes/person.$name'
 import { Route as SettingsAboutRouteImport } from './routes/settings.about'
 import { Route as SettingsAddonsRouteImport } from './routes/settings.addons'
 import { Route as SettingsAppearanceRouteImport } from './routes/settings.appearance'
@@ -97,6 +99,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ShuffleRoute = ShuffleRouteImport.update({
+  id: '/shuffle',
+  path: '/shuffle',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SportsRoute = SportsRouteImport.update({
   id: '/sports',
   path: '/sports',
@@ -120,6 +127,11 @@ const WindowsRoute = WindowsRouteImport.update({
 const ApiRtcRoute = ApiRtcRouteImport.update({
   id: '/api/rtc',
   path: '/api/rtc',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PersonNameRoute = PersonNameRouteImport.update({
+  id: '/person/$name',
+  path: '/person/$name',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsAboutRoute = SettingsAboutRouteImport.update({
@@ -186,11 +198,13 @@ export interface FileRoutesByFullPath {
   '/scout': typeof ScoutRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/shuffle': typeof ShuffleRoute
   '/sports': typeof SportsRoute
   '/studio': typeof StudioRouteWithChildren
   '/tv': typeof TvRoute
   '/windows': typeof WindowsRoute
   '/api/rtc': typeof ApiRtcRoute
+  '/person/$name': typeof PersonNameRoute
   '/settings/about': typeof SettingsAboutRoute
   '/settings/addons': typeof SettingsAddonsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -215,11 +229,13 @@ export interface FileRoutesByTo {
   '/scout': typeof ScoutRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/shuffle': typeof ShuffleRoute
   '/sports': typeof SportsRoute
   '/studio': typeof StudioRouteWithChildren
   '/tv': typeof TvRoute
   '/windows': typeof WindowsRoute
   '/api/rtc': typeof ApiRtcRoute
+  '/person/$name': typeof PersonNameRoute
   '/settings/about': typeof SettingsAboutRoute
   '/settings/addons': typeof SettingsAddonsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -245,11 +261,13 @@ export interface FileRoutesById {
   '/scout': typeof ScoutRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
+  '/shuffle': typeof ShuffleRoute
   '/sports': typeof SportsRoute
   '/studio': typeof StudioRouteWithChildren
   '/tv': typeof TvRoute
   '/windows': typeof WindowsRoute
   '/api/rtc': typeof ApiRtcRoute
+  '/person/$name': typeof PersonNameRoute
   '/settings/about': typeof SettingsAboutRoute
   '/settings/addons': typeof SettingsAddonsRoute
   '/settings/appearance': typeof SettingsAppearanceRoute
@@ -276,11 +294,13 @@ export interface FileRouteTypes {
     | '/scout'
     | '/search'
     | '/settings'
+    | '/shuffle'
     | '/sports'
     | '/studio'
     | '/tv'
     | '/windows'
     | '/api/rtc'
+    | '/person/$name'
     | '/settings/about'
     | '/settings/addons'
     | '/settings/appearance'
@@ -305,11 +325,13 @@ export interface FileRouteTypes {
     | '/scout'
     | '/search'
     | '/settings'
+    | '/shuffle'
     | '/sports'
     | '/studio'
     | '/tv'
     | '/windows'
     | '/api/rtc'
+    | '/person/$name'
     | '/settings/about'
     | '/settings/addons'
     | '/settings/appearance'
@@ -334,11 +356,13 @@ export interface FileRouteTypes {
     | '/scout'
     | '/search'
     | '/settings'
+    | '/shuffle'
     | '/sports'
     | '/studio'
     | '/tv'
     | '/windows'
     | '/api/rtc'
+    | '/person/$name'
     | '/settings/about'
     | '/settings/addons'
     | '/settings/appearance'
@@ -364,11 +388,13 @@ export interface RootRouteChildren {
   ScoutRoute: typeof ScoutRoute
   SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRouteWithChildren
+  ShuffleRoute: typeof ShuffleRoute
   SportsRoute: typeof SportsRoute
   StudioRoute: typeof StudioRouteWithChildren
   TvRoute: typeof TvRoute
   WindowsRoute: typeof WindowsRoute
   ApiRtcRoute: typeof ApiRtcRoute
+  PersonNameRoute: typeof PersonNameRoute
   TitleTypeIdRoute: typeof TitleTypeIdRoute
   WatchTypeIdRoute: typeof WatchTypeIdRoute
 }
@@ -459,6 +485,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/shuffle': {
+      id: '/shuffle'
+      path: '/shuffle'
+      fullPath: '/shuffle'
+      preLoaderRoute: typeof ShuffleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sports': {
       id: '/sports'
       path: '/sports'
@@ -492,6 +525,13 @@ declare module '@tanstack/react-router' {
       path: '/api/rtc'
       fullPath: '/api/rtc'
       preLoaderRoute: typeof ApiRtcRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/person/$name': {
+      id: '/person/$name'
+      path: '/person/$name'
+      fullPath: '/person/$name'
+      preLoaderRoute: typeof PersonNameRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings/about': {
@@ -615,11 +655,13 @@ const rootRouteChildren: RootRouteChildren = {
   ScoutRoute: ScoutRoute,
   SearchRoute: SearchRoute,
   SettingsRoute: SettingsRouteWithChildren,
+  ShuffleRoute: ShuffleRoute,
   SportsRoute: SportsRoute,
   StudioRoute: StudioRouteWithChildren,
   TvRoute: TvRoute,
   WindowsRoute: WindowsRoute,
   ApiRtcRoute: ApiRtcRoute,
+  PersonNameRoute: PersonNameRoute,
   TitleTypeIdRoute: TitleTypeIdRoute,
   WatchTypeIdRoute: WatchTypeIdRoute,
 }

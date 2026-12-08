@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { Title } from "@/lib/types";
 import { kindLabel, usePiece } from "@/lib/store";
 
-export function PosterLink({ item }: { item: Title }) {
+export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item: Title) => void }) {
   const titlesAsText = usePiece((s) => s.titlesAsText);
   const watchedMode = usePiece((s) => s.watchedMode);
   const done = usePiece((s) => s.progress.some((p) => p.id === item.id && p.duration > 60 && p.position / p.duration > 0.9));
@@ -11,15 +11,27 @@ export function PosterLink({ item }: { item: Title }) {
     <Link
       to="/title/$type/$id"
       params={{ type: item.type, id: item.id }}
-      className={`poster block ${watchedMode === "dim" && done ? "opacity-40" : ""}`}
+      className={`block w-fit shrink-0 ${watchedMode === "dim" && done ? "opacity-40" : ""}`}
       aria-label={item.name}
+      onMouseEnter={() => onPreview?.(item)}
+      onFocus={() => onPreview?.(item)}
     >
-      {item.poster ? (
-        <img src={item.poster} alt="" className="h-full w-full object-cover" />
-      ) : (
-        <span className="flex h-full items-end p-2 text-xs text-fg">{item.name}</span>
-      )}
-      {titlesAsText ? <span className="mt-1 block truncate text-xs text-fg">{item.name}</span> : null}
+      <span className="poster relative block">
+        {item.poster ? (
+          <img src={item.poster} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <span className="flex h-full items-end p-2 text-xs text-fg">{item.name}</span>
+        )}
+        {item.imdbRating ? (
+          <span className="absolute right-1.5 bottom-1.5 hidden rounded bg-bg/80 px-1.5 py-0.5 text-[10px] font-semibold text-fg md:inline">
+            {item.imdbRating}
+          </span>
+        ) : null}
+      </span>
+      <span className="mt-1 hidden w-[inherit] max-w-full truncate text-[11px] text-muted md:block">
+        {[item.year, item.genres?.[0]].filter(Boolean).join(" · ")}
+      </span>
+      {titlesAsText ? <span className="mt-1 block max-w-36 truncate text-xs text-fg">{item.name}</span> : null}
     </Link>
   );
 }
@@ -28,10 +40,12 @@ export function Row({
   id,
   title,
   items,
+  onPreview,
 }: {
   id?: string;
   title?: string;
   items: Title[];
+  onPreview?: (item: Title) => void;
 }) {
   if (!items.length) return null;
   return (
@@ -39,7 +53,7 @@ export function Row({
       {title ? <h2 className="px-4 text-lg font-semibold text-fg md:px-8">{title}</h2> : null}
       <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
         {items.map((item) => (
-          <PosterLink key={`${item.type}-${item.id}`} item={item} />
+          <PosterLink key={`${item.type}-${item.id}`} item={item} onPreview={onPreview} />
         ))}
       </div>
     </section>
@@ -119,13 +133,12 @@ export function HeroSlide({
             </h1>
           )}
           <p className={`mt-3 flex flex-wrap items-center gap-2 text-sm text-fg ${align === "left" ? "justify-center md:justify-start" : "justify-center"}`}>
-            {item.imdbRating ? (
-              <span className="rounded bg-badge px-1.5 py-0.5 text-[11px] font-bold text-chip-on-fg">IMDb {item.imdbRating}</span>
-            ) : (
-              <span>Trending now</span>
-            )}
+            <span>{kindLabel(item.type)}</span>
             {item.year ? <span>{item.year}</span> : null}
             {item.runtime ? <span>{item.runtime}</span> : null}
+            {item.imdbRating ? (
+              <span className="rounded bg-badge px-1.5 py-0.5 text-[11px] font-bold text-chip-on-fg">IMDb {item.imdbRating}</span>
+            ) : null}
             {item.genres?.slice(0, 3).map((genre) => (
               <span key={genre}>{genre}</span>
             ))}

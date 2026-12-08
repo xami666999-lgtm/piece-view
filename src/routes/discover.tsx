@@ -74,7 +74,12 @@ function Home() {
   const [coming, setComing] = useState<Title[]>([]);
   const [lists, setLists] = useState<{ name: string; items: Title[] }[]>([]);
   const [hero, setHero] = useState(0);
+  const [spotlight, setSpotlight] = useState<Title | null>(null);
   const [ratingFor, setRatingFor] = useState<Title | null>(null);
+
+  function preview(item: Title) {
+    if (window.matchMedia("(hover: hover)").matches) setSpotlight(item);
+  }
 
   const pool = useMemo(() => {
     const movies = [...home.popularMovies, ...home.topMovies];
@@ -105,6 +110,8 @@ function Home() {
     }
     return mixed.length ? mixed : [...home.popularMovies, ...home.popularSeries].slice(0, 8);
   }, [pool, filter, home]);
+
+  const featured = spotlight || slides[hero];
 
   useEffect(() => {
     setHero(0);
@@ -210,7 +217,7 @@ function Home() {
               <button type="button" onClick={resetHome} className="mt-2 w-full py-2 text-sm text-muted">Reset Home</button>
             </div>
           ) : null}
-          {slides[hero] ? <HeroSlide item={slides[hero]} active align={layout === "classic" ? "center" : "left"} /> : null}
+          {featured ? <HeroSlide item={featured} active align={layout === "classic" ? "center" : "left"} /> : null}
           <div className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5 md:bottom-6">
             {slides.map((slide, i) => (
               <button
@@ -226,7 +233,7 @@ function Home() {
         {error ? <p className="px-4 pt-6 text-sm text-muted md:px-8">{error}</p> : null}
 
         {ready && progress.length ? (
-          <section className="mt-2">
+          <section className="relative z-10 mt-2 md:-mt-16">
             <h2 className="px-4 text-lg font-semibold text-fg md:px-8">Continue Watching</h2>
             <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
               {progress.map((item) => (
@@ -244,9 +251,9 @@ function Home() {
             Family night {familyNight ? "on" : "off"}
           </button>
         </div>
-        <Row title="Coming up" items={dedupe(coming)} />
+        <Row title="Coming up" items={dedupe(coming)} onPreview={preview} />
         {lists.map((list) => (
-          <Row key={list.name} title={list.name} items={list.items} />
+          <Row key={list.name} title={list.name} items={list.items} onPreview={preview} />
         ))}
 
         <div className={`no-scrollbar mt-5 flex gap-2 overflow-x-auto px-4 md:px-8 ${layout === "cinema" ? "md:hidden" : ""}`}>
@@ -280,13 +287,13 @@ function Home() {
               <span className="text-sm font-semibold text-fg">Rate a few</span>
             </button>
             {forYou.map((item) => (
-              <PosterLink key={`fy-${item.type}-${item.id}`} item={item} />
+              <PosterLink key={`fy-${item.type}-${item.id}`} item={item} onPreview={preview} />
             ))}
           </div>
         </section>
 
         {sections.map((section) => (
-          <Row key={section.id} id={section.id} title={section.title} items={section.items} />
+          <Row key={section.id} id={section.id} title={section.title} items={section.items} onPreview={preview} />
         ))}
       </main>
 

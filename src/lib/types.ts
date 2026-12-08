@@ -35,6 +35,24 @@ export type Detail = Title & {
   guide?: string;
 };
 
+export type PersonCredit = {
+  id?: string;
+  type: Kind;
+  name: string;
+  year?: string;
+  poster?: string;
+};
+
+export type PersonProfile = {
+  name: string;
+  photo?: string;
+  roles: string;
+  bio: string;
+  born?: string;
+  place?: string;
+  credits: PersonCredit[];
+};
+
 export type HomeData = {
   popularMovies: Title[];
   popularSeries: Title[];

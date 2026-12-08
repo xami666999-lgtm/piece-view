@@ -1,9 +1,18 @@
 import { Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { Bookmark, Cast, ChevronLeft, Download, House, Search, Settings } from "lucide-react";
+import { Bookmark, Cast, ChevronLeft, Dices, Download, House, Search, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePiece } from "@/lib/store";
 
-const items = [
+const rail = [
+  { to: "/discover", label: "Home", icon: House },
+  { to: "/search", label: "Search", icon: Search },
+  { to: "/shuffle", label: "Shuffle", icon: Dices },
+  { to: "/library", label: "Library", icon: Bookmark },
+  { to: "/downloads", label: "Downloads", icon: Download },
+  { to: "/settings", label: "Settings", icon: Settings },
+] as const;
+
+const dock = [
   { to: "/discover", label: "Home", icon: House },
   { to: "/library", label: "Library", icon: Bookmark },
   { to: "/downloads", label: "Downloads", icon: Download },
@@ -20,49 +29,39 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const pin = profile?.pin;
   const unlocked = usePiece((s) => s.unlocked);
   const setUnlocked = usePiece((s) => s.setUnlocked);
-  const [clock, setClock] = useState("");
 
   useEffect(() => {
     void usePiece.persist.rehydrate();
     setReady(true);
     const p = usePiece.getState().profile?.pin;
     if (p) setUnlocked(false);
-    const tick = () =>
-      setClock(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-    tick();
-    const id = window.setInterval(tick, 30000);
-    return () => window.clearInterval(id);
   }, [setReady, setUnlocked]);
-
-  const discover = path === "/discover" || path === "/home";
 
   return (
     <div className="min-h-screen bg-bg text-fg" style={{ ["--poster-scale" as string]: String(posterScale) }}>
+      <aside className="group fixed inset-y-0 left-0 z-30 hidden w-[4.75rem] flex-col border-r border-line bg-bg/95 py-4 backdrop-blur-md transition-[width] duration-200 hover:w-52 md:flex">
+        <Link to="/settings/profile" className="mx-3 mb-4 flex items-center gap-3 overflow-hidden">
+          <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-surface text-xs text-fg">
+            <Avatar profile={profile} />
+          </span>
+          <span className="hidden truncate text-sm text-fg group-hover:block">{profile?.name || "Profile"}</span>
+        </Link>
+        <nav className="flex flex-1 flex-col gap-1 px-2">
+          {rail.map((item) => (
+            <RailLink key={item.to} {...item} active={path === item.to} />
+          ))}
+        </nav>
+        <Link to="/remote" className="mx-2 flex items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-sm text-muted">
+          <Cast size={18} />
+          <span className="hidden group-hover:inline">Remote</span>
+        </Link>
+      </aside>
+
       <Link to="/settings" aria-label="Settings" className="fixed top-3 left-3 z-30 grid h-10 w-10 place-items-center rounded-full bg-bg/70 text-fg md:hidden">
         <Settings size={18} />
       </Link>
 
-      <header className="fixed inset-x-0 top-0 z-30 hidden h-16 items-center gap-3 border-b border-line bg-bg/90 px-5 backdrop-blur-md md:flex">
-        <Link to="/settings" aria-label="Settings" className="grid h-10 w-10 place-items-center rounded-full text-fg">
-          <Settings size={18} />
-        </Link>
-        <Link to="/search" aria-label="Search" className="grid h-10 w-10 place-items-center rounded-full text-fg">
-          <Search size={18} />
-        </Link>
-        <nav className="dock mx-auto flex gap-1 rounded-full p-1">
-          <TopPill to="/discover" label="Discover" active={path === "/discover"} />
-          <TopPill to="/home" label="Home" active={path === "/home"} />
-          <TopPill to="/library" label="Library" active={path === "/library"} />
-        </nav>
-        <Link to="/settings/profile" className="flex items-center gap-2 text-sm text-fg">
-          <span className="grid h-8 w-8 place-items-center overflow-hidden rounded-full bg-surface text-xs">
-            <Avatar profile={profile} />
-          </span>
-          {clock}
-        </Link>
-      </header>
-
-      <div className={discover || path === "/library" ? "md:pt-16" : "md:pt-16"}>{children}</div>
+      <div className="md:pl-[4.75rem]">{children}</div>
 
       <nav className="fixed inset-x-3 bottom-3 z-30 md:hidden">
         <div className="dock flex h-16 items-center justify-around rounded-full px-1">
@@ -74,7 +73,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           >
             <ChevronLeft size={22} />
           </button>
-          {items.map((item) => (
+          {dock.map((item) => (
             <DockLink key={item.to} {...item} active={path === item.to} />
           ))}
         </div>
@@ -85,22 +84,34 @@ export function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function TopPill({ to, label, active }: { to: "/discover" | "/home" | "/library"; label: string; active: boolean }) {
-  return (
-    <Link
-      to={to}
-      className={`rounded-full px-4 py-1.5 text-sm ${active ? "bg-chip-on font-semibold text-chip-on-fg" : "text-fg"}`}
-    >
-      {label}
-    </Link>
-  );
-}
-
 function Avatar({ profile }: { profile: { name: string; avatar?: string } | null }) {
   if (profile?.avatar) {
     return <img src={profile.avatar} alt="" className="h-full w-full object-cover" />;
   }
   return <span>{profile?.name?.slice(0, 1).toUpperCase() || "P"}</span>;
+}
+
+function RailLink({
+  to,
+  label,
+  icon: Icon,
+  active,
+}: {
+  to: "/discover" | "/search" | "/shuffle" | "/library" | "/downloads" | "/settings";
+  label: string;
+  icon: typeof House;
+  active: boolean;
+}) {
+  return (
+    <Link
+      to={to}
+      aria-current={active ? "page" : undefined}
+      className={`flex h-11 items-center gap-3 overflow-hidden rounded-2xl px-3 text-sm ${active ? "bg-chip-on text-chip-on-fg" : "text-fg"}`}
+    >
+      <Icon size={18} strokeWidth={1.75} />
+      <span className="hidden truncate group-hover:inline">{label}</span>
+    </Link>
+  );
 }
 
 function DockLink({

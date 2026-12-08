@@ -40,7 +40,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if ! gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "Sports catalogs from your own addons, calendar list/week/month, reminders, and the Windows installer. No built-in channels. Unsigned."
+            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "Desktop side rail, hover hero, shuffle, and actor profiles. Unsigned. You bring your own addons."
           fi
           gh release upload "v$VERSION" release/*Setup*.exe --clobber
         env:

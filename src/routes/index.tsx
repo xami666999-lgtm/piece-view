@@ -2,9 +2,9 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { SiteFrame } from "@/components/site-frame";
 
 const windowsFile =
-  "https://github.com/xami666999-lgtm/piece-view/releases/download/v1.2.0/PieceView-Setup-1.2.0.exe";
+  "https://github.com/xami666999-lgtm/piece-view/releases/download/v1.3.0/PieceView-Setup-1.3.0.exe";
 const iphoneFile =
-  "https://github.com/xami666999-lgtm/piece-view/releases/download/v1.2.0/PieceView-1.2.0-unsigned.ipa";
+  "https://github.com/xami666999-lgtm/piece-view/releases/download/v1.3.0/PieceView-1.3.0-unsigned.ipa";
 
 export const Route = createFileRoute("/")({
   component: DownloadSite,
@@ -24,10 +24,10 @@ function DownloadSite() {
           </p>
           <div className="site-actions">
             <a className="site-btn site-btn-primary" href={windowsFile}>
-              Windows · Setup 1.2.0
+              Windows · Setup 1.3.0
             </a>
             <a className="site-btn site-btn-primary" href={iphoneFile}>
-              iPhone · IPA 1.2.0
+              iPhone · IPA 1.3.0
             </a>
             <Link to="/discover" className="site-btn">
               Open the web app
@@ -42,14 +42,14 @@ function DownloadSite() {
           <a href={windowsFile} className="site-card">
             <span>
               <b>Windows</b>
-              <small>Download PieceView-Setup-1.2.0.exe</small>
+              <small>Download PieceView-Setup-1.3.0.exe</small>
             </span>
             <span aria-hidden="true">↓</span>
           </a>
           <a href={iphoneFile} className="site-card">
             <span>
               <b>iPhone and iPad</b>
-              <small>Download PieceView-1.2.0-unsigned.ipa</small>
+              <small>Download PieceView-1.3.0-unsigned.ipa</small>
             </span>
             <span aria-hidden="true">↓</span>
           </a>

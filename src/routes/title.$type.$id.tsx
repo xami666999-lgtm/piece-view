@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Download, Eye, Menu, Play, Plus, Youtube } from "lucide-react";
+import { Check, Download, Eye, Menu, Play, Plus, Youtube } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
 import { loadDetail, loadStreams, resolveDebrid, searchTitles } from "@/lib/media.functions";
@@ -35,6 +35,7 @@ function TitlePage() {
   const titlesAsText = usePiece((s) => s.titlesAsText);
   const taste = usePiece((s) => s.taste[detail.id]);
   const setTaste = usePiece((s) => s.setTaste);
+  const saveProgress = usePiece((s) => s.saveProgress);
   const prefetch = usePiece((s) => s.prefetch);
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [open, setOpen] = useState(false);
@@ -251,6 +252,11 @@ function TitlePage() {
                 </button>
                 <Round icon={<Download size={18} />} label="Download" onClick={() => void saveFile(streamId, detail.name)} />
                 <Round icon={<Plus size={18} />} label={saved ? "In my list" : "My list"} onClick={() => toggleLibrary(detail)} />
+                <Round
+                  icon={<Check size={18} />}
+                  label={progress && progress.duration > 0 && progress.position / progress.duration > 0.9 ? "Watched" : "Mark watched"}
+                  onClick={() => saveProgress({ ...detail, position: 100, duration: 100, updatedAt: Date.now() })}
+                />
                 {detail.trailer ? (
                   <button type="button" aria-label="Trailer" onClick={() => setTrailerOpen(true)} className="grid h-11 w-11 place-items-center rounded-full border border-line bg-bg/50 text-fg">
                     <Youtube size={18} />
@@ -289,10 +295,10 @@ function TitlePage() {
           {detail.cast.length ? (
             <div className="no-scrollbar mt-6 flex gap-4 overflow-x-auto">
               {detail.cast.map((name) => (
-                <div key={name} className="w-16 shrink-0 text-center">
+                <Link key={name} to="/person/$name" params={{ name }} className="w-16 shrink-0 text-center">
                   <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-surface text-sm text-fg">{name.slice(0, 1)}</div>
                   <p className="mt-1 line-clamp-2 text-xs text-muted">{name}</p>
-                </div>
+                </Link>
               ))}
             </div>
           ) : null}

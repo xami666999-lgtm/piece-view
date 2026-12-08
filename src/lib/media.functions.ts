@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { strFromU8, unzipSync } from "fflate";
-import type { AddonHealth, Board, BoardItem, CalendarItem, Channel, Detail, HomeData, Kind, StreamHit, StreamPack, SubtitleHit, Title } from "./types";
+import type { AddonHealth, Board, BoardItem, CalendarItem, Channel, Detail, HomeData, Kind, PersonProfile, StreamHit, StreamPack, SubtitleHit, Title } from "./types";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 
@@ -498,6 +498,117 @@ export const loadAddonBoards = createServerFn({ method: "POST" })
       }
     }
     return boards.slice(0, 12);
+  });
+
+async function pullJson(url: string) {
+  const res = await fetch(url, {
+    headers: { accept: "application/json", "user-agent": "PieceView/1.3" },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(String(res.status));
+  return (await res.json()) as Record<string, unknown>;
+}
+
+function claimTime(claims: Record<string, unknown>, prop: string) {
+  const rows = claims[prop] as { mainsnak?: { datavalue?: { value?: { time?: string } } } }[] | undefined;
+  const time = rows?.[0]?.mainsnak?.datavalue?.value?.time || "";
+  const match = time.match(/(\d{4}-\d{2}-\d{2})/);
+  return match?.[1];
+}
+
+function claimIds(claims: Record<string, unknown>, prop: string) {
+  const rows = claims[prop] as { mainsnak?: { datavalue?: { value?: { id?: string } } } }[] | undefined;
+  return (rows || []).map((row) => row.mainsnak?.datavalue?.value?.id).filter((id): id is string => Boolean(id)).slice(0, 4);
+}
+
+export const loadPerson = createServerFn({ method: "POST" })
+  .validator((input: { name: string }) => {
+    const name = String(input?.name || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (name.length < 2) throw new Error("That name is too short.");
+    return { name };
+  })
+  .handler(async ({ data }): Promise<PersonProfile> => {
+    const found = await pullJson(
+      `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(`${data.name} actor`)}&srlimit=1&format=json`,
+    );
+    const hit = ((found.query as { search?: { title?: string }[] } | undefined)?.search || [])[0]?.title;
+    if (!hit) throw new Error("No public biography matched that name.");
+    const summary = await pullJson(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(hit)}`);
+    const page = await pullJson(
+      `https://en.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(hit)}&prop=pageprops&format=json`,
+    );
+    const pages = (page.query as { pages?: Record<string, { pageprops?: { wikibase_item?: string } }> } | undefined)?.pages || {};
+    const qid = Object.values(pages)[0]?.pageprops?.wikibase_item;
+    let born = "";
+    let place = "";
+    let roles = String(summary.description || "Actor");
+    let credits: PersonProfile["credits"] = [];
+    if (qid) {
+      try {
+        const entity = await pullJson(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${qid}&props=claims&format=json`);
+        const claims = ((entity.entities as Record<string, { claims?: Record<string, unknown> }> | undefined)?.[qid]?.claims || {}) as Record<string, unknown>;
+        born = claimTime(claims, "P569") || "";
+        const extra = [...claimIds(claims, "P19").slice(0, 1), ...claimIds(claims, "P106").slice(0, 2)];
+        if (extra.length) {
+          const labels = await pullJson(
+            `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${extra.join("|")}&props=labels&languages=en&format=json`,
+          );
+          const entities = (labels.entities || {}) as Record<string, { labels?: { en?: { value?: string } } }>;
+          const label = (id: string) => entities[id]?.labels?.en?.value || "";
+          place = label(claimIds(claims, "P19")[0] || "");
+          const jobs = claimIds(claims, "P106").map(label).filter(Boolean);
+          if (jobs.length) roles = jobs.join(" · ");
+        }
+        const query = `SELECT ?itemLabel ?year WHERE { ?item wdt:P161 wd:${qid}. OPTIONAL { ?item wdt:P577 ?date. BIND(YEAR(?date) AS ?year) } SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } ORDER BY DESC(?year) LIMIT 16`;
+        const sparql = await fetch(`https://query.wikidata.org/sparql?query=${encodeURIComponent(query)}`, {
+          headers: { accept: "application/sparql-results+json", "user-agent": "PieceView/1.3" },
+          signal: AbortSignal.timeout(9000),
+        });
+        if (sparql.ok) {
+          const json = (await sparql.json()) as { results?: { bindings?: { itemLabel?: { value?: string }; year?: { value?: string } }[] } };
+          const rows = json.results?.bindings || [];
+          const settled = await Promise.all(
+            rows.slice(0, 12).map(async (row) => {
+              const name = row.itemLabel?.value || "";
+              const year = row.year?.value;
+              if (!name || /^\d+$/.test(name)) return null;
+              try {
+                const search = await getJson(`${CINEMETA}/catalog/movie/top/search=${encodeURIComponent(name)}.json`);
+                const metas = Array.isArray(search.metas) ? search.metas : [];
+                const match = metas.find((raw) => String((raw as { name?: string }).name || "").toLowerCase() === name.toLowerCase()) as Record<string, unknown> | undefined;
+                return {
+                  id: match?.id ? String(match.id) : undefined,
+                  type: "movie" as const,
+                  name,
+                  year: match?.year ? String(match.year) : year,
+                  poster: match?.poster ? String(match.poster) : undefined,
+                };
+              } catch {
+                return { type: "movie" as const, name, year };
+              }
+            }),
+          );
+          const seen = new Set<string>();
+          for (const row of settled) {
+            if (!row || seen.has(row.name)) continue;
+            seen.add(row.name);
+            credits.push(row);
+          }
+        }
+      } catch {
+        credits = [];
+      }
+    }
+    const age = born ? Math.floor((Date.now() - Date.parse(born)) / 31557600000) : 0;
+    return {
+      name: String(summary.title || data.name),
+      photo: (summary.thumbnail as { source?: string } | undefined)?.source,
+      roles,
+      bio: String(summary.extract || ""),
+      born: born ? `${new Date(born).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}${age > 0 && age < 120 ? ` (${age})` : ""}` : undefined,
+      place: place || undefined,
+      credits,
+    };
   });
 
 export const traktStart = createServerFn({ method: "POST" })
