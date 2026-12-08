@@ -1,0 +1,209 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import type { AddonInfo, Kind, Title } from "./types";
+
+export type Progress = Title & {
+  position: number;
+  duration: number;
+  season?: number;
+  episode?: number;
+  episodeTitle?: string;
+  streamUrl?: string;
+  updatedAt: number;
+};
+
+export type LayoutMode = "classic" | "cinema" | "unfold";
+
+export type SubStyle = {
+  size: number;
+  position: number;
+  color: string;
+  outline: boolean;
+  background: string;
+  brightness: number;
+  font: string;
+  arabicFont: string;
+  delay: number;
+};
+
+export const defaultSub: SubStyle = {
+  size: 100,
+  position: 10,
+  color: "#f4f4f5",
+  outline: true,
+  background: "none",
+  brightness: 100,
+  font: "Figtree",
+  arabicFont: "Amiri",
+  delay: 0,
+};
+
+export const defaultRows = ["popular-movies", "popular-series", "top-movies", "top-series", "anime"];
+export const latinFonts = ["Figtree", "Literata", "Roboto", "Nunito", "Oswald", "Outfit", "Merriweather", "Libre Baskerville", "IBM Plex Sans", "Source Serif 4"];
+export const arabicFonts = ["Amiri", "Noto Naskh Arabic", "Noto Sans Arabic", "Cairo", "Tajawal", "Scheherazade New", "Lateef", "Harmattan", "Readex Pro", "IBM Plex Sans Arabic"];
+
+type Profile = {
+  name: string;
+  avatar?: string;
+  anilistName?: string;
+  pin?: string;
+  discord?: string;
+};
+
+type DownloadItem = { id: string; name: string; url: string; at: number };
+
+type PieceState = {
+  ready: boolean;
+  setReady: (v: boolean) => void;
+  profile: Profile | null;
+  setProfile: (p: Profile | null) => void;
+  unlocked: boolean;
+  setUnlocked: (v: boolean) => void;
+  addons: AddonInfo[];
+  addAddon: (a: AddonInfo) => void;
+  removeAddon: (id: string) => void;
+  library: Title[];
+  toggleLibrary: (t: Title) => void;
+  inLibrary: (id: string) => boolean;
+  progress: Progress[];
+  saveProgress: (p: Progress) => void;
+  ratings: Record<string, number>;
+  rate: (id: string, score: number) => void;
+  subLang: string;
+  setSubLang: (v: string) => void;
+  autoNext: boolean;
+  setAutoNext: (v: boolean) => void;
+  layout: LayoutMode;
+  setLayout: (v: LayoutMode) => void;
+  posterScale: number;
+  setPosterScale: (v: number) => void;
+  hideSpoilers: boolean;
+  setHideSpoilers: (v: boolean) => void;
+  introSkip: number;
+  setIntroSkip: (v: number) => void;
+  subStyle: SubStyle;
+  setSubStyle: (patch: Partial<SubStyle>) => void;
+  showSubs: Record<string, string>;
+  rememberSub: (showId: string, url: string) => void;
+  downloads: DownloadItem[];
+  addDownload: (item: DownloadItem) => void;
+  trakt: { clientId: string; clientSecret: string; token: string } | null;
+  setTrakt: (v: PieceState["trakt"]) => void;
+  resetHome: () => void;
+  rowOrder: string[];
+  moveRow: (id: string, dir: -1 | 1) => void;
+  tvFavs: string[];
+  toggleTvFav: (id: string) => void;
+  tvRecent: string[];
+  touchChannel: (id: string) => void;
+};
+
+export const usePiece = create<PieceState>()(
+  persist(
+    (set, get) => ({
+      ready: false,
+      setReady: (ready) => set({ ready }),
+      profile: null,
+      setProfile: (profile) => set({ profile }),
+      unlocked: true,
+      setUnlocked: (unlocked) => set({ unlocked }),
+      addons: [],
+      addAddon: (a) =>
+        set((s) => ({
+          addons: [a, ...s.addons.filter((x) => x.manifestUrl !== a.manifestUrl)].slice(0, 12),
+        })),
+      removeAddon: (id) => set((s) => ({ addons: s.addons.filter((a) => a.id !== id) })),
+      library: [],
+      toggleLibrary: (t) =>
+        set((s) => {
+          const has = s.library.some((x) => x.id === t.id && x.type === t.type);
+          return {
+            library: has ? s.library.filter((x) => !(x.id === t.id && x.type === t.type)) : [t, ...s.library],
+          };
+        }),
+      inLibrary: (id) => get().library.some((x) => x.id === id),
+      progress: [],
+      saveProgress: (p) =>
+        set((s) => {
+          if (p.position < 8) return s;
+          const rest = s.progress.filter((x) => !(x.id === p.id && x.type === p.type));
+          return { progress: [{ ...p, updatedAt: Date.now() }, ...rest].slice(0, 40) };
+        }),
+      ratings: {},
+      rate: (id, score) => set((s) => ({ ratings: { ...s.ratings, [id]: score } })),
+      subLang: "en",
+      setSubLang: (subLang) => set({ subLang }),
+      autoNext: true,
+      setAutoNext: (autoNext) => set({ autoNext }),
+      layout: "cinema",
+      setLayout: (layout) => set({ layout }),
+      posterScale: 100,
+      setPosterScale: (posterScale) => set({ posterScale }),
+      hideSpoilers: true,
+      setHideSpoilers: (hideSpoilers) => set({ hideSpoilers }),
+      introSkip: 85,
+      setIntroSkip: (introSkip) => set({ introSkip }),
+      subStyle: defaultSub,
+      setSubStyle: (patch) => set((s) => ({ subStyle: { ...s.subStyle, ...patch } })),
+      showSubs: {},
+      rememberSub: (showId, url) => set((s) => ({ showSubs: { ...s.showSubs, [showId]: url } })),
+      downloads: [],
+      addDownload: (item) => set((s) => ({ downloads: [item, ...s.downloads.filter((d) => d.url !== item.url)].slice(0, 40) })),
+      trakt: null,
+      setTrakt: (trakt) => set({ trakt }),
+      resetHome: () => set({ layout: "cinema", posterScale: 100, rowOrder: [...defaultRows] }),
+      rowOrder: [...defaultRows],
+      moveRow: (id, dir) =>
+        set((s) => {
+          const order = [...(s.rowOrder.length ? s.rowOrder : defaultRows)];
+          const index = order.indexOf(id);
+          const next = index + dir;
+          const current = order[index];
+          const target = order[next];
+          if (current === undefined || target === undefined) return {};
+          order[index] = target;
+          order[next] = current;
+          return { rowOrder: order };
+        }),
+      tvFavs: [],
+      toggleTvFav: (id) =>
+        set((s) => ({ tvFavs: s.tvFavs.includes(id) ? s.tvFavs.filter((x) => x !== id) : [id, ...s.tvFavs].slice(0, 30) })),
+      tvRecent: [],
+      touchChannel: (id) => set((s) => ({ tvRecent: [id, ...s.tvRecent.filter((x) => x !== id)].slice(0, 12) })),
+    }),
+    {
+      name: "piece-view",
+      skipHydration: true,
+      partialize: (s) => ({
+        profile: s.profile,
+        addons: s.addons,
+        library: s.library,
+        progress: s.progress,
+        ratings: s.ratings,
+        subLang: s.subLang,
+        autoNext: s.autoNext,
+        layout: s.layout,
+        posterScale: s.posterScale,
+        hideSpoilers: s.hideSpoilers,
+        introSkip: s.introSkip,
+        subStyle: s.subStyle,
+        showSubs: s.showSubs,
+        downloads: s.downloads,
+        trakt: s.trakt,
+        rowOrder: s.rowOrder,
+        tvFavs: s.tvFavs,
+        tvRecent: s.tvRecent,
+      }),
+    },
+  ),
+);
+
+export function kindLabel(type: Kind) {
+  if (type === "series") return "Series";
+  if (type === "anime") return "Anime";
+  return "Film";
+}
+
+export function fileLike(url: string) {
+  return /\.(mp4|mkv|webm|m4v)(\?|$)/i.test(url) && !url.includes(".m3u8");
+}

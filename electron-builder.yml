@@ -1,0 +1,39 @@
+appId: com.pieceview.app
+productName: PieceView
+executableName: PieceView
+artifactName: ${productName}-Setup-${version}.${ext}
+directories:
+  output: release
+  buildResources: desktop
+files:
+  - "!**/*"
+  - desktop/main.mjs
+  - desktop/preload.cjs
+  - package.json
+extraResources:
+  - from: .output
+    to: server
+extraMetadata:
+  main: desktop/main.mjs
+  name: piece-view
+  description: Piece View desktop player
+asar: true
+toolsets:
+  wine: "1.0.1"
+  nsis: "1.2.1"
+win:
+  target:
+    - nsis
+  icon: desktop/icon.png
+  signExecutable: false
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  allowElevation: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Piece View
+  uninstallDisplayName: Piece View
+  installerIcon: desktop/icon.ico
+  uninstallerIcon: desktop/icon.ico

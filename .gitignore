@@ -1,0 +1,17 @@
+node_modules
+.vercel
+.output
+.nitro
+dist
+release
+.grok
+artifacts
+screenshots
+logo-preview
+attachments
+*.log
+.DS_Store
+ios
+android
+Payload
+*.ipa

@@ -1,0 +1,340 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #000000;
+  --color-fg: #f4f4f5;
+  --color-muted: #a1a1aa;
+  --color-faint: #71717a;
+  --color-surface: #141414;
+  --color-surface-2: #1c1c1c;
+  --color-line: #2a2a2a;
+  --color-chip: #242424;
+  --color-chip-on: #f4f4f5;
+  --color-chip-on-fg: #111111;
+  --color-badge: #f5c518;
+  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", ui-serif, georgia, serif;
+  --radius-card: 1rem;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html,
+  body {
+    background: var(--color-bg);
+    color: var(--color-fg);
+  }
+  body {
+    font-family: var(--font-sans);
+    min-height: 100%;
+    overflow-x: hidden;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-fg);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.hero {
+  position: relative;
+  height: 72svh;
+  min-height: 28rem;
+}
+@media (min-width: 768px) {
+  .hero {
+    height: 78vh;
+    min-height: 36rem;
+  }
+}
+
+.hero-fade {
+  background: linear-gradient(
+    to top,
+    var(--color-bg) 0%,
+    color-mix(in srgb, var(--color-bg) 55%, transparent) 28%,
+    transparent 58%
+  );
+}
+
+.poster {
+  aspect-ratio: 2 / 3;
+  width: calc(7.25rem * var(--poster-scale, 100) / 100);
+  border-radius: 0.85rem;
+  overflow: hidden;
+  background: var(--color-surface);
+  flex: none;
+}
+@media (min-width: 768px) {
+  .poster {
+    width: calc(9.25rem * var(--poster-scale, 100) / 100);
+  }
+}
+
+.land {
+  aspect-ratio: 16 / 9;
+  width: 16.5rem;
+  border-radius: 0.95rem;
+  overflow: hidden;
+  background: var(--color-surface);
+  flex: none;
+  position: relative;
+}
+@media (min-width: 768px) {
+  .land {
+    width: 20rem;
+  }
+}
+
+.dock {
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--color-line);
+}
+
+.sheet {
+  background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+  backdrop-filter: blur(22px);
+  border: 1px solid var(--color-line);
+}
+
+.hero-short {
+  height: 46svh;
+  min-height: 18rem;
+}
+
+.spoiler-img {
+  filter: blur(18px);
+  transform: scale(1.08);
+}
+
+.poster-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.poster-grid .poster {
+  width: 100%;
+}
+@media (min-width: 768px) {
+  .poster-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.site {
+  min-height: 100vh;
+  background: #fbfaff;
+  color: #14102b;
+  font-family: Figtree, ui-sans-serif, system-ui, sans-serif;
+}
+.site-nav,
+.site-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+}
+.site-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 700;
+  text-decoration: none;
+  color: inherit;
+}
+.site-brand img {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+.site-links {
+  display: flex;
+  gap: 0.4rem;
+}
+.site-links a {
+  border-radius: 999px;
+  padding: 0.45rem 0.9rem;
+  text-decoration: none;
+  color: #352e5c;
+  font-size: 0.92rem;
+}
+.site-links a:hover {
+  background: #fff;
+}
+.site-hero {
+  position: relative;
+  min-height: 70vh;
+  margin: 0 1rem 1rem;
+  overflow: hidden;
+  border-radius: 1.6rem;
+  background: #14102b;
+  color: #fff;
+}
+.site-hero-still {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.38;
+}
+.site-hero-copy {
+  position: relative;
+  max-width: 40rem;
+  padding: 4.5rem 1.5rem 2.5rem;
+}
+.site h1,
+.site h2 {
+  font-family: Figtree, ui-sans-serif, system-ui, sans-serif;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+  text-transform: uppercase;
+}
+.site h1 {
+  font-size: clamp(3.2rem, 8vw, 6rem);
+  margin: 0 0 0.8rem;
+}
+.site h2 {
+  font-size: clamp(1.8rem, 4vw, 2.6rem);
+  margin: 0 0 1rem;
+}
+.site-kick {
+  margin: 0 0 0.6rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #b794ff;
+}
+.site-lead {
+  max-width: 38rem;
+  color: #d8d1f7;
+  line-height: 1.5;
+}
+.site-pad .site-lead,
+.site-doc .site-lead,
+.site-note {
+  color: #575080;
+}
+.site-actions,
+.site-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.site-actions {
+  margin-top: 1.5rem;
+}
+.site-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3rem;
+  border-radius: 999px;
+  padding: 0 1.2rem;
+  background: #fff;
+  color: #14102b;
+  text-decoration: none;
+  font-weight: 650;
+}
+.site-btn-primary {
+  color: #fff;
+  background: linear-gradient(180deg, #a37bff, #5b34e6);
+}
+.site-pad {
+  padding: 1.5rem 1.25rem 3rem;
+}
+.site-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.75rem;
+}
+.site-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 5.5rem;
+  border-radius: 1.2rem;
+  border: 1px solid rgba(76, 48, 170, 0.14);
+  background: #fff;
+  padding: 1rem 1.1rem;
+  color: inherit;
+  text-decoration: none;
+}
+.site-card b,
+.site-card small {
+  display: block;
+}
+.site-card small {
+  margin-top: 0.2rem;
+  color: #575080;
+  font-size: 0.85rem;
+}
+.site-card-on {
+  border-color: rgba(91, 52, 230, 0.45);
+}
+.site-note,
+.site-doc p,
+.site-doc li {
+  line-height: 1.55;
+}
+.site-note {
+  max-width: 40rem;
+  margin-top: 1.25rem;
+}
+.site-doc {
+  max-width: 40rem;
+  padding: 1rem 1.25rem 4rem;
+}
+.site-doc ol {
+  padding-left: 1.2rem;
+}
+.site-doc li {
+  margin: 0.4rem 0;
+}
+.site-back {
+  color: #575080;
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+.site-tag {
+  display: inline-block;
+  margin: 0 0 1rem;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid rgba(76, 48, 170, 0.16);
+  padding: 0.2rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+.site-foot {
+  align-items: flex-start;
+  border-top: 1px solid rgba(76, 48, 170, 0.12);
+  color: #575080;
+  font-size: 0.85rem;
+}
+.site-foot p {
+  max-width: 46rem;
+  margin: 0.6rem 0 0;
+}
