@@ -15,6 +15,12 @@ const file = (tag: string, name: string): SiteFile => ({
 
 export const knownReleases: SiteRelease[] = [
   {
+    tag: "v1.6.5",
+    name: "Piece View 1.6.5",
+    published: "2026-12-08T21:32:00Z",
+    windows: file("v1.6.5", "PieceView-Setup-1.6.5.exe"),
+  },
+  {
     tag: "v1.6.4",
     name: "Piece View 1.6.4",
     published: "2026-12-08T21:29:27Z",
