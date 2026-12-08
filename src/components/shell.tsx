@@ -243,8 +243,9 @@ function AnilistGate() {
     try {
       const bridge = desktop();
       if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
-      const { token } = await bridge.anilistOAuth({ clientId: client.id, clientSecret: client.secret });
-      await finish(token);
+      const result = await bridge.anilistOAuth({ clientId: client.id, clientSecret: "" });
+      if (result?.token) await finish(result.token);
+      else setNote("AniList did not return a token.");
     } catch (err) {
       setNote(err instanceof Error ? err.message : "AniList sign-in failed.");
     } finally {
@@ -268,9 +269,26 @@ function AnilistGate() {
   }
 
   async function openStremio() {
-    const bridge = desktop();
-    if (bridge?.stremioBrowser) await bridge.stremioBrowser();
-    else window.open("https://web.stremio.com/", "_blank");
+    setStremioBusy(true);
+    setNote("");
+    try {
+      const bridge = desktop();
+      if (!bridge?.stremioBrowser) {
+        window.open("https://web.stremio.com/", "_blank");
+        return;
+      }
+      const result = await bridge.stremioBrowser();
+      if (result?.authKey) {
+        setStremio({ email: "Stremio", authKey: result.authKey });
+        setNote("Stremio connected.");
+      } else {
+        setNote("Stremio window closed before sign-in.");
+      }
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Stremio sign-in failed.");
+    } finally {
+      setStremioBusy(false);
+    }
   }
 
   async function connectToken(event: React.FormEvent) {
@@ -305,18 +323,8 @@ function AnilistGate() {
                 className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
               />
             </label>
-            <label className="mt-4 block text-sm text-zinc-300">
-              AniList Client Secret
-              <input
-                value={client.secret}
-                onChange={(e) => setClient({ ...client, secret: e.target.value })}
-                type="password"
-                required
-                className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
-              />
-            </label>
             <p className="mt-2 text-xs text-zinc-500">
-              Create one at anilist.co/settings/developer. Set the Redirect URL to http://127.0.0.1:48921/callback
+              One-time setup: create a client at anilist.co/settings/developer. Set the Redirect URL to https://anilist.co/api/v2/oauth/pin and paste the Client ID here.
             </p>
             <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
               {busy ? "Waiting for AniList…" : "Sign in with AniList"}
@@ -369,7 +377,7 @@ function AnilistGate() {
             className="mt-2 h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
           />
           <button type="button" onClick={() => void openStremio()} className="mt-3 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white">
-            Open Stremio
+            {stremioBusy ? "Waiting for Stremio…" : "Sign in with Stremio in browser"}
           </button>
           <button type="button" onClick={(e) => void connectStremio(e)} disabled={stremioBusy} className="mt-2 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
             {stremioBusy ? "Connecting…" : "Sign in with Stremio"}

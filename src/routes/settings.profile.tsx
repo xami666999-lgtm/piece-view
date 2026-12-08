@@ -30,14 +30,29 @@ function ProfilePage() {
   const [stremioNote, setStremioNote] = useState("");
   const [stremioBusy, setStremioBusy] = useState(false);
 
-  async function openPin() {
+  async function connectOAuth() {
     setBusy(true);
     setNote("");
     try {
       const bridge = desktop();
       if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
-      await bridge.anilistOAuth({ clientId: client.id, clientSecret: "" });
-      setNote("AniList opened. Copy the token from that page and paste it below.");
+      const result = await bridge.anilistOAuth({ clientId: client.id, clientSecret: "" });
+      if (result?.token) {
+        const user = await anilistViewer({ data: { token: result.token } });
+        setProfile({
+          name: user.name,
+          avatar: user.avatar,
+          anilistName: user.name,
+          anilistId: user.id,
+          anilistToken: result.token,
+          discord: discord.trim() || undefined,
+          pin: pin.trim() || undefined,
+        });
+        setName(user.name);
+        setNote(`Connected as ${user.name}.`);
+      } else {
+        setNote("AniList did not return a token.");
+      }
     } catch (err) {
       setNote(err instanceof Error ? err.message : "AniList sign-in failed.");
     } finally {
@@ -127,8 +142,8 @@ function ProfilePage() {
               AniList Client ID
               <input value={client.id} onChange={(e) => setClient({ ...client, id: e.target.value })} className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none" />
             </label>
-            <button disabled={busy} onClick={() => void openPin()} className="mt-4 h-12 w-full rounded-full bg-white text-sm font-semibold text-black disabled:opacity-60">
-              {busy ? "Opening…" : "Open AniList"}
+            <button disabled={busy} onClick={() => void connectOAuth()} className="mt-4 h-12 w-full rounded-full bg-white text-sm font-semibold text-black disabled:opacity-60">
+              {busy ? "Waiting for AniList…" : "Sign in with AniList"}
             </button>
             <p className="mt-2 text-xs text-faint">Create a client at anilist.co/settings/developer. Set the Redirect URL to https://anilist.co/api/v2/oauth/pin</p>
             <label className="mt-4 block text-sm text-muted">

@@ -146,70 +146,84 @@ ipcMain.handle("seanime", async (_event, request) => {
 });
 
 
-const ANILIST_PORT = 48921;
-
 ipcMain.handle("anilist-oauth", async (_event, input) => {
   const clientId = String(input?.clientId || "").trim();
-  const clientSecret = String(input?.clientSecret || "").trim();
   if (!clientId) throw new Error("Add an AniList Client ID first.");
-  const redirect = `http://127.0.0.1:${ANILIST_PORT}/callback`;
   const auth = new URL("https://anilist.co/api/v2/oauth/authorize");
   auth.searchParams.set("client_id", clientId);
-  auth.searchParams.set("redirect_uri", redirect);
-  auth.searchParams.set("response_type", "code");
+  auth.searchParams.set("response_type", "token");
+  auth.searchParams.set("redirect_uri", "https://anilist.co/api/v2/oauth/pin");
+  const win = new BrowserWindow({
+    width: 480,
+    height: 720,
+    title: "Sign in with AniList",
+    autoHideMenuBar: true,
+    webPreferences: { nodeIntegration: false, contextIsolation: true },
+  });
   return new Promise((resolve, reject) => {
-    const server = http.createServer(async (req, res) => {
-      const url = new URL(req.url || "/", `http://127.0.0.1:${ANILIST_PORT}`);
-      if (url.pathname !== "/callback") {
-        res.writeHead(404);
-        res.end();
-        return;
-      }
-      const code = url.searchParams.get("code");
-      const error = url.searchParams.get("error");
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end("<!doctype html><title>Piece View</title><body style=\"margin:0;background:#000;color:#fff;font-family:system-ui;display:grid;height:100vh;place-items:center\"><p>Authorized. You can close this tab and return to Piece View.</p></body>");
-      server.close();
-      if (error || !code) {
-        reject(new Error(error || "AniList did not authorize."));
-        return;
-      }
-      try {
-        const tokenRes = await fetch("https://anilist.co/api/v2/oauth/token", {
-          method: "POST",
-          headers: { "content-type": "application/json", accept: "application/json" },
-          body: JSON.stringify({
-            grant_type: "authorization_code",
-            client_id: clientId,
-            client_secret: clientSecret,
-            redirect_uri: redirect,
-            code,
-          }),
-        });
-        const tokenJson = await tokenRes.json().catch(() => ({}));
-        if (!tokenRes.ok || !tokenJson.access_token) {
-          reject(new Error(tokenJson.error_description || tokenJson.error || "AniList did not give a token."));
-          return;
-        }
-        resolve({ token: String(tokenJson.access_token) });
-      } catch (err) {
-        reject(err);
-      }
-    });
-    server.listen(ANILIST_PORT, "127.0.0.1", () => {
-      void shell.openExternal(auth.toString());
-    });
+    const finish = (token, error) => {
+      if (!win.isDestroyed()) win.close();
+      if (error) reject(new Error(error));
+      else resolve({ token });
+    };
+    const grab = (url) => {
+      if (!url) return;
+      const hash = url.split("#")[1] || "";
+      const params = new URLSearchParams(hash);
+      const token = params.get("access_token");
+      if (token) finish(token);
+      else if (params.get("error")) finish(null, params.get("error_description") || params.get("error"));
+    };
+    win.webContents.on("will-redirect", (_e, url) => grab(url));
+    win.webContents.on("did-navigate", (_e, url) => grab(url));
+    win.on("closed", () => reject(new Error("AniList window closed.")));
+    void win.loadURL(auth.toString());
     setTimeout(() => {
-      server.close();
-      reject(new Error("AniList sign-in timed out."));
+      if (!win.isDestroyed()) finish(null, "AniList sign-in timed out.");
     }, 180000);
   });
 });
 
 ipcMain.handle("stremio-browser", async () => {
-  await shell.openExternal("https://web.stremio.com/");
-  return { opened: true };
+  const win = new BrowserWindow({
+    width: 1100,
+    height: 760,
+    title: "Sign in with Stremio",
+    autoHideMenuBar: true,
+    webPreferences: { nodeIntegration: false, contextIsolation: true },
+  });
+  await win.loadURL("https://web.stremio.com/");
+  return new Promise((resolve) => {
+    const poll = setInterval(async () => {
+      if (win.isDestroyed()) {
+        clearInterval(poll);
+        resolve({ closed: true });
+        return;
+      }
+      try {
+        const raw = await win.webContents.executeJavaScript("localStorage.getItem('auth') || localStorage.getItem('authKey') || ''");
+        if (raw) {
+          const parsed = typeof raw === "string" && raw.startsWith("{") ? JSON.parse(raw) : { authKey: raw };
+          const authKey = parsed.authKey || parsed.auth_key || raw;
+          if (authKey && String(authKey).length > 10) {
+            clearInterval(poll);
+            win.close();
+            resolve({ authKey: String(authKey) });
+          }
+        }
+      } catch {
+        // still loading
+      }
+    }, 1000);
+    setTimeout(() => {
+      clearInterval(poll);
+      if (!win.isDestroyed()) win.close();
+      resolve({ closed: true });
+    }, 180000);
+  });
 });
+
+
 
 function ensureDesktopShortcut() {
   if (process.platform !== "win32" || !app.isPackaged) return;
