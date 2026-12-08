@@ -15,6 +15,12 @@ const file = (tag: string, name: string): SiteFile => ({
 
 export const knownReleases: SiteRelease[] = [
   {
+    tag: "v1.6.4",
+    name: "Piece View 1.6.4",
+    published: "2026-12-08T21:29:27Z",
+    windows: file("v1.6.4", "PieceView-Setup-1.6.4.exe"),
+  },
+  {
     tag: "v1.6.3",
     name: "Piece View 1.6.3",
     published: "2026-12-08T21:20:06Z",
@@ -39,6 +45,20 @@ export const knownReleases: SiteRelease[] = [
     published: "2026-12-08T17:03:16Z",
     windows: file("v1.4.2", "PieceView-Setup-1.4.2.exe"),
     iphone: file("v1.4.2", "PieceView-1.4.2-unsigned.ipa"),
+  },
+  {
+    tag: "v1.4.1",
+    name: "Piece View 1.4.1",
+    published: "2026-12-08T16:39:22Z",
+    windows: file("v1.4.1", "PieceView-Setup-1.4.1.exe"),
+    iphone: file("v1.4.1", "PieceView-1.4.1-unsigned.ipa"),
+  },
+  {
+    tag: "v1.4.0",
+    name: "Piece View 1.4.0",
+    published: "2026-12-08T16:14:50Z",
+    windows: file("v1.4.0", "PieceView-Setup-1.4.0.exe"),
+    iphone: file("v1.4.0", "PieceView-1.4.0-unsigned.ipa"),
   },
   {
     tag: "v1.3.0",
