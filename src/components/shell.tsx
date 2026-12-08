@@ -2,7 +2,7 @@ import { Link, useRouter, useRouterState } from "@tanstack/react-router";
 import { Blocks, Bookmark, Cast, ChevronLeft, Dices, Download, House, Power, Search, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { desktop } from "@/lib/desktop";
-import { anilistViewer, loadAnilistProfile } from "@/lib/media.functions";
+import { anilistViewer } from "@/lib/media.functions";
 import { importStremioLibrary } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
@@ -28,6 +28,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const router = useRouter();
   const profile = usePiece((s) => s.profile);
+  const addons = usePiece((s) => s.addons);
   const ready = usePiece((s) => s.ready);
   const posterScale = usePiece((s) => s.posterScale);
   const setReady = usePiece((s) => s.setReady);
@@ -49,11 +50,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (!bridge?.updateStatus) return () => { live = false; };
     void bridge.updateStatus().then((info) => {
       if (info?.version) setUpdate(info.version);
+      if (info?.status) {
+        setUpdateStatus(info.status);
+        if (info.status === "downloading" || info.status === "installing") setUpdating(true);
+      }
     });
     const off = bridge.onUpdate?.((info) => {
       setUpdate(info.version);
       if (info.status) setUpdateStatus(info.status);
-      if (info.status === "installing") setUpdating(true);
+      if (info.status === "downloading" || info.status === "installing") setUpdating(true);
+      if (info.status === "ready") setUpdating(false);
     });
     return () => {
       live = false;
@@ -78,11 +84,27 @@ export function Shell({ children }: { children: React.ReactNode }) {
               }}
               className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-black disabled:opacity-60"
             >
-              {updating ? "Installing…" : "Update"}
+              {updateStatus === "downloading" ? "Downloading…" : updating ? "Installing…" : "Update"}
             </button>
           </div>
         ) : null}
       </>
+    );
+  }
+  if (!addons.length && !path.startsWith("/settings") && path !== "/downloads") {
+    return (
+      <main className="grid min-h-screen place-items-center bg-black px-6 text-center text-white">
+        <div className="max-w-md">
+          <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
+          <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Add an addon</h1>
+          <p className="mt-3 text-sm leading-relaxed text-zinc-400">
+            Nothing from the catalogs shows until a Stremio addon is installed.
+          </p>
+          <Link to="/settings/addons" className="mt-6 inline-flex h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-black">
+            Open addons
+          </Link>
+        </div>
+      </main>
     );
   }
 
@@ -131,7 +153,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             }}
             className="rounded-full bg-chip-on px-3 py-1 text-xs font-semibold text-chip-on-fg disabled:opacity-60"
           >
-            {updating ? "Installing…" : "Update"}
+            {updateStatus === "downloading" ? "Downloading…" : updating ? "Installing…" : "Update"}
           </button>
         </div>
       ) : null}
@@ -155,6 +177,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {pin && !unlocked ? <PinGate pin={pin} onUnlock={() => setUnlocked(true)} /> : null}
     </div>
   );
+}
+
+function nativeAnilist() {
+  if (typeof window === "undefined") return null;
+  const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean; registerPlugin?: (name: string) => { signIn: () => Promise<{ token?: string }> } } }).Capacitor;
+  if (!cap?.isNativePlatform?.()) return null;
+  try {
+    return cap.registerPlugin?.("AnilistAuth") ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function Avatar({ profile }: { profile: { name: string; avatar?: string } | null }) {
@@ -214,15 +247,15 @@ function AnilistGate() {
   const setProfile = usePiece((s) => s.setProfile);
   const setStremio = usePiece((s) => s.setStremio);
   const importStremio = usePiece((s) => s.importStremio);
-  const client = usePiece((s) => s.anilistClient);
-  const setClient = usePiece((s) => s.setAnilistClient);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [stremioBusy, setStremioBusy] = useState(false);
   const [tokenPaste, setTokenPaste] = useState("");
+  const [phone, setPhone] = useState(false);
   const inApp = Boolean(desktop()?.anilistOAuth);
+  useEffect(() => setPhone(Boolean(nativeAnilist())), []);
 
   async function finish(token: string) {
     const user = await anilistViewer({ data: { token } });
@@ -247,8 +280,15 @@ function AnilistGate() {
     setNote("");
     try {
       const bridge = desktop();
-      if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
-      const result = await bridge.anilistOAuth({ clientId: "", clientSecret: "" });
+      if (bridge?.anilistOAuth) {
+        const result = await bridge.anilistOAuth();
+        if (result?.token) await finish(result.token);
+        else setNote("AniList did not return a token.");
+        return;
+      }
+      const plugin = nativeAnilist();
+      if (!plugin) throw new Error("Open the Windows or iPhone app to sign in with the AniList page.");
+      const result = await plugin.signIn();
       if (result?.token) await finish(result.token);
       else setNote("AniList did not return a token.");
     } catch (err) {
@@ -262,33 +302,13 @@ function AnilistGate() {
     event.preventDefault();
     if (!email || !password) return;
     setStremioBusy(true);
+    setNote("");
     try {
       const pull = await importStremioLibrary({ data: { email, password } });
       setStremio({ email: pull.email, authKey: pull.authKey });
       importStremio(pull);
-    } catch (err) {
-      setNote(err instanceof Error ? err.message : "Stremio sign-in failed.");
-    } finally {
-      setStremioBusy(false);
-    }
-  }
-
-  async function openStremio() {
-    setStremioBusy(true);
-    setNote("");
-    try {
-      const bridge = desktop();
-      if (!bridge?.stremioBrowser) {
-        window.open("https://web.stremio.com/", "_blank");
-        return;
-      }
-      const result = await bridge.stremioBrowser();
-      if (result?.authKey) {
-        setStremio({ email: "Stremio", authKey: result.authKey });
-        setNote("Stremio connected.");
-      } else {
-        setNote("Stremio window closed before sign-in.");
-      }
+      setPassword("");
+      setNote(`Stremio connected as ${pull.email}.`);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Stremio sign-in failed.");
     } finally {
@@ -311,13 +331,13 @@ function AnilistGate() {
 
   return (
     <main className="grid min-h-screen place-items-center bg-black px-6 text-white">
-      <form onSubmit={(event) => void (inApp ? connectOAuth(event) : connectToken(event))} className="w-full max-w-md">
+      <form onSubmit={(event) => void (inApp || phone ? connectOAuth(event) : connectToken(event))} className="w-full max-w-md">
         <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in with AniList</h1>
         <p className="mt-2 text-sm leading-relaxed text-zinc-400">
           This connects your real AniList account. Nothing from the catalogs shows until you add an addon.
         </p>
-        {inApp ? (
+        {inApp || phone ? (
           <>
             <p className="mt-4 text-sm text-zinc-400">A window opens. Log in and authorize. Piece View connects itself.</p>
             <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
@@ -327,18 +347,18 @@ function AnilistGate() {
         ) : (
           <>
             <p className="mt-4 text-sm text-zinc-400">
-              On the website or iPhone, paste the token from the AniList PIN page.
+              On iPhone, AniList opens in the browser. After you authorize, paste the token it shows. The Windows app does this by itself.
             </p>
             <a
-              href="https://anilist.co/api/v2/oauth/authorize?client_id=CLIENT&response_type=token&redirect_uri=https%3A%2F%2Fanilist.co%2Fapi%2Fv2%2Foauth%2Fpin"
+              href="https://anilist.co/api/v2/oauth/authorize?client_id=59459&response_type=token&redirect_uri=https%3A%2F%2Fanilist.co%2Fapi%2Fv2%2Foauth%2Fpin"
               target="_blank"
               rel="noreferrer"
-              className="mt-3 inline-block text-sm text-white underline"
+              className="mt-4 flex h-12 w-full items-center justify-center rounded-xl bg-white text-sm font-semibold text-black"
             >
-              Open AniList PIN page (replace CLIENT with your Client ID)
+              Sign in with AniList
             </a>
             <label className="mt-4 block text-sm text-zinc-300">
-              Access token
+              Token from the AniList page
               <input
                 value={tokenPaste}
                 onChange={(e) => setTokenPaste(e.target.value)}
@@ -346,7 +366,7 @@ function AnilistGate() {
                 className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
               />
             </label>
-            <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
+            <button disabled={busy} className="mt-4 h-12 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
               {busy ? "Checking…" : "Connect account"}
             </button>
           </>

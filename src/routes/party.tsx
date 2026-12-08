@@ -13,9 +13,21 @@ function PartyPage() {
   const [code, setCode] = useState(partyCode() || "view");
   const [joined, setJoined] = useState(partyCode());
   const [peers, setPeers] = useState(partyPeers());
-  const [note, setNote] = useState("Share the code. Both of you press Join, then play a title. Playback follows the other person when you drift.");
+  const [note, setNote] = useState("Share the code with one other person. Both press Join, then play a title. The person who joined first leads playback. This is not the same-device remote.");
 
   useEffect(() => onPartyPeers(() => setPeers(partyPeers())), []);
+
+  useEffect(() => {
+    const saved = sessionStorage.getItem("pv:party");
+    if (!saved || partyCode()) return;
+    void joinParty(saved, profile?.name || "Guest")
+      .then((next) => {
+        setJoined(next);
+        setCode(next);
+        setPeers(partyPeers());
+      })
+      .catch(() => undefined);
+  }, [profile?.name]);
 
   async function join() {
     setNote("");

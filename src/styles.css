@@ -32,9 +32,9 @@
     font-family: var(--font-sans);
     min-height: 100%;
     overflow-x: hidden;
-    text-rendering: optimizeLegibility;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
+    text-rendering: geometricPrecision;
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
   }
   img {
     image-rendering: auto;

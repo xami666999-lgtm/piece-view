@@ -6,6 +6,13 @@ import { readManifest } from "@/lib/media.functions";
 import { installSeanimeExtension, seanimeExtensions, type SeanimeExtension } from "@/lib/seanime";
 import { usePiece } from "@/lib/store";
 
+function healthWord(status?: string) {
+  if (status === "ok") return "OK";
+  if (status === "slow") return "Slow";
+  if (status === "down") return "Down";
+  return "";
+}
+
 export const Route = createFileRoute("/settings/addons")({
   component: AddonsPage,
 });
@@ -85,7 +92,7 @@ function AddonsPage() {
                   <p className="truncate text-sm text-fg">{addon.name}</p>
                   <p className="truncate text-xs text-faint">
                     {addon.manifestUrl}
-                    {addonHealth[addon.name] ? ` · ${addonHealth[addon.name]?.status} ${Math.round((addonHealth[addon.name]?.ms || 0) / 100) / 10}s` : ""}
+                    {addonHealth[addon.name] ? ` · ${healthWord(addonHealth[addon.name]?.status)} ${Math.round((addonHealth[addon.name]?.ms || 0) / 100) / 10}s` : ""}
                   </p>
                 </div>
                 <button onClick={() => removeAddon(addon.id)} className="text-sm text-muted">

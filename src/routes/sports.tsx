@@ -66,7 +66,7 @@ function SportsPage() {
           id: item.playId,
           name: item.name,
           poster: item.poster,
-          alts: pack.streams.slice(1).map((row) => row.url),
+          alts: pack.streams.slice(1).map((row) => ({ url: row.url, infoHash: row.infoHash })),
         }),
       );
       void navigate({ to: "/watch/$type/$id", params: { type, id: item.playId } });

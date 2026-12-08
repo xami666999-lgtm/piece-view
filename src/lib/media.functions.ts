@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { strFromU8, unzipSync } from "fflate";
+import { assToVtt, chaptersFromBytes, introFromChapters, parseHlsChapters, pickZipEntry } from "./markers";
 import type { AddonHealth, Board, BoardItem, CalendarItem, Channel, Detail, HomeData, Kind, PersonProfile, StreamHit, StreamPack, SubtitleHit, Title } from "./types";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
@@ -46,8 +47,9 @@ function strip(html: string) {
     .replace(/<br\s*\/?>/gi, " ")
     .replace(/<[^>]+>/g, "")
     .replace(/"/g, '"')
-    .replace(/&#039;/g, "'")
+    .replace(/&#039;|'/g, "'")
     .replace(/&/g, "&")
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -324,16 +326,18 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
   });
 
 export const loadStreams = createServerFn({ method: "POST" })
-  .validator((input: { type: string; id: string; addons: { name: string; base: string }[]; timeout?: number }) => {
+  .validator((input: { type: string; id: string; addons: { name: string; base: string }[]; timeout?: number; slow?: string[] }) => {
     const type = String(input?.type ?? "");
     const id = String(input?.id ?? "");
     const addons = Array.isArray(input?.addons) ? input.addons.slice(0, 12) : [];
     if (!type || !id) throw new Error("Missing title.");
     const timeout = Math.min(30, Math.max(8, Number(input?.timeout) || 12));
+    const slow = Array.isArray(input?.slow) ? input.slow.map((name) => String(name)).slice(0, 12) : [];
     return {
       type,
       id,
       timeout,
+      slow,
       addons: addons.map((a) => ({ name: String(a.name || "Addon"), base: String(a.base || "") })),
     };
   })
@@ -341,9 +345,10 @@ export const loadStreams = createServerFn({ method: "POST" })
     const rows = await Promise.all(
       data.addons.map(async (addon) => {
         const started = Date.now();
+        const timeout = data.slow.includes(addon.name) ? Math.min(45, data.timeout * 2) : data.timeout;
         try {
           const url = `${addon.base.replace(/\/$/, "")}/stream/${encodeURIComponent(data.type)}/${encodeURIComponent(data.id)}.json`;
-          const json = await getJson(url, data.timeout * 1000);
+          const json = await getJson(url, timeout * 1000);
           const ms = Date.now() - started;
           const streams = Array.isArray(json.streams) ? json.streams : [];
           const hits = streams
@@ -433,11 +438,12 @@ export const loadSubtitles = createServerFn({ method: "POST" })
             .map((s) => {
               const lang = String(s.lang || "und");
               const id = String(s.id || "");
-              const sdh = /sdh|hearing|hi\b/i.test(`${lang} ${id}`);
+              const name = String(s.name || s.label || "");
+              const sdh = /sdh|hearing|closed|hi\b|\bcc\b/i.test(`${lang} ${id} ${name}`);
               return {
                 lang,
                 url: String(s.url),
-                label: `${lang}${sdh ? " SDH" : ""}${addon.name ? ` · ${addon.name}` : ""}`,
+                label: `${name || lang}${sdh ? " SDH" : ""}${addon.name ? ` · ${addon.name}` : ""}`,
                 sdh,
               };
             });
@@ -763,15 +769,25 @@ export const traktPoll = createServerFn({ method: "POST" })
   });
 
 export const traktScrobble = createServerFn({ method: "POST" })
-  .validator((input: { clientId: string; token: string; imdb: string; progress: number; type: string }) => ({
+  .validator((input: { clientId: string; token: string; imdb: string; progress: number; type: string; season?: number; episode?: number }) => ({
     clientId: String(input?.clientId ?? ""),
     token: String(input?.token ?? ""),
     imdb: String(input?.imdb ?? ""),
     progress: Number(input?.progress ?? 0),
     type: input?.type === "series" || input?.type === "anime" ? "episode" : "movie",
+    season: Number(input?.season) || 0,
+    episode: Number(input?.episode) || 0,
   }))
   .handler(async ({ data }) => {
     if (!data.token || !data.imdb.startsWith("tt")) return { ok: false };
+    const body =
+      data.type === "episode"
+        ? {
+            progress: Math.round(data.progress),
+            show: { ids: { imdb: data.imdb } },
+            episode: { season: data.season || 1, number: data.episode || 1 },
+          }
+        : { progress: Math.round(data.progress), movie: { ids: { imdb: data.imdb } } };
     const res = await fetch("https://api.trakt.tv/scrobble/stop", {
       method: "POST",
       headers: {
@@ -780,10 +796,7 @@ export const traktScrobble = createServerFn({ method: "POST" })
         "trakt-api-key": data.clientId,
         authorization: `Bearer ${data.token}`,
       },
-      body: JSON.stringify({
-        progress: Math.round(data.progress),
-        [data.type]: { ids: { imdb: data.imdb } },
-      }),
+      body: JSON.stringify(body),
     });
     return { ok: res.ok };
   });
@@ -797,22 +810,10 @@ function srtToVtt(text: string) {
   return `WEBVTT\n\n${body}`;
 }
 
-function pickZipEntry(files: Record<string, Uint8Array>, episode?: number) {
-  const names = Object.keys(files).filter((name) => /\.(srt|vtt|ass)$/i.test(name));
-  if (!names.length) return "";
-  if (episode) {
-    const tag = String(episode);
-    const padded = tag.padStart(2, "0");
-    const match = names.find((name) => new RegExp(`e0?${padded}|episode[ ._-]?${tag}`, "i").test(name));
-    if (match) return match;
-  }
-  return names[0] || "";
-}
-
 export const openSubtitle = createServerFn({ method: "POST" })
-  .validator((input: { url: string; episode?: number }) => {
+  .validator((input: { url: string; episode?: number; season?: number }) => {
     const url = assertSafe(String(input?.url ?? ""));
-    return { url, episode: Number(input?.episode) || 0 };
+    return { url, episode: Number(input?.episode) || 0, season: Number(input?.season) || 0 };
   })
   .handler(async ({ data }) => {
     const ctrl = new AbortController();
@@ -825,30 +826,32 @@ export const openSubtitle = createServerFn({ method: "POST" })
       const zipped = data.url.toLowerCase().includes(".zip") || (bytes[0] === 0x50 && bytes[1] === 0x4b);
       if (!zipped) return { text: srtToVtt(new TextDecoder().decode(bytes)) };
       const files = unzipSync(bytes);
-      const name = pickZipEntry(files, data.episode);
+      const name = pickZipEntry(Object.keys(files), data.season, data.episode);
       if (!name) throw new Error("The zip had no subtitle file.");
-      return { text: srtToVtt(strFromU8(files[name] || new Uint8Array())) };
+      const raw = strFromU8(files[name] || new Uint8Array());
+      return { text: name.toLowerCase().endsWith(".ass") ? assToVtt(raw) : srtToVtt(raw) };
     } finally {
       clearTimeout(timer);
     }
   });
 
 export const translateCues = createServerFn({ method: "POST" })
-  .validator((input: { vtt: string; to: string }) => {
-    const vtt = String(input?.vtt ?? "").slice(0, 8000);
+  .validator((input: { vtt: string; to: string; key: string }) => {
+    const vtt = String(input?.vtt ?? "").slice(0, 12000);
     const to = String(input?.to ?? "English").slice(0, 40);
-    if (vtt.length < 12) throw new Error("Load a subtitle first.");
-    return { vtt, to };
+    const key = String(input?.key ?? "").trim();
+    if (vtt.length < 12) throw new Error("Load an English subtitle first.");
+    if (!/^[A-Za-z0-9_-]{20,200}$/.test(key)) throw new Error("Add your own translation key in Playback.");
+    return { vtt, to, key };
   })
   .handler(async ({ data }) => {
-    const apiKey = process.env.XAI_API_KEY;
-    if (!apiKey) return { ok: false as const, error: "Translation is not available right now." };
-    const res = await fetch("https://api.x.ai/v1/chat/completions", {
+    const xai = data.key.startsWith("xai-");
+    const res = await fetch(xai ? "https://api.x.ai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions", {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      headers: { "content-type": "application/json", authorization: `Bearer ${data.key}` },
       body: JSON.stringify({
-        model: "grok-4.5",
-        max_tokens: 1800,
+        model: xai ? "grok-3" : "gpt-4o-mini",
+        max_tokens: 2200,
         messages: [
           {
             role: "system",
@@ -858,7 +861,7 @@ export const translateCues = createServerFn({ method: "POST" })
         ],
       }),
     });
-    if (!res.ok) return { ok: false as const, error: "Translation did not answer." };
+    if (!res.ok) return { ok: false as const, error: "That translation key was refused." };
     const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
     const text = json.choices?.[0]?.message?.content || "";
     if (!text.includes("-->")) return { ok: false as const, error: "Translation came back without timings." };
@@ -868,10 +871,10 @@ export const translateCues = createServerFn({ method: "POST" })
 const STOP = new Set(["the", "a", "an", "and", "or", "but", "with", "without", "like", "film", "films", "movie", "movies", "show", "shows", "for", "from", "that", "this", "into", "about"]);
 
 export const scoutAsk = createServerFn({ method: "POST" })
-  .validator((input: { sentence: string; family: boolean }) => {
+  .validator((input: { sentence: string; family: boolean; note?: string }) => {
     const sentence = String(input?.sentence ?? "").trim();
     if (sentence.length < 3 || sentence.length > 180) throw new Error("Ask in one sentence.");
-    return { sentence, family: Boolean(input?.family) };
+    return { sentence, family: Boolean(input?.family), note: String(input?.note ?? "").trim().slice(0, 180) };
   })
   .handler(async ({ data }) => {
     const words = data.sentence
@@ -920,7 +923,7 @@ export const scoutAsk = createServerFn({ method: "POST" })
             content:
               "Pick at most 8 ids from the list. Every id must be copied from the list. Reply with JSON only: {\"picks\":[{\"id\":\"...\",\"reason\":\"short\"}]}. Never invent a title.",
           },
-          { role: "user", content: `Request: ${data.sentence}\n\n${list}` },
+          { role: "user", content: `Request: ${data.sentence}\nTaste: ${data.note || "none"}\n\n${list}` },
         ],
       }),
     });
@@ -976,6 +979,25 @@ export const loadCalendar = createServerFn({ method: "GET" })
         });
       }
     }
+    try {
+      const start = new Date().toISOString().slice(0, 10);
+      const end = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+      const query = `SELECT ?itemLabel ?date ?imdb WHERE { ?item wdt:P31 wd:Q11424; wdt:P577 ?date; wdt:P345 ?imdb. FILTER(?date >= "${start}T00:00:00Z"^^xsd:dateTime && ?date <= "${end}T00:00:00Z"^^xsd:dateTime) SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } LIMIT 12`;
+      const filmRes = await fetch(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(query)}`, {
+        headers: { accept: "application/sparql-results+json", "user-agent": "PieceView/1.8 (https://pieceview.grok.me)" },
+      });
+      if (filmRes.ok) {
+        const json = (await filmRes.json()) as { results?: { bindings?: { itemLabel?: { value?: string }; date?: { value?: string }; imdb?: { value?: string } }[] } };
+        for (const row of json.results?.bindings || []) {
+          const id = row.imdb?.value || "";
+          const name = row.itemLabel?.value || "";
+          if (!id.startsWith("tt") || !name) continue;
+          items.push({ id, type: "movie", name, when: row.date?.value || start, detail: "Film date" });
+        }
+      }
+    } catch {
+      /* film dates are optional */
+    }
     const seen = new Set<string>();
     return items.filter((item) => {
       const key = `${item.id}:${item.detail}`;
@@ -1018,6 +1040,7 @@ export const traktListRows = createServerFn({ method: "POST" })
           type: entry.movie ? "movie" : "series",
           name: media.title,
           year: media.year ? String(media.year) : undefined,
+          poster: /^tt\d+$/.test(id) ? `https://images.metahub.space/poster/medium/${id}/img` : undefined,
         });
       }
       if (items.length) rows.push({ name: list.name || "List", items });
@@ -1037,6 +1060,30 @@ async function rdUnrestrict(token: string, link: string) {
   return json.download;
 }
 
+type AdNode = { n?: string; l?: string; s?: number; e?: AdNode[] };
+
+function largestAdLink(nodes: AdNode[] | undefined) {
+  let bestLink = "";
+  let bestSize = -1;
+  let bestVideo = false;
+  const walk = (list: AdNode[] | undefined) => {
+    for (const node of list || []) {
+      if (node.l) {
+        const video = /\.(mp4|mkv|webm|m4v)$/i.test(node.n || "");
+        const size = node.s || 0;
+        if (!bestLink || (video && !bestVideo) || (video === bestVideo && size > bestSize)) {
+          bestLink = node.l;
+          bestSize = size;
+          bestVideo = video;
+        }
+      }
+      if (node.e) walk(node.e);
+    }
+  };
+  walk(nodes);
+  return bestLink;
+}
+
 export const resolveDebrid = createServerFn({ method: "POST" })
   .validator((input: { url: string; infoHash?: string; service: string; token: string }) => {
     const service = String(input?.service || "");
@@ -1047,11 +1094,45 @@ export const resolveDebrid = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     if (data.service === "ad") {
-      const link = data.url || (data.infoHash ? `magnet:?xt=urn:btih:${data.infoHash}` : "");
-      const res = await fetch(`https://api.alldebrid.com/v4/link/unlock?agent=PieceView&apikey=${encodeURIComponent(data.token)}&link=${encodeURIComponent(link)}`);
-      const json = (await res.json()) as { data?: { link?: string }; error?: { message?: string } };
-      if (!json.data?.link) throw new Error(json.error?.message || "AllDebrid did not unlock that link.");
-      return { url: json.data.link };
+      const magnet = data.url.startsWith("magnet:") ? data.url : data.infoHash ? `magnet:?xt=urn:btih:${data.infoHash}` : "";
+      if (!magnet && data.url.startsWith("http")) {
+        const res = await fetch(
+          `https://api.alldebrid.com/v4/link/unlock?agent=PieceView&apikey=${encodeURIComponent(data.token)}&link=${encodeURIComponent(data.url)}`,
+        );
+        const json = (await res.json()) as { data?: { link?: string }; error?: { message?: string } };
+        if (!json.data?.link) throw new Error(json.error?.message || "AllDebrid did not unlock that link.");
+        return { url: json.data.link };
+      }
+      if (!magnet) throw new Error("There is no link to unlock.");
+      const up = await fetch(`https://api.alldebrid.com/v4/magnet/upload?agent=PieceView&apikey=${encodeURIComponent(data.token)}`, {
+        method: "POST",
+        body: new URLSearchParams({ "magnets[]": magnet }),
+      });
+      const uploaded = (await up.json()) as {
+        data?: { magnets?: { id?: number; error?: { message?: string } }[] };
+        error?: { message?: string };
+      };
+      const row = uploaded.data?.magnets?.[0];
+      if (!row?.id) throw new Error(row?.error?.message || uploaded.error?.message || "AllDebrid did not accept that source.");
+      let hostLink = "";
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const filesRes = await fetch(`https://api.alldebrid.com/v4/magnet/files?agent=PieceView&apikey=${encodeURIComponent(data.token)}`, {
+          method: "POST",
+          body: new URLSearchParams({ "id[]": String(row.id) }),
+        });
+        const filesJson = (await filesRes.json()) as { data?: { magnets?: { files?: AdNode[] }[] } };
+        hostLink = largestAdLink(filesJson.data?.magnets?.[0]?.files);
+        if (hostLink) break;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      if (!hostLink) throw new Error("AllDebrid has not finished that file yet.");
+      const unlocked = await fetch(
+        `https://api.alldebrid.com/v4/link/unlock?agent=PieceView&apikey=${encodeURIComponent(data.token)}&link=${encodeURIComponent(hostLink)}`,
+      );
+      const json = (await unlocked.json()) as { data?: { link?: string }; error?: { message?: string } };
+      if (json.data?.link) return { url: json.data.link };
+      if (hostLink.startsWith("http")) return { url: hostLink };
+      throw new Error(json.error?.message || "AllDebrid did not unlock that file.");
     }
     if (data.service === "pm") {
       const src = data.url || (data.infoHash ? `magnet:?xt=urn:btih:${data.infoHash}` : "");
@@ -1062,16 +1143,46 @@ export const resolveDebrid = createServerFn({ method: "POST" })
       return { url };
     }
     if (data.service === "tb") {
-      const link = data.url || (data.infoHash ? `magnet:?xt=urn:btih:${data.infoHash}` : "");
-      const res = await fetch("https://api.torbox.app/v1/api/webdl/createwebdownload", {
-        method: "POST",
-        headers: { authorization: `Bearer ${data.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ link }),
-      });
-      if (!res.ok) throw new Error("TorBox did not accept that link.");
-      const json = (await res.json()) as { data?: { hash?: string; id?: number } };
-      if (!json.data) throw new Error("TorBox did not return a download.");
-      return { url: data.url, note: "TorBox accepted it. If playback fails, open the file from TorBox." };
+      const headers = { authorization: `Bearer ${data.token}` };
+      const magnet = data.url.startsWith("magnet:") ? data.url : data.infoHash ? `magnet:?xt=urn:btih:${data.infoHash}` : "";
+      const kind = magnet ? "torrents" : "webdl";
+      let id = 0;
+      if (magnet) {
+        const res = await fetch("https://api.torbox.app/v1/api/torrents/createtorrent", {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ magnet }),
+        });
+        const json = (await res.json()) as { data?: { torrent_id?: number }; detail?: string; error?: string };
+        id = Number(json.data?.torrent_id) || 0;
+        if (!res.ok || !id) throw new Error(json.detail || json.error || "TorBox did not accept that source.");
+      } else if (data.url.startsWith("http")) {
+        const res = await fetch("https://api.torbox.app/v1/api/webdl/createwebdownload", {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ link: data.url }),
+        });
+        const json = (await res.json()) as { data?: { webdownload_id?: number; id?: number }; detail?: string; error?: string };
+        id = Number(json.data?.webdownload_id || json.data?.id) || 0;
+        if (!res.ok || !id) throw new Error(json.detail || json.error || "TorBox did not accept that link.");
+      } else throw new Error("There is no link to unlock.");
+      let fileId = 0;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const list = await fetch(`https://api.torbox.app/v1/api/${kind}/mylist?id=${id}&bypass_cache=true`, { headers });
+        const json = (await list.json()) as {
+          data?: { files?: { id?: number; name?: string; short_name?: string }[]; download_present?: boolean; download_state?: string } | { files?: { id?: number; name?: string; short_name?: string }[]; download_present?: boolean; download_state?: string }[];
+        };
+        const item = Array.isArray(json.data) ? json.data[0] : json.data;
+        const files = item?.files || [];
+        const video = files.find((file) => /\.(mp4|mkv|webm|m4v)$/i.test(file.short_name || file.name || "")) || files[0];
+        if (video) fileId = Number(video.id) || 0;
+        if (video && (item?.download_present || item?.download_state === "cached" || item?.download_state === "completed")) break;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      const idName = kind === "torrents" ? "torrent_id" : "web_id";
+      return {
+        url: `https://api.torbox.app/v1/api/${kind}/requestdl?token=${encodeURIComponent(data.token)}&${idName}=${id}&file_id=${fileId}&redirect=true`,
+      };
     }
     let link = data.url;
     if (data.infoHash) {
@@ -1088,13 +1199,52 @@ export const resolveDebrid = createServerFn({ method: "POST" })
         headers: { authorization: `Bearer ${data.token}`, "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ files: "all" }),
       });
-      const info = await fetch(`https://api.real-debrid.com/rest/1.0/torrents/info/${body.id}`, {
-        headers: { authorization: `Bearer ${data.token}` },
-      });
-      const torrent = (await info.json()) as { links?: string[] };
-      link = torrent.links?.[0] || link;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const info = await fetch(`https://api.real-debrid.com/rest/1.0/torrents/info/${body.id}`, {
+          headers: { authorization: `Bearer ${data.token}` },
+        });
+        const torrent = (await info.json()) as { links?: string[] };
+        if (torrent.links?.[0]) {
+          link = torrent.links[0];
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+      if (!link.startsWith("http")) throw new Error("Real-Debrid has not finished that file yet.");
     }
     if (!link.startsWith("http")) throw new Error("There is no link to unlock.");
     return { url: await rdUnrestrict(data.token, link) };
+  });
+
+export const probeMarkers = createServerFn({ method: "POST" })
+  .validator((input: { url: string }) => ({ url: assertSafe(String(input?.url ?? "")) }))
+  .handler(async ({ data }) => {
+    const empty = { chapters: [] as { start: number; title: string }[], intro: undefined as { start: number; end: number } | undefined };
+    try {
+      if (/\.m3u8(\?|$)/i.test(data.url)) {
+        const res = await fetch(data.url, { signal: AbortSignal.timeout(8000) });
+        if (!res.ok) return empty;
+        const text = (await res.text()).slice(0, 400_000);
+        const chapters = parseHlsChapters(text);
+        return { chapters, intro: introFromChapters(chapters) };
+      }
+      if (!/\.(mp4|m4v|mov)(\?|$)/i.test(data.url)) return empty;
+      const head = await fetch(data.url, { headers: { range: "bytes=0-524287" }, signal: AbortSignal.timeout(8000) });
+      if (!head.ok && head.status !== 206) return empty;
+      let chapters = chaptersFromBytes(new Uint8Array(await head.arrayBuffer()));
+      if (!chapters.length) {
+        const total = Number((head.headers.get("content-range") || "").split("/")[1]);
+        if (total > 524288) {
+          const tail = await fetch(data.url, {
+            headers: { range: `bytes=${total - 524288}-${total - 1}` },
+            signal: AbortSignal.timeout(8000),
+          });
+          if (tail.ok || tail.status === 206) chapters = chaptersFromBytes(new Uint8Array(await tail.arrayBuffer()));
+        }
+      }
+      return { chapters, intro: introFromChapters(chapters) };
+    } catch {
+      return empty;
+    }
   });
 

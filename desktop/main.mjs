@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import http from "node:http";
 import { spawn, execFile } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -30,7 +30,7 @@ function newerVersion(latest, current) {
 
 async function checkForUpdate() {
   if (!app.isPackaged) return null;
-  if (pendingUpdate) return pendingUpdate;
+  if (pendingUpdate?.started) return { version: pendingUpdate.version, status: pendingUpdate.status || "downloading" };
   try {
     const response = await fetch("https://api.github.com/repos/xami666999-lgtm/piece-view/releases/latest", {
       headers: { accept: "application/vnd.github+json", "user-agent": "PieceView" },
@@ -46,10 +46,10 @@ async function checkForUpdate() {
     if (!newerVersion(tag, current)) return null;
     const asset = (release.assets || []).find((item) => String(item.name || "").endsWith(".exe"));
     if (!asset?.browser_download_url) return null;
-    pendingUpdate = { version: tag.replace(/^v/i, ""), url: asset.browser_download_url, name: asset.name };
-    win?.webContents.send("update-available", { version: pendingUpdate.version });
+    pendingUpdate = { version: tag.replace(/^v/i, ""), url: asset.browser_download_url, name: asset.name, status: "ready" };
+    win?.webContents.send("update-available", { version: pendingUpdate.version, status: pendingUpdate.status });
     void autoInstall();
-    return { version: pendingUpdate.version };
+    return { version: pendingUpdate.version, status: pendingUpdate.status };
   } catch (err) {
     console.log("update check error", err);
     return null;
@@ -58,32 +58,54 @@ async function checkForUpdate() {
 
 async function autoInstall() {
   const update = pendingUpdate;
-  if (!update?.url) return;
+  if (!update?.url || update.started) return Boolean(update?.started);
+  update.started = true;
+  update.status = "downloading";
   try {
     win?.webContents.send("update-available", { version: update.version, status: "downloading" });
     const response = await fetch(update.url, { headers: { "user-agent": "PieceView" } });
-    if (!response.ok || !response.body) return;
+    if (!response.ok || !response.body) {
+      update.started = false;
+      update.status = "ready";
+      win?.webContents.send("update-available", { version: update.version, status: "ready" });
+      return false;
+    }
     const file = path.join(app.getPath("temp"), update.name || "PieceView-Setup.exe");
     await pipeline(Readable.fromWeb(response.body), createWriteStream(file));
+    update.status = "installing";
     win?.webContents.send("update-available", { version: update.version, status: "installing" });
-    const bat = path.join(app.getPath("temp"), "piece-view-update.bat");
-    const exe = process.execPath;
-    // Wait 5 seconds for the app to fully exit, then install silently and relaunch.
-    const content = [
-      "@echo off",
-      "timeout /t 5 /nobreak >nul",
-      `start "" /wait "${file}" /S`,
-      "timeout /t 2 /nobreak >nul",
-      `start "" "${exe}"`,
-    ].join("\r\n");
-    const fs = await import("node:fs/promises");
-    await fs.writeFile(bat, content, "utf8");
-    const child = spawn("cmd.exe", ["/c", bat], { detached: true, stdio: "ignore", windowsHide: true });
-    child.unref();
-    setTimeout(() => app.quit(), 500);
-  } catch {
-    // keep the banner so the user can retry
+    handoffInstall(file);
+    return true;
+  } catch (err) {
+    update.started = false;
+    update.status = "ready";
+    win?.webContents.send("update-available", { version: update.version, status: "ready" });
+    console.log("update install error", err);
+    return false;
   }
+}
+
+function handoffInstall(file) {
+  const bat = path.join(app.getPath("temp"), "piece-view-update.bat");
+  const installed = path.join(process.env.LOCALAPPDATA || "", "Programs", "PieceView", "PieceView.exe");
+  const relaunch = process.execPath;
+  const content = [
+    "@echo off",
+    "timeout /t 3 /nobreak >nul",
+    "taskkill /F /IM PieceView.exe >nul 2>&1",
+    "timeout /t 2 /nobreak >nul",
+    `start "" /wait "${file}" /S`,
+    "timeout /t 3 /nobreak >nul",
+    `if exist "${relaunch}" (start "" "${relaunch}") else if exist "${installed}" (start "" "${installed}")`,
+  ].join("\r\n");
+  writeFileSync(bat, content);
+  const child = spawn("cmd.exe", ["/d", "/c", "start", "", "/min", bat], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  });
+  child.unref();
+  setTimeout(() => app.exit(0), 1500);
 }
 
 function localSeanimeOrigin(raw) {
@@ -107,30 +129,9 @@ ipcMain.handle("quit-app", () => {
 ipcMain.handle("update-status", () => checkForUpdate());
 ipcMain.handle("install-update", async () => {
   const update = pendingUpdate || (await checkForUpdate());
-  if (!update?.url) return { ok: false, error: "No update is waiting." };
-  try {
-    const response = await fetch(update.url, { headers: { "user-agent": "PieceView" } });
-    if (!response.ok || !response.body) return { ok: false, error: "The update could not be downloaded." };
-    const file = path.join(app.getPath("temp"), update.name || "PieceView-Setup.exe");
-    await pipeline(Readable.fromWeb(response.body), createWriteStream(file));
-    // Wait for this process to exit, then install silently and relaunch.
-    const bat = path.join(app.getPath("temp"), "piece-view-update.bat");
-    const exe = process.execPath;
-    const content = [
-      "@echo off",
-      "timeout /t 3 /nobreak >nul",
-      `start "" /wait "${file}" /S`,
-      `start "" "${exe}"`,
-    ].join("\r\n");
-    const fs = await import("node:fs/promises");
-    await fs.writeFile(bat, content, "utf8");
-    const child = spawn("cmd.exe", ["/c", bat], { detached: true, stdio: "ignore", windowsHide: true });
-    child.unref();
-    setTimeout(() => app.quit(), 300);
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "The update could not be installed." };
-  }
+  if (!update?.url && !pendingUpdate?.url) return { ok: false, error: "No update is waiting." };
+  const ok = await autoInstall();
+  return ok ? { ok: true } : { ok: false, error: "The update could not be installed." };
 });
 ipcMain.handle("seanime", async (_event, request) => {
   const origin = localSeanimeOrigin(request?.url);
@@ -156,14 +157,22 @@ ipcMain.handle("seanime", async (_event, request) => {
 });
 
 
+function tokenFromText(text) {
+  const raw = String(text || "");
+  const hash = raw.includes("#") ? raw.split("#").slice(1).join("#") : "";
+  const fromHash = new URLSearchParams(hash).get("access_token");
+  if (fromHash) return fromHash;
+  const jwt = raw.match(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/);
+  return jwt ? jwt[0] : "";
+}
+
 ipcMain.handle("anilist-oauth", async () => {
-  // PIN flow: open AniList, user logs in and authorizes, token comes back in the URL.
   const clientId = "59459";
   const auth = new URL("https://anilist.co/api/v2/oauth/authorize");
   auth.searchParams.set("client_id", clientId);
   auth.searchParams.set("response_type", "token");
   auth.searchParams.set("redirect_uri", "https://anilist.co/api/v2/oauth/pin");
-  const win = new BrowserWindow({
+  const oauth = new BrowserWindow({
     width: 520,
     height: 760,
     title: "Sign in with AniList",
@@ -175,31 +184,46 @@ ipcMain.handle("anilist-oauth", async () => {
     const finish = (token, error) => {
       if (done) return;
       done = true;
-      if (!win.isDestroyed()) win.close();
+      if (!oauth.isDestroyed()) oauth.close();
       if (error) reject(new Error(error));
       else resolve({ token });
     };
-    const grab = (url) => {
-      if (!url || done) return;
-      const hash = url.split("#")[1] || "";
-      const params = new URLSearchParams(hash);
-      const token = params.get("access_token");
-      if (token) finish(token);
-      else if (params.get("error")) finish(null, params.get("error_description") || params.get("error"));
+    const look = async () => {
+      if (done || oauth.isDestroyed()) return;
+      const fromUrl = tokenFromText(oauth.webContents.getURL());
+      if (fromUrl) {
+        finish(fromUrl);
+        return;
+      }
+      try {
+        const text = await oauth.webContents.executeJavaScript(
+          `(() => { const bits = [location.href]; if (document.body) bits.push(document.body.innerText); document.querySelectorAll("input,textarea,code").forEach((el) => bits.push(el.value || el.textContent || "")); return bits.join("\\n"); })()`,
+          true,
+        );
+        const token = tokenFromText(text);
+        if (token) finish(token);
+      } catch {
+        // page is still moving
+      }
     };
-    win.webContents.on("will-redirect", (_e, url) => grab(url));
-    win.webContents.on("did-navigate", (_e, url) => grab(url));
-    win.webContents.on("did-navigate-in-page", (_e, url) => grab(url));
-    win.on("closed", () => { if (!done) reject(new Error("AniList window closed.")); });
-    void win.loadURL(auth.toString());
-    setTimeout(() => finish(null, "AniList sign-in timed out."), 180000);
+    oauth.webContents.on("did-navigate", () => void look());
+    oauth.webContents.on("did-navigate-in-page", () => void look());
+    oauth.webContents.on("did-finish-load", () => void look());
+    const timer = setInterval(() => void look(), 800);
+    oauth.on("closed", () => {
+      clearInterval(timer);
+      if (!done) reject(new Error("AniList window closed."));
+    });
+    void oauth.loadURL(auth.toString());
+    setTimeout(() => {
+      clearInterval(timer);
+      finish(null, "AniList sign-in timed out.");
+    }, 180000);
   });
 });
 
 ipcMain.handle("stremio-browser", async () => {
-  // Open the web login in the system browser. Do not open the Stremio app.
-  await shell.openExternal("https://web.stremio.com/#/");
-  return { opened: true };
+  throw new Error("Stremio connects with email and password inside Piece View.");
 });
 
 

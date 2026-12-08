@@ -20,7 +20,9 @@ function listOf(value: unknown) {
 }
 
 export async function seanimeExtensions(url: string, token: string): Promise<SeanimeExtension[]> {
-  const data = await call(url, token, "/api/v1/extensions/list");
+  const data = await call(url, token, "/api/v1/extensions/list/onlinestream-provider").catch(() =>
+    call(url, token, "/api/v1/extensions/list"),
+  );
   const rows: SeanimeExtension[] = [];
   for (const item of listOf(data)) {
     const row = item as { id?: string; ID?: string; name?: string; Name?: string; version?: string; manifestURI?: string };

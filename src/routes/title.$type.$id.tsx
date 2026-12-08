@@ -84,11 +84,13 @@ function TitlePage() {
   async function sources(forId = streamId) {
     setBusy(true);
     try {
+      const state = usePiece.getState();
       const pack = await loadStreams({
         data: {
           type: detail.type === "anime" ? "series" : detail.type,
           id: forId,
-          timeout: usePiece.getState().addonTimeout,
+          timeout: state.addonTimeout,
+          slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
           addons: addons.map((a) => ({ name: a.name, base: a.base })),
         },
       });
@@ -119,10 +121,10 @@ function TitlePage() {
 
   useEffect(() => {
     if (!prefetch || (!addons.length && !seanime)) return;
-    void sources();
-    // Prefetch once per title so Play can start from sources already found.
+    void sources(streamId);
+    // Prefetch the episode that Play will open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail.id, prefetch, seanime, addons.length]);
+  }, [detail.id, streamId, prefetch, seanime, addons.length]);
 
   async function unlock(hit: StreamHit) {
     const keys = usePiece.getState().debrid;
@@ -156,14 +158,14 @@ function TitlePage() {
         episodesTotal: detail.videos.length,
         intro: hit.intro,
         chapters: hit.chapters,
-        alts: alts.map((item) => item.url).filter((url) => url && url !== hit.url),
+        alts: alts.filter((item) => item.url && item.url !== hit.url).map((item) => ({ url: item.url, infoHash: item.infoHash })),
       }),
     );
     void navigate({ to: "/watch/$type/$id", params: { type: detail.type, id: detail.id } });
   }
 
   async function playBest() {
-    const hits = streams || (await sources());
+    const hits = streams?.length ? streams : await sources(streamId);
     if (!hits[0]) {
       setOpen(true);
       return;
@@ -201,6 +203,7 @@ function TitlePage() {
         type: detail.type === "anime" ? "series" : detail.type,
         id: forId,
         timeout: usePiece.getState().addonTimeout,
+        slow: usePiece.getState().addons.filter((addon) => usePiece.getState().addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
         addons: addons.map((a) => ({ name: a.name, base: a.base })),
       },
     });
@@ -275,11 +278,19 @@ function TitlePage() {
                     <Play size={16} fill="currentColor" />
                     {progress && progress.position > 8 ? "Resume" : "Play"}
                   </button>
+                  {detail.trailer ? <Round icon={<Youtube size={18} />} label="Trailer" onClick={() => setTrailerOpen(true)} /> : null}
                   <Round icon={<Plus size={18} />} label={saved ? "In my list" : "My list"} onClick={() => toggleLibrary(detail)} />
                   <Round icon={<Check size={18} />} label="Mark watched" onClick={() => saveProgress({ ...detail, position: 100, duration: 100, updatedAt: Date.now() })} />
                   <Round icon={<Menu size={18} />} label="Sources" onClick={() => { setOpen(true); void sources(); }} />
                 </div>
-                {detail.id.startsWith("tt") ? <a className="mt-4 inline-block text-xs text-zinc-400" href={`https://www.imdb.com/title/${detail.id}`} target="_blank" rel="noreferrer">IMDb</a> : null}
+                {detail.id.startsWith("tt") ? <a className="mt-4 inline-block text-xs text-zinc-400" href={`https://www.imdb.com/title/${detail.id}/parentalguide`} target="_blank" rel="noreferrer">Parental guide{detail.guide ? ` · ${detail.guide}` : ""}</a> : detail.guide ? <p className="mt-4 text-xs text-zinc-400">Parental · {detail.guide}</p> : null}
+                <div className="mt-4 flex gap-2 text-sm">
+                  {(["love", "like", "no"] as const).map((value) => (
+                    <button key={value} type="button" onClick={() => setTaste(detail, value)} className={`h-9 rounded-full px-3 ${taste === value ? "bg-white text-black" : "bg-white/10 text-white"}`}>
+                      {value === "no" ? "Not for me" : value === "love" ? "Love" : "Like"}
+                    </button>
+                  ))}
+                </div>
               </div>
             </article>
           </div>
@@ -329,9 +340,18 @@ function TitlePage() {
                     <Play size={16} fill="currentColor" />
                     {progress && progress.position > 8 ? "Resume" : "Play"}
                   </button>
+                  {detail.trailer ? <Round icon={<Youtube size={18} />} label="Trailer" onClick={() => setTrailerOpen(true)} /> : null}
                   <Round icon={<Download size={18} />} label="Download" onClick={() => void saveFile(streamId, detail.name)} />
                   <Round icon={<Plus size={18} />} label={saved ? "In my list" : "My list"} onClick={() => toggleLibrary(detail)} />
                   <Round icon={<Eye size={18} />} label="Spoilers" onClick={() => setHideSpoilers(!hideSpoilers)} />
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2 text-sm">
+                  {(["love", "like", "no"] as const).map((value) => (
+                    <button key={value} type="button" onClick={() => setTaste(detail, value)} className={`h-9 rounded-full px-3 ${taste === value ? "bg-white text-black" : "bg-white/10 text-white"}`}>
+                      {value === "no" ? "Not for me" : value === "love" ? "Love" : "Like"}
+                    </button>
+                  ))}
+                  {detail.id.startsWith("tt") ? <a className="inline-flex h-9 items-center text-xs text-zinc-300" href={`https://www.imdb.com/title/${detail.id}/parentalguide`} target="_blank" rel="noreferrer">Parental guide{detail.guide ? ` · ${detail.guide}` : ""}</a> : null}
                 </div>
                 {episodes.length ? (
                   <div className="mt-6 lg:hidden">
@@ -351,7 +371,7 @@ function TitlePage() {
                           <span className="block aspect-video overflow-hidden rounded-lg bg-[#222]">
                             {video.thumbnail ? <img src={video.thumbnail} alt="" className="h-full w-full object-cover" /> : null}
                           </span>
-                          <span className="mt-1 block text-sm font-semibold">{video.episode}. {video.title}</span>
+                          <span className="mt-1 block text-sm font-semibold">{video.episode}. {video.title}{video.rating ? ` · ${video.rating}` : ""}</span>
                           {video.overview ? <span className="mt-0.5 line-clamp-2 text-xs text-white/70">{video.overview}</span> : null}
                         </button>
                       ))}
@@ -380,7 +400,7 @@ function TitlePage() {
                             {video.thumbnail ? <img src={video.thumbnail} alt="" className={`h-full w-full object-cover ${hidden ? "spoiler-img" : ""}`} /> : null}
                           </span>
                           <span className="min-w-0">
-                            <span className="block text-sm font-semibold">{video.episode}. {hidden ? "Hidden" : video.title}</span>
+                            <span className="block text-sm font-semibold">{video.episode}. {hidden ? "Hidden" : video.title}{!hidden && video.rating ? ` · ${video.rating}` : ""}</span>
                             <span className="mt-0.5 line-clamp-2 text-xs text-zinc-400">{hidden ? "No spoilers until you get here." : video.overview}</span>
                           </span>
                         </button>
@@ -407,7 +427,7 @@ function TitlePage() {
             <ul className="mt-3">
               {(streams || []).map((stream) => (
                 <li key={stream.url} className="flex items-center border-t border-line">
-                  <button onClick={() => go(stream)} className="flex-1 py-3 text-left">
+                  <button onClick={() => void unlock(stream).then((hit) => go(hit))} className="flex-1 py-3 text-left">
                     <p className="text-sm text-fg">{stream.name}</p>
                     <p className="text-xs text-faint">{stream.addon}</p>
                   </button>

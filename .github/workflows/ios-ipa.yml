@@ -53,6 +53,7 @@ jobs:
           fi
           test -s site/index.html
           npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          npm install ./native/anilist-auth
           cat > capacitor.config.json << 'EOF'
           {
             "appId": "com.pieceview.app",

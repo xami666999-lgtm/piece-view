@@ -1,0 +1,13 @@
+{
+  "name": "pieceview-anilist",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AniList sign-in window for the Piece View iPhone app.",
+  "main": "dist/plugin.js",
+  "files": ["dist", "ios", "Package.swift"],
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    }
+  }
+}

@@ -35,9 +35,12 @@ async function stremioPost(path: string, body: unknown) {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
   });
-  const json = (await res.json().catch(() => null)) as { error?: { message?: string }; result?: unknown } | null;
+  const json = (await res.json().catch(() => null)) as { error?: { message?: string } | string; result?: unknown } | null;
   if (!json) throw new Error("Stremio did not answer.");
-  if (json.error) throw new Error(json.error.message || "Stremio refused that sign-in.");
+  if (json.error) {
+    const message = typeof json.error === "string" ? json.error : json.error.message;
+    throw new Error(message || "Stremio refused that sign-in.");
+  }
   return json.result;
 }
 

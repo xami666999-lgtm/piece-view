@@ -10,6 +10,7 @@ export type Progress = Title & {
   episodeTitle?: string;
   streamUrl?: string;
   episodesTotal?: number;
+  episodesAfter?: number;
   updatedAt: number;
 };
 
@@ -100,6 +101,8 @@ type PieceState = {
   setTaste: (title: Title, v: Taste) => void;
   scoutNote: string;
   setScoutNote: (v: string) => void;
+  translateKey: string;
+  setTranslateKey: (v: string) => void;
   debrid: DebridKeys;
   setDebrid: (v: DebridKeys) => void;
   addonHealth: Record<string, { ms: number; status: "ok" | "slow" | "down" }>;
@@ -204,6 +207,8 @@ export const usePiece = create<PieceState>()(
         })),
       scoutNote: "",
       setScoutNote: (scoutNote) => set({ scoutNote }),
+      translateKey: "",
+      setTranslateKey: (translateKey) => set({ translateKey: translateKey.trim() }),
       debrid: { ...emptyDebrid },
       setDebrid: (debrid) => set({ debrid }),
       addonHealth: {},
@@ -304,6 +309,7 @@ export const usePiece = create<PieceState>()(
         taste: s.taste,
         marked: s.marked,
         scoutNote: s.scoutNote,
+        translateKey: s.translateKey,
         debrid: s.debrid,
         autoNext: s.autoNext,
         layout: s.layout,

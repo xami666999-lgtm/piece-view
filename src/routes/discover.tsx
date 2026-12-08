@@ -3,29 +3,14 @@ import { Clapperboard, Flame, Sparkles, SunMedium } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ContinueCard, HeroSlide, Row } from "@/components/media";
 import { Shell } from "@/components/shell";
-import { loadCalendar, loadCard, loadHome, loadHomeCatalogs, traktListRows } from "@/lib/media.functions";
+import { loadAddonBoards, loadCalendar, loadCard, loadHome, loadHomeCatalogs, traktListRows } from "@/lib/media.functions";
 import { defaultRows, usePiece, type LayoutMode } from "@/lib/store";
-import type { Title } from "@/lib/types";
+import type { BoardItem, HomeData, Title } from "@/lib/types";
 
 export const Route = createFileRoute("/discover")({
-  loader: async () => {
-    try {
-      const home = await loadHome();
-      const empty = !home.popularMovies.length && !home.popularSeries.length;
-      return { home, error: empty ? "Catalogs are unreachable right now." : null };
-    } catch {
-      return {
-        home: {
-          popularMovies: [],
-          popularSeries: [],
-          topMovies: [],
-          topSeries: [],
-          anime: [],
-        },
-        error: "Catalogs are unreachable right now.",
-      };
-    }
-  },
+  loader: () => ({
+    home: { popularMovies: [], popularSeries: [], topMovies: [], topSeries: [], anime: [] },
+  }),
   component: Home,
 });
 
@@ -52,7 +37,9 @@ function matchMood(item: Title, mood: Mood) {
 }
 
 function Home() {
-  const { home, error } = Route.useLoaderData();
+  const loaded = Route.useLoaderData();
+  const [home, setHome] = useState<HomeData>(loaded.home);
+  const [error, setError] = useState<string | null>(null);
   const layout = usePiece((s) => s.layout);
   const progress = usePiece((s) => s.progress);
   const ready = usePiece((s) => s.ready);
@@ -77,6 +64,25 @@ function Home() {
   const [spotlight, setSpotlight] = useState<Title | null>(null);
   const [card, setCard] = useState<Title | null>(null);
   const [addonRows, setAddonRows] = useState<{ title: string; items: Title[] }[]>([]);
+  const [sports, setSports] = useState<BoardItem[]>([]);
+
+  useEffect(() => {
+    if (!ready || !addons.length) return;
+    let cancel = false;
+    void loadHome()
+      .then((next) => {
+        if (cancel) return;
+        const empty = !next.popularMovies.length && !next.popularSeries.length;
+        setHome(next);
+        setError(empty ? "Catalogs are unreachable right now." : null);
+      })
+      .catch(() => {
+        if (!cancel) setError("Catalogs are unreachable right now.");
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [ready, addons.length]);
 
   function preview(item: Title) {
     if (window.matchMedia("(hover: hover)").matches) setSpotlight(item);
@@ -156,6 +162,10 @@ function Home() {
   }, [mood, filter]);
 
   useEffect(() => {
+    if (!ready || !addons.length) {
+      setComing([]);
+      return;
+    }
     void loadCalendar({ data: { days: 2 } })
       .then((rows) =>
         setComing(
@@ -168,7 +178,26 @@ function Home() {
         ),
       )
       .catch(() => setComing([]));
-  }, []);
+  }, [ready, addons.length]);
+
+  useEffect(() => {
+    if (!ready || !addons.length) {
+      setSports([]);
+      return;
+    }
+    let cancel = false;
+    void loadAddonBoards({ data: { addons: addons.map((addon) => ({ name: addon.name, base: addon.base })) } })
+      .then((boards) => {
+        if (cancel) return;
+        setSports(boards.flatMap((board) => board.items).slice(0, 16));
+      })
+      .catch(() => {
+        if (!cancel) setSports([]);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [ready, addons]);
 
   useEffect(() => {
     if (!trakt?.token) return;
@@ -328,6 +357,24 @@ function Home() {
           <Row key={row.title} title={row.title} items={row.items} onPreview={preview} />
         ))}
         <Row title="Coming up" items={dedupe(coming)} onPreview={preview} />
+        {sports.length ? (
+          <section className="mt-7">
+            <div className="flex items-center justify-between px-4 md:px-8">
+              <h2 className="text-[15px] font-semibold tracking-tight text-white">Sports</h2>
+              <Link to="/sports" className="text-sm text-zinc-300">Open</Link>
+            </div>
+            <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
+              {sports.map((item) => (
+                <Link key={item.id} to="/sports" className="w-36 shrink-0">
+                  <span className="poster relative block bg-[#111]">
+                    {item.poster ? <img src={item.poster} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>}
+                  </span>
+                  <span className="mt-1 block truncate text-xs text-white">{item.name}</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : null}
         {lists.map((list) => (
           <Row key={list.name} title={list.name} items={list.items} onPreview={preview} />
         ))}

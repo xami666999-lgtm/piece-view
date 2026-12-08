@@ -37,7 +37,7 @@ function ScoutPage() {
     setBusy(true);
     setNote("");
     try {
-      const result = await scoutAsk({ data: { sentence, family: familyNight } });
+      const result = await scoutAsk({ data: { sentence, family: familyNight, note: scoutNote } });
       const skipped = new Set(Object.entries(taste).filter(([, value]) => value === "no").map(([id]) => id));
       setPicks(result.picks.filter((pick) => !skipped.has(pick.title.id)));
       setNote(result.note || (result.picks.length ? "" : "Nothing matched."));

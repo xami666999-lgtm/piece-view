@@ -107,6 +107,7 @@ export function ContinueCard({
   episode,
   season,
   episodeTitle,
+  episodesAfter,
   active,
   onRemove,
 }: {
@@ -120,6 +121,7 @@ export function ContinueCard({
   episode?: number;
   season?: number;
   episodeTitle?: string;
+  episodesAfter?: number;
   active?: boolean;
   onRemove?: () => void;
 }) {
@@ -146,6 +148,7 @@ export function ContinueCard({
       ) : null}
       <span className="absolute top-2 right-2 rounded-full bg-black/75 px-2 py-1 text-[11px] font-medium text-white">
         {duration > 0 ? label : kindLabel(type)}
+        {typeof episodesAfter === "number" ? ` · ${episodesAfter} episodes left` : ""}
       </span>
       <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent px-3 pt-10 pb-3">
         {code ? <span className="block text-[11px] text-zinc-300">{code}</span> : null}

@@ -15,6 +15,8 @@ function PlaybackPage() {
   const setAddonTimeout = usePiece((s) => s.setAddonTimeout);
   const prefetch = usePiece((s) => s.prefetch);
   const setPrefetch = usePiece((s) => s.setPrefetch);
+  const translateKey = usePiece((s) => s.translateKey);
+  const setTranslateKey = usePiece((s) => s.setTranslateKey);
   const autoNext = usePiece((s) => s.autoNext);
   const setAutoNext = usePiece((s) => s.setAutoNext);
   const langs = [
@@ -69,8 +71,19 @@ function PlaybackPage() {
           Addon timeout {addonTimeout}s
           <input className="mt-2 w-full" type="range" min={8} max={30} value={addonTimeout} onChange={(e) => setAddonTimeout(Number(e.target.value))} />
         </label>
-        <p className="mt-4 text-sm leading-relaxed text-muted">
-          Skip intro uses a marker when the addon sends one, otherwise the slider in Player studio. A dead source moves to the next. Zip subtitles are opened and matched to the episode. Translate uses the second language.
+        <label className="mt-4 block text-sm text-muted">
+          Translation key
+          <input
+            type="password"
+            value={translateKey}
+            autoComplete="off"
+            onChange={(e) => setTranslateKey(e.target.value)}
+            placeholder="xai-… or sk-…"
+            className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none"
+          />
+        </label>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Translate uses this key on the English subtitle. An xai- key talks to xAI. An sk- key talks to OpenAI. It stays on this device.
         </p>
       </main>
     </Shell>

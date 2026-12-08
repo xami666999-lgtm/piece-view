@@ -1,8 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
-import { loadStreams, loadSubtitles, openSubtitle, traktScrobble, translateCues } from "@/lib/media.functions";
-import { onParty, partyCode, sendParty } from "@/lib/party";
+import { loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
+import { langHit, langName } from "@/lib/markers";
+import { onParty, partyCode, partyPeers, sendParty } from "@/lib/party";
 import { arabicFonts, latinFonts, usePiece } from "@/lib/store";
 import type { Episode, Kind, SubtitleHit } from "@/lib/types";
 
@@ -19,7 +20,7 @@ type PlayPayload = {
   episodeTitle?: string;
   videos?: Episode[];
   episodesTotal?: number;
-  alts?: string[];
+  alts?: { url: string; infoHash?: string }[];
   intro?: { start: number; end: number };
   chapters?: { start: number; title: string }[];
 };
@@ -50,7 +51,7 @@ function WatchPage() {
   const saveProgress = usePiece((s) => s.saveProgress);
   const addons = usePiece((s) => s.addons);
   const autoNext = usePiece((s) => s.autoNext);
-  const subLang = usePiece((s) => s.subLang);
+  const subLangs = usePiece((s) => s.subLangs);
   const style = usePiece((s) => s.subStyle);
   const setSubStyle = usePiece((s) => s.setSubStyle);
   const introSkip = usePiece((s) => s.introSkip);
@@ -69,6 +70,27 @@ function WatchPage() {
       setPayload(null);
     }
   }, [id]);
+
+  useEffect(() => {
+    if (!payload?.url || payload.chapters?.length) return;
+    let cancel = false;
+    void probeMarkers({ data: { url: payload.url } })
+      .then((found) => {
+        if (cancel || (!found.chapters.length && !found.intro)) return;
+        setPayload((current) => {
+          if (!current || current.url !== payload.url) return current;
+          return {
+            ...current,
+            chapters: current.chapters?.length ? current.chapters : found.chapters,
+            intro: current.intro || found.intro,
+          };
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, [payload?.url, payload?.chapters?.length, payload?.intro]);
 
   useEffect(() => {
     if (!payload) return;
@@ -90,6 +112,9 @@ function WatchPage() {
           instance.loadSource(url);
           instance.attachMedia(video);
           instance.on(Hls.Events.MANIFEST_PARSED, start);
+          instance.on(Hls.Events.ERROR, (_event, data) => {
+            if (data?.fatal) failOver();
+          });
           hls = instance;
         } else {
           video.src = url;
@@ -121,20 +146,28 @@ function WatchPage() {
         const prefer = usePiece.getState().preferSdh;
         const ranked = [...rows].sort((a, b) => rankSub(b, langs, prefer) - rankSub(a, langs, prefer));
         setSubs(ranked);
-        const chosen = ranked.find((r) => r.url === savedSub) || ranked[0];
+        const chosen = ranked.find((r) => r.url === savedSub) || ranked.find((r) => langHit(r.lang, langs[0])) || ranked[0];
         if (chosen) void loadCues(chosen.url, 1);
-        const second = ranked.find((r) => r.lang.toLowerCase().startsWith(langs[1]) && r.url !== chosen?.url);
+        const second =
+          ranked.find((r) => langHit(r.lang, langs[1]) && r.url !== chosen?.url) ||
+          ranked.find((r) => langHit(r.lang, langs[2]) && r.url !== chosen?.url);
         if (second) void loadCues(second.url, 2);
       })
       .catch(() => setSubs([]));
-  }, [payload, addons, subLang, savedSub]);
+  }, [payload, addons, subLangs, savedSub]);
 
   useEffect(() => {
     if (!payload) return;
     return onParty((msg) => {
-      if (msg.id !== payload.id) return;
       const video = videoRef.current;
       if (!video) return;
+      if (msg.id !== payload.id) {
+        if (!msg.url) return;
+        const nextPayload: PlayPayload = { url: msg.url, type: (msg.type as Kind) || payload.type, id: msg.id, name: msg.name || payload.name };
+        sessionStorage.setItem("pv:play", JSON.stringify(nextPayload));
+        void navigate({ to: "/watch/$type/$id", params: { type: nextPayload.type, id: msg.id } });
+        return;
+      }
       if (Math.abs(video.currentTime - msg.time) > 2.5) video.currentTime = msg.time;
       if (msg.paused && !video.paused) video.pause();
       if (!msg.paused && video.paused) void video.play().catch(() => undefined);
@@ -143,7 +176,10 @@ function WatchPage() {
 
   useEffect(() => {
     if (!payload || !partyCode()) return;
+    const mine = sessionStorage.getItem("pv:party-id") || "";
     const id = window.setInterval(() => {
+      const ids = [mine, ...partyPeers().map((peer) => peer.id)].filter(Boolean).sort();
+      if (ids[0] && ids[0] !== mine) return;
       const video = videoRef.current;
       if (!video) return;
       sendParty({
@@ -171,7 +207,7 @@ function WatchPage() {
         else video.pause();
       }
       if (msg.cmd === "seek" && typeof msg.time === "number") video.currentTime = msg.time;
-      if (msg.cmd === "skip") video.currentTime = usePiece.getState().introSkip;
+      if (msg.cmd === "skip") video.currentTime = payload.intro?.end || usePiece.getState().introSkip;
     };
     const id = window.setInterval(() => {
       const video = videoRef.current;
@@ -193,7 +229,7 @@ function WatchPage() {
   async function loadCues(url: string, slot: 1 | 2) {
     if (slot === 1) rememberSub(id, url);
     try {
-      const opened = await openSubtitle({ data: { url, episode: payload?.episode } });
+      const opened = await openSubtitle({ data: { url, episode: payload?.episode, season: payload?.season } });
       const parsed = parseVtt(opened.text);
       if (slot === 1) setCues(parsed);
       else setCues2(parsed);
@@ -204,18 +240,26 @@ function WatchPage() {
   }
 
   async function translateNow() {
-    const vtt = cues
-      .slice(0, 40)
-      .map((cue) => `${stampBack(cue.start)} --> ${stampBack(cue.end)}\n${cue.text}`)
-      .join("\n\n");
-    const to = usePiece.getState().subLangs[1] || "English";
-    const result = await translateCues({ data: { vtt: `WEBVTT\n\n${vtt}`, to } });
-    if (!result.ok) {
-      setFailNote(result.error);
+    const key = usePiece.getState().translateKey;
+    if (!key) {
+      setFailNote("Add your translation key in Playback settings.");
       return;
     }
-    setCues2(parseVtt(result.text));
-    setFailNote("");
+    const to = langName(usePiece.getState().subLangs[1] || "en");
+    const chunks: Cue[][] = [];
+    for (let i = 0; i < Math.min(cues.length, 120); i += 20) chunks.push(cues.slice(i, i + 20));
+    const translated: Cue[] = [];
+    for (const chunk of chunks) {
+      const vtt = chunk.map((cue) => `${stampBack(cue.start)} --> ${stampBack(cue.end)}\n${cue.text}`).join("\n\n");
+      const result = await translateCues({ data: { vtt: `WEBVTT\n\n${vtt}`, to, key } });
+      if (!result.ok) {
+        setFailNote(result.error);
+        return;
+      }
+      translated.push(...parseVtt(result.text));
+    }
+    setCues2(translated);
+    setFailNote(translated.length ? "Translation is on the second line." : "Translation came back empty.");
   }
 
   function persist(force = false) {
@@ -235,6 +279,7 @@ function WatchPage() {
       episode: payload.episode,
       episodeTitle: payload.episodeTitle,
       episodesTotal: payload.episodesTotal,
+      episodesAfter: episodesAfter(payload),
       streamUrl: payload.url,
       updatedAt: Date.now(),
     });
@@ -281,7 +326,7 @@ function WatchPage() {
           episodeTitle: next.title,
           intro: hit.intro,
           chapters: hit.chapters,
-          alts: pack.streams.slice(1).map((item) => item.url),
+          alts: pack.streams.slice(1).map((item) => ({ url: item.url, infoHash: item.infoHash })),
         };
         sessionStorage.setItem("pv:play", JSON.stringify(nextPayload));
         setPayload(nextPayload);
@@ -304,14 +349,27 @@ function WatchPage() {
     video.currentTime = payload.intro ? payload.intro.end : introSkip;
   }
 
-  function failOver() {
-    if (!payload?.alts?.length) {
+  async function failOver() {
+    const next = payload?.alts?.[0];
+    if (!payload || !next?.url) {
       setFailNote("That source failed, and there isn’t another one ready.");
       return;
     }
-    const [next, ...rest] = payload.alts;
+    const rest = payload.alts?.slice(1) || [];
     setFailNote("That source failed. Playing the next one.");
-    setPayload({ ...payload, url: next || payload.url, alts: rest });
+    let url = next.url;
+    const keys = usePiece.getState().debrid;
+    const service = keys.rd ? "rd" : keys.ad ? "ad" : keys.pm ? "pm" : keys.tb ? "tb" : "";
+    const direct = /\.(mp4|mkv|webm|m3u8)(\?|$)/i.test(url);
+    if (service && keys[service] && (!direct || next.infoHash)) {
+      try {
+        const unlocked = await resolveDebrid({ data: { url, infoHash: next.infoHash, service, token: keys[service] } });
+        if (unlocked.url) url = unlocked.url;
+      } catch {
+        /* try the link as the addon returned it */
+      }
+    }
+    setPayload({ ...payload, url, alts: rest });
   }
 
   function onScrub(clientX: number, bar: HTMLElement) {
@@ -453,10 +511,17 @@ function WatchPage() {
 }
 
 function rankSub(sub: SubtitleHit, langs: string[], preferSdh: boolean) {
-  const index = langs.findIndex((lang) => sub.lang.toLowerCase().startsWith(lang));
+  const index = langs.findIndex((lang) => langHit(sub.lang, lang) || langHit(sub.label, lang));
   let score = index < 0 ? 0 : 30 - index * 8;
   if (preferSdh && sub.sdh) score += 12;
   return score;
+}
+
+function episodesAfter(payload: PlayPayload) {
+  if (!payload.videos?.length || payload.episode == null) return undefined;
+  const index = payload.videos.findIndex((video) => video.season === payload.season && video.episode === payload.episode);
+  if (index < 0) return undefined;
+  return payload.videos.length - index - 1;
 }
 
 function stampBack(seconds: number) {

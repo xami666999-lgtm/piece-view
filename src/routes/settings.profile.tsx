@@ -1,10 +1,21 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
-import { anilistViewer, loadAnilistProfile } from "@/lib/media.functions";
+import { anilistViewer } from "@/lib/media.functions";
 import { desktop } from "@/lib/desktop";
 import { importStremioLibrary } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
+
+function nativeAnilist() {
+  if (typeof window === "undefined") return null;
+  const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean; registerPlugin?: (name: string) => { signIn: () => Promise<{ token?: string }> } } }).Capacitor;
+  if (!cap?.isNativePlatform?.()) return null;
+  try {
+    return cap.registerPlugin?.("AnilistAuth") ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export const Route = createFileRoute("/settings/profile")({
   component: ProfilePage,
@@ -16,8 +27,6 @@ function ProfilePage() {
   const stremio = usePiece((s) => s.stremio);
   const setStremio = usePiece((s) => s.setStremio);
   const importStremio = usePiece((s) => s.importStremio);
-  const client = usePiece((s) => s.anilistClient);
-  const setClient = usePiece((s) => s.setAnilistClient);
   const [name, setName] = useState(profile?.anilistName || "");
   const [discord, setDiscord] = useState(profile?.discord || "");
   const [pin, setPin] = useState(profile?.pin || "");
@@ -25,6 +34,8 @@ function ProfilePage() {
   const [busy, setBusy] = useState(false);
   const [tokenPaste, setTokenPaste] = useState("");
   const inApp = Boolean(desktop()?.anilistOAuth);
+  const [phone, setPhone] = useState(false);
+  useEffect(() => setPhone(Boolean(nativeAnilist())), []);
   const [email, setEmail] = useState(stremio?.email || "");
   const [password, setPassword] = useState("");
   const [stremioNote, setStremioNote] = useState("");
@@ -35,8 +46,9 @@ function ProfilePage() {
     setNote("");
     try {
       const bridge = desktop();
-      if (!bridge?.anilistOAuth) throw new Error("Open the Windows app to sign in with the AniList page.");
-      const result = await bridge.anilistOAuth({ clientId: "", clientSecret: "" });
+      const plugin = nativeAnilist();
+      const result = bridge?.anilistOAuth ? await bridge.anilistOAuth() : plugin ? await plugin.signIn() : null;
+      if (!result) throw new Error("Open the Windows or iPhone app to sign in with the AniList page.");
       if (result?.token) {
         const user = await anilistViewer({ data: { token: result.token } });
         setProfile({
@@ -84,32 +96,25 @@ function ProfilePage() {
     }
   }
 
-  async function connect() {
-    setBusy(true);
-    setNote("");
-    try {
-      const user = await loadAnilistProfile({ data: { name } });
-      setProfile({
-        name: user.name,
-        avatar: user.avatar,
-        anilistName: user.name,
-        discord: discord.trim() || undefined,
-        pin: pin.trim() || undefined,
-      });
-      setNote(`Signed in as ${user.name}.`);
-    } catch (err) {
-      setNote(err instanceof Error ? err.message : "AniList lookup failed.");
-    } finally {
-      setBusy(false);
+  function saveExtras() {
+    if (!profile?.anilistToken) {
+      setNote("Sign in with AniList first. A username by itself does not connect the account.");
+      return;
     }
+    setProfile({
+      ...profile,
+      discord: discord.trim() || undefined,
+      pin: pin.trim() || undefined,
+    });
+    setNote("Discord and PIN saved on this device.");
   }
 
   async function pullStremio(authKey?: string) {
     setStremioBusy(true);
     setStremioNote("");
     try {
-      const pull = await importStremioLibrary({ data: authKey ? { authKey } : { email, password } });
-      setStremio({ email: pull.email, authKey: pull.authKey });
+      const pull = await importStremioLibrary({ data: authKey ? { authKey, email: stremio?.email || email } : { email, password } });
+      setStremio({ email: pull.email || stremio?.email || email, authKey: pull.authKey });
       importStremio(pull);
       setPassword("");
       setStremioNote(
@@ -136,31 +141,25 @@ function ProfilePage() {
         {profile?.avatar ? (
           <img src={profile.avatar} alt="" className="mt-5 h-16 w-16 rounded-full object-cover" />
         ) : null}
-        {inApp ? (
+        {inApp || phone ? (
+          <button disabled={busy} onClick={() => void connectOAuth()} className="mt-5 h-12 w-full rounded-full bg-white text-sm font-semibold text-black disabled:opacity-60">
+            {busy ? "Waiting for AniList…" : "Sign in with AniList"}
+          </button>
+        ) : (
           <>
-            <label className="mt-5 block text-sm text-muted">
-              AniList Client ID
-              <input value={client.id} onChange={(e) => setClient({ ...client, id: e.target.value })} className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none" />
-            </label>
-            <button disabled={busy} onClick={() => void connectOAuth()} className="mt-4 h-12 w-full rounded-full bg-white text-sm font-semibold text-black disabled:opacity-60">
-              {busy ? "Waiting for AniList…" : "Sign in with AniList"}
-            </button>
-            <p className="mt-2 text-xs text-faint">Create a client at anilist.co/settings/developer. Set the Redirect URL to https://anilist.co/api/v2/oauth/pin</p>
+            <a
+              href="https://anilist.co/api/v2/oauth/authorize?client_id=59459&response_type=token&redirect_uri=https%3A%2F%2Fanilist.co%2Fapi%2Fv2%2Foauth%2Fpin"
+              target="_blank"
+              rel="noreferrer"
+              className="mt-5 flex h-12 w-full items-center justify-center rounded-full bg-white text-sm font-semibold text-black"
+            >
+              Sign in with AniList
+            </a>
             <label className="mt-4 block text-sm text-muted">
-              Paste the token from AniList
+              Token from the AniList page
               <input value={tokenPaste} onChange={(e) => setTokenPaste(e.target.value)} className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none" />
             </label>
             <button disabled={busy || !tokenPaste.trim()} onClick={() => void connectToken()} className="mt-3 h-12 w-full rounded-full border border-line text-sm font-semibold text-fg disabled:opacity-60">
-              {busy ? "Checking…" : "Connect with token"}
-            </button>
-          </>
-        ) : (
-          <>
-            <label className="mt-5 block text-sm text-muted">
-              AniList access token
-              <input value={tokenPaste} onChange={(e) => setTokenPaste(e.target.value)} className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none" />
-            </label>
-            <button disabled={busy} onClick={() => void connectToken()} className="mt-4 h-12 w-full rounded-full bg-white text-sm font-semibold text-black disabled:opacity-60">
               {busy ? "Checking…" : "Connect with token"}
             </button>
           </>
@@ -191,11 +190,11 @@ function ProfilePage() {
           />
         </label>
         <button
-          disabled={busy}
-          onClick={() => void connect()}
-          className="mt-5 h-12 w-full rounded-full bg-chip-on text-sm font-semibold text-chip-on-fg disabled:opacity-60"
+          type="button"
+          onClick={saveExtras}
+          className="mt-5 h-12 w-full rounded-full bg-chip-on text-sm font-semibold text-chip-on-fg"
         >
-          {busy ? "Checking…" : "Use this AniList profile"}
+          Save Discord and PIN
         </button>
         {profile ? (
           <button onClick={() => setProfile(null)} className="mt-3 h-11 w-full text-sm text-muted">
