@@ -1,11 +1,23 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { ReleaseList } from "@/components/release-list";
 import { SiteFrame } from "@/components/site-frame";
+import { knownReleases } from "@/lib/releases";
+import { loadReleases } from "@/lib/releases.functions";
 
 export const Route = createFileRoute("/windows")({
+  loader: async () => {
+    try {
+      return { releases: await loadReleases() };
+    } catch {
+      return { releases: knownReleases };
+    }
+  },
   component: WindowsPage,
 });
 
 function WindowsPage() {
+  const { releases } = Route.useLoaderData();
+  const latest = releases.find((release) => release.windows) || knownReleases[0];
   return (
     <SiteFrame>
       <article className="site-doc">
@@ -14,15 +26,18 @@ function WindowsPage() {
         </Link>
         <p className="site-kick">Windows</p>
         <h1>Piece View for Windows</h1>
-        <p className="site-tag">Release v1.3.0</p>
+        <p className="site-tag">{latest?.tag}</p>
         <p className="site-lead">
-          The Windows file is PieceView-Setup-1.3.0.exe on the Piece View GitHub release. It is an installer with a
-          desktop shortcut. It is not code-signed, so Windows may say unknown publisher. It is not the Mxsify music
-          setup.
+          Each Windows file is a PieceView setup on the Piece View GitHub release. It is an installer with a desktop
+          shortcut. It is not code-signed, so Windows may say unknown publisher. It is not the Mxsify music setup.
         </p>
-        <a className="site-btn site-btn-primary" href="https://github.com/xami666999-lgtm/piece-view/releases/download/v1.3.0/PieceView-Setup-1.3.0.exe">
-          Download PieceView-Setup-1.3.0.exe
-        </a>
+        {latest?.windows ? (
+          <a className="site-btn site-btn-primary" href={latest.windows.url}>
+            Download {latest.windows.name}
+          </a>
+        ) : null}
+        <h2>Every Windows release</h2>
+        <ReleaseList releases={releases} only="windows" />
         <h2>When a file exists</h2>
         <ol>
           <li>Download the setup from the Piece View GitHub release, not from another project.</li>

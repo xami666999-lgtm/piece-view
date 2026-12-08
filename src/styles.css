@@ -298,6 +298,17 @@
   color: #575080;
   font-size: 0.85rem;
 }
+.site-release-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+  text-align: right;
+}
+.site-release-links a {
+  color: #5b34e6;
+  font-size: 0.85rem;
+}
 .site-card-on {
   border-color: rgba(91, 52, 230, 0.45);
 }

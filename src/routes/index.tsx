@@ -1,16 +1,23 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { ReleaseList } from "@/components/release-list";
 import { SiteFrame } from "@/components/site-frame";
-
-const windowsFile =
-  "https://github.com/xami666999-lgtm/piece-view/releases/download/v1.3.0/PieceView-Setup-1.3.0.exe";
-const iphoneFile =
-  "https://github.com/xami666999-lgtm/piece-view/releases/download/v1.3.0/PieceView-1.3.0-unsigned.ipa";
+import { knownReleases } from "@/lib/releases";
+import { loadReleases } from "@/lib/releases.functions";
 
 export const Route = createFileRoute("/")({
+  loader: async () => {
+    try {
+      return { releases: await loadReleases() };
+    } catch {
+      return { releases: knownReleases };
+    }
+  },
   component: DownloadSite,
 });
 
 function DownloadSite() {
+  const { releases } = Route.useLoaderData();
+  const latest = releases[0] || knownReleases[0];
   return (
     <SiteFrame>
       <section className="site-hero">
@@ -23,12 +30,16 @@ function DownloadSite() {
             unsigned iPhone file below.
           </p>
           <div className="site-actions">
-            <a className="site-btn site-btn-primary" href={windowsFile}>
-              Windows · Setup 1.3.0
-            </a>
-            <a className="site-btn site-btn-primary" href={iphoneFile}>
-              iPhone · IPA 1.3.0
-            </a>
+            {latest?.windows ? (
+              <a className="site-btn site-btn-primary" href={latest.windows.url}>
+                Windows · {latest.tag}
+              </a>
+            ) : null}
+            {latest?.iphone ? (
+              <a className="site-btn site-btn-primary" href={latest.iphone.url}>
+                iPhone · {latest.tag}
+              </a>
+            ) : null}
             <Link to="/discover" className="site-btn">
               Open the web app
             </Link>
@@ -39,20 +50,24 @@ function DownloadSite() {
       <section className="site-pad" id="devices">
         <h2>What are you installing?</h2>
         <div className="site-cards">
-          <a href={windowsFile} className="site-card">
-            <span>
-              <b>Windows</b>
-              <small>Download PieceView-Setup-1.3.0.exe</small>
-            </span>
-            <span aria-hidden="true">↓</span>
-          </a>
-          <a href={iphoneFile} className="site-card">
-            <span>
-              <b>iPhone and iPad</b>
-              <small>Download PieceView-1.3.0-unsigned.ipa</small>
-            </span>
-            <span aria-hidden="true">↓</span>
-          </a>
+          {latest?.windows ? (
+            <a href={latest.windows.url} className="site-card">
+              <span>
+                <b>Windows</b>
+                <small>{latest.windows.name}</small>
+              </span>
+              <span aria-hidden="true">↓</span>
+            </a>
+          ) : null}
+          {latest?.iphone ? (
+            <a href={latest.iphone.url} className="site-card">
+              <span>
+                <b>iPhone and iPad</b>
+                <small>{latest.iphone.name}</small>
+              </span>
+              <span aria-hidden="true">↓</span>
+            </a>
+          ) : null}
           <Link to="/discover" className="site-card site-card-on">
             <span>
               <b>Web app</b>
@@ -67,6 +82,12 @@ function DownloadSite() {
           {" · "}
           <Link to="/iphone">iPhone steps</Link>
         </p>
+      </section>
+
+      <section className="site-pad" id="releases">
+        <h2>Every release</h2>
+        <p className="site-lead">Windows and iPhone files from each Piece View GitHub release. The newest is listed first.</p>
+        <ReleaseList releases={releases} />
       </section>
     </SiteFrame>
   );
