@@ -40,7 +40,7 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if ! gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "Real AniList account connection (OAuth). Sign in opens the AniList page and stores the connected profile. The Windows app updates itself."
+            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "Reliable auto-updater (installs after quit) and proper Stremio account connection. The Windows app updates itself."
           fi
           gh release upload "v$VERSION" release/*Setup*.exe --clobber
         env:

@@ -198,47 +198,59 @@ function ProfilePage() {
         {note ? <p className="mt-3 text-sm text-muted">{note}</p> : null}
 
         <section id="stremio" className="mt-10 border-t border-line pt-8">
-          <h2 className="text-lg font-semibold text-fg">Stremio library</h2>
+          <h2 className="text-lg font-semibold text-fg">Sign in with Stremio</h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            Optional. Sign in with your Stremio account to copy the library and the episode or film where you left
-            off. This does not replace the AniList profile, and the password is not kept on this device.
+            Connect your Stremio account. The library and the episode or film where you left off stay linked. The password is not kept on this device.
           </p>
-          {stremio ? <p className="mt-3 text-sm text-fg">Connected as {stremio.email}</p> : null}
-          <label className="mt-4 block text-sm text-muted">
-            Stremio email
-            <input
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="username"
-              className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none"
-            />
-          </label>
-          <label className="mt-4 block text-sm text-muted">
-            Stremio password
-            <input
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              type="password"
-              autoComplete="current-password"
-              className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none"
-            />
-          </label>
-          <button
-            disabled={stremioBusy}
-            onClick={() => void pullStremio()}
-            className="mt-5 h-12 w-full rounded-full border border-line bg-surface text-sm font-semibold text-fg disabled:opacity-60"
-          >
-            {stremioBusy ? "Importing…" : "Import library and continue watching"}
-          </button>
           {stremio ? (
-            <button
-              disabled={stremioBusy}
-              onClick={() => void pullStremio(stremio.authKey)}
-              className="mt-3 h-11 w-full text-sm text-muted"
-            >
-              Refresh from Stremio
-            </button>
-          ) : null}
+            <div className="mt-4 rounded-2xl border border-line bg-surface px-4 py-3">
+              <p className="text-sm text-fg">Connected as {stremio.email}</p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  disabled={stremioBusy}
+                  onClick={() => void pullStremio(stremio.authKey)}
+                  className="h-10 flex-1 rounded-full border border-line text-sm text-fg disabled:opacity-60"
+                >
+                  {stremioBusy ? "Syncing…" : "Sync library"}
+                </button>
+                <button
+                  onClick={() => setStremio(null)}
+                  className="h-10 flex-1 rounded-full text-sm text-muted"
+                >
+                  Sign out
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <label className="mt-4 block text-sm text-muted">
+                Stremio email
+                <input
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="username"
+                  className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none"
+                />
+              </label>
+              <label className="mt-4 block text-sm text-muted">
+                Stremio password
+                <input
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  type="password"
+                  autoComplete="current-password"
+                  className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none"
+                />
+              </label>
+              <button
+                disabled={stremioBusy}
+                onClick={() => void pullStremio()}
+                className="mt-5 h-12 w-full rounded-full bg-white text-sm font-semibold text-black disabled:opacity-60"
+              >
+                {stremioBusy ? "Signing in…" : "Sign in with Stremio"}
+              </button>
+            </>
+          )}
           {stremio ? (
             <button onClick={() => setStremio(null)} className="mt-1 h-11 w-full text-sm text-muted">
               Disconnect Stremio

@@ -89,8 +89,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
       <div className="md:pl-[4.75rem]">{children}</div>
       {update ? (
-        <div className="fixed top-3 right-3 z-40 flex max-w-sm items-center gap-3 rounded-full border border-line bg-surface px-4 py-2 text-sm text-fg shadow-lg">
-          <span>Piece View {update} is ready.</span>
+        <div className="fixed top-3 right-3 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
+          <span className="font-semibold">Update {update} ready</span>
           <button
             type="button"
             disabled={updating}

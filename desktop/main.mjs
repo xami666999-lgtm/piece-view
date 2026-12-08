@@ -75,9 +75,20 @@ ipcMain.handle("install-update", async () => {
     if (!response.ok || !response.body) return { ok: false, error: "The update could not be downloaded." };
     const file = path.join(app.getPath("temp"), update.name || "PieceView-Setup.exe");
     await pipeline(Readable.fromWeb(response.body), createWriteStream(file));
-    const installer = spawn(file, ["/S"], { detached: true, stdio: "ignore" });
-    installer.unref();
-    setTimeout(() => app.quit(), 400);
+    // Wait for this process to exit, then install silently and relaunch.
+    const bat = path.join(app.getPath("temp"), "piece-view-update.bat");
+    const exe = process.execPath;
+    const content = [
+      "@echo off",
+      "timeout /t 3 /nobreak >nul",
+      `start "" /wait "${file}" /S`,
+      `start "" "${exe}"`,
+    ].join("\r\n");
+    const fs = await import("node:fs/promises");
+    await fs.writeFile(bat, content, "utf8");
+    const child = spawn("cmd.exe", ["/c", bat], { detached: true, stdio: "ignore", windowsHide: true });
+    child.unref();
+    setTimeout(() => app.quit(), 300);
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "The update could not be installed." };
@@ -270,6 +281,7 @@ if (!gotLock) {
       ensureDesktopShortcut();
       await openWindow(`http://127.0.0.1:${port}/discover`);
       void checkForUpdate();
+      setInterval(() => void checkForUpdate(), 20 * 60 * 1000);
     } catch (error) {
       dialog.showErrorBox("Piece View", error instanceof Error ? error.message : "Could not open Piece View.");
       app.quit();
