@@ -57,7 +57,29 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [setReady, setUnlocked]);
 
   if (!ready) return <div className="min-h-screen bg-black" />;
-  if (!profile?.anilistName) return <AnilistGate />;
+  if (!profile?.anilistName) {
+    return (
+      <>
+        <AnilistGate />
+        {update ? (
+          <div className="fixed top-3 right-3 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
+            <span className="font-semibold">Update {update} ready</span>
+            <button
+              type="button"
+              disabled={updating}
+              onClick={() => {
+                setUpdating(true);
+                void desktop()?.installUpdate?.();
+              }}
+              className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-black disabled:opacity-60"
+            >
+              {updating ? "Installing…" : "Update"}
+            </button>
+          </div>
+        ) : null}
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-bg text-fg" style={{ ["--poster-scale" as string]: String(posterScale) }}>
