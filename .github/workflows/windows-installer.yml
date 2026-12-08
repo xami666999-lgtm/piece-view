@@ -13,11 +13,16 @@ on:
       - "scripts/desktop-build.mjs"
       - ".github/workflows/windows-installer.yml"
 
+concurrency:
+  group: piece-view-windows
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
 jobs:
   build:
+    if: ${{ github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,8 +44,17 @@ jobs:
         shell: bash
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          if ! gh release view "v$VERSION" >/dev/null 2>&1; then
-            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "AniList PIN sign-in. Download from the site: https://pieceview.grok.me/"
+          NOTES="$(git log -1 --pretty=%B)"
+          case "$NOTES" in
+            *pieceview.grok.me*) ;;
+            *) NOTES="$NOTES
+
+          Download: https://pieceview.grok.me/" ;;
+          esac
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release edit "v$VERSION" --title "Piece View $VERSION" --notes "$NOTES"
+          else
+            gh release create "v$VERSION" --title "Piece View $VERSION" --notes "$NOTES"
           fi
           gh release upload "v$VERSION" release/*Setup*.exe --clobber
         env:

@@ -25,7 +25,8 @@ function installedApp() {
 function DownloadSite() {
   const navigate = useNavigate();
   const { releases } = Route.useLoaderData();
-  const latest = releases[0] || knownReleases[0];
+  const latestWindows = releases.find((release) => release.windows);
+  const latestIphone = releases.find((release) => release.iphone);
   useEffect(() => {
     if (installedApp()) navigate({ to: "/discover", replace: true });
   }, [navigate]);
@@ -41,14 +42,14 @@ function DownloadSite() {
             unsigned iPhone file below.
           </p>
           <div className="site-actions">
-            {latest?.windows ? (
-              <a className="site-btn site-btn-primary" href={latest.windows.url}>
-                Windows · {latest.tag}
+            {latestWindows?.windows ? (
+              <a className="site-btn site-btn-primary" href={latestWindows.windows.url}>
+                Windows · {latestWindows.tag}
               </a>
             ) : null}
-            {latest?.iphone ? (
-              <a className="site-btn site-btn-primary" href={latest.iphone.url}>
-                iPhone · {latest.tag}
+            {latestIphone?.iphone ? (
+              <a className="site-btn site-btn-primary" href={latestIphone.iphone.url}>
+                iPhone · {latestIphone.tag}
               </a>
             ) : null}
             <Link to="/discover" className="site-btn">
@@ -61,20 +62,20 @@ function DownloadSite() {
       <section className="site-pad" id="devices">
         <h2>What are you installing?</h2>
         <div className="site-cards">
-          {latest?.windows ? (
-            <a href={latest.windows.url} className="site-card">
+          {latestWindows?.windows ? (
+            <a href={latestWindows.windows.url} className="site-card">
               <span>
                 <b>Windows</b>
-                <small>{latest.windows.name}</small>
+                <small>{latestWindows.windows.name}</small>
               </span>
               <span aria-hidden="true">↓</span>
             </a>
           ) : null}
-          {latest?.iphone ? (
-            <a href={latest.iphone.url} className="site-card">
+          {latestIphone?.iphone ? (
+            <a href={latestIphone.iphone.url} className="site-card">
               <span>
                 <b>iPhone and iPad</b>
-                <small>{latest.iphone.name}</small>
+                <small>{latestIphone.iphone.name}</small>
               </span>
               <span aria-hidden="true">↓</span>
             </a>

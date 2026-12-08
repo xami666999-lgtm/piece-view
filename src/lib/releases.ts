@@ -13,12 +13,21 @@ const file = (tag: string, name: string): SiteFile => ({
   url: `https://github.com/xami666999-lgtm/piece-view/releases/download/${tag}/${name}`,
 });
 
+/** Used only if GitHub is unreachable. The live page reads the release API. */
 export const knownReleases: SiteRelease[] = [
+  {
+    tag: "v1.7.0",
+    name: "Piece View 1.7.0",
+    published: "2026-12-08T21:58:09Z",
+    windows: file("v1.7.0", "PieceView-Setup-1.7.0.exe"),
+    iphone: file("v1.7.0", "PieceView-1.7.0-unsigned.ipa"),
+  },
   {
     tag: "v1.6.5",
     name: "Piece View 1.6.5",
-    published: "2026-12-08T21:32:00Z",
+    published: "2026-12-08T21:32:37Z",
     windows: file("v1.6.5", "PieceView-Setup-1.6.5.exe"),
+    iphone: file("v1.6.5", "PieceView-1.6.5-unsigned.ipa"),
   },
   {
     tag: "v1.6.4",

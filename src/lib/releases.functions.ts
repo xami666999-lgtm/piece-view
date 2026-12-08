@@ -9,9 +9,9 @@ function versionRank(tag: string) {
 }
 
 export const loadReleases = createServerFn({ method: "GET" }).handler(async (): Promise<SiteRelease[]> => {
-  if (cached && Date.now() - cached.at < 15 * 1000) return cached.rows;
+  if (cached && Date.now() - cached.at < 60 * 1000) return cached.rows;
   try {
-    const res = await fetch("https://api.github.com/repos/xami666999-lgtm/piece-view/releases?per_page=30", {
+    const res = await fetch("https://api.github.com/repos/xami666999-lgtm/piece-view/releases?per_page=100", {
       headers: { accept: "application/vnd.github+json", "user-agent": "PieceView" },
       signal: AbortSignal.timeout(8000),
     });
@@ -38,12 +38,10 @@ export const loadReleases = createServerFn({ method: "GET" }).handler(async (): 
         iphone: ipa?.name && ipa.browser_download_url ? { name: ipa.name, url: ipa.browser_download_url } : undefined,
       });
     }
-    const seen = new Set(rows.map((row) => row.tag));
-    const merged = [...rows, ...knownReleases.filter((row) => !seen.has(row.tag))].sort(
-      (a, b) => versionRank(b.tag) - versionRank(a.tag),
-    );
-    cached = { at: Date.now(), rows: merged };
-    return merged;
+    rows.sort((a, b) => versionRank(b.tag) - versionRank(a.tag));
+    const result = rows.length ? rows : knownReleases;
+    cached = { at: Date.now(), rows: result };
+    return result;
   } catch {
     return knownReleases;
   }
