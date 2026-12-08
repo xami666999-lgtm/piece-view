@@ -9,7 +9,7 @@ function versionRank(tag: string) {
 }
 
 export const loadReleases = createServerFn({ method: "GET" }).handler(async (): Promise<SiteRelease[]> => {
-  if (cached && Date.now() - cached.at < 60 * 1000) return cached.rows;
+  if (cached && Date.now() - cached.at < 15 * 1000) return cached.rows;
   try {
     const res = await fetch("https://api.github.com/repos/xami666999-lgtm/piece-view/releases?per_page=30", {
       headers: { accept: "application/vnd.github+json", "user-agent": "PieceView" },
