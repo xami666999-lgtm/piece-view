@@ -144,38 +144,37 @@ export function ContinueCard({
   const [art, setArt] = useState(background || poster || "");
   const left = Math.max(0, Math.round((duration - position) / 60));
   const pct = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
-  const label = left >= 60 ? `${Math.floor(left / 60)}h ${left % 60}m left` : `${left}m left`;
+  const label = `${left} left`;
+  const next = episode ? `Next E${episode}` : "";
   const code = season && episode ? `S${season} E${episode}` : "";
+  const detail = [code, label, next].filter(Boolean).join(" · ");
+  const badge = [label, next].filter(Boolean).join(" · ");
   return (
-    <Link to="/title/$type/$id" params={{ type, id }} className={`land block text-left ${active ? "is-on" : ""}`}>
-      {art ? <img src={art} alt="" className="h-full w-full object-cover" onError={() => setArt("")} /> : <span className="flex h-full items-end p-3 text-sm text-white">{name}</span>}
-      {onRemove ? (
-        <button
-          type="button"
-          aria-label={`Remove ${name}`}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onRemove();
-          }}
-          className="absolute top-2 left-2 grid h-6 w-6 place-items-center rounded-full bg-black/70 text-xs text-white"
-        >
-          ×
-        </button>
-      ) : null}
-      <span className="absolute top-2 right-2 rounded-full bg-black/75 px-2 py-1 text-[11px] font-medium text-white">
-        {duration > 0 ? label : kindLabel(type)}
-        {typeof episodesAfter === "number" ? ` · ${episodesAfter} episodes left` : ""}
-      </span>
-      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/70 to-transparent px-3 pt-10 pb-3">
-        {code ? <span className="block text-[11px] text-zinc-300">{code}</span> : null}
-        <span className="line-clamp-1 text-sm font-semibold text-white">{name}</span>
-        {episodeTitle ? <span className="line-clamp-1 text-[11px] text-zinc-400">{episodeTitle}</span> : null}
-      </span>
-      <span className="absolute inset-x-0 bottom-0 h-0.5 bg-white/20">
-        <span className="block h-full bg-accent" style={{ width: `${pct}%` }} />
-      </span>
-    </Link>
+    <div className={`w-[19rem] shrink-0 md:w-[24rem] ${active ? "" : ""}`}>
+      <Link to="/title/$type/$id" params={{ type, id }} className={`relative block aspect-video overflow-hidden rounded-xl bg-[#1a1a1a] ${active ? "outline outline-2 outline-white" : ""}`}>
+        {art ? <img src={art} alt="" className="h-full w-full object-cover" onError={() => setArt("")} /> : <span className="flex h-full items-end p-3 text-sm text-white">{name}</span>}
+        {onRemove ? (
+          <button
+            type="button"
+            aria-label={`Remove ${name}`}
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onRemove();
+            }}
+            className="absolute top-2 right-2 grid h-7 w-7 place-items-center rounded-full bg-black/70 text-sm text-white"
+          >
+            ×
+          </button>
+        ) : null}
+        <span className="absolute top-2 left-2 rounded-md bg-black/80 px-2 py-1 text-[12px] font-semibold text-white">{badge}</span>
+        <span className="absolute inset-x-0 bottom-0 h-1 bg-white/25">
+          <span className="block h-full bg-white" style={{ width: `${pct}%` }} />
+        </span>
+      </Link>
+      <p className="mt-2 truncate text-sm font-semibold text-white">{name}</p>
+      <p className="truncate text-xs text-zinc-400">{detail}</p>
+    </div>
   );
 }
 
@@ -190,6 +189,7 @@ export function HeroSlide({
 }) {
   const titlesAsText = usePiece((s) => s.titlesAsText);
   const [art, setArt] = useState(item.background || item.poster || "");
+  const trailer = item.trailer && /^[\w-]{6,20}$/.test(item.trailer) ? item.trailer : "";
   if (!active) return null;
   return (
     <div className="absolute inset-0">
@@ -198,9 +198,17 @@ export function HeroSlide({
       ) : (
         <div className="h-full w-full bg-[#111]" />
       )}
+      {trailer ? (
+        <iframe
+          title=""
+          src={`https://www.youtube-nocookie.com/embed/${trailer}?autoplay=1&mute=1&controls=0&rel=0&playsinline=1&modestbranding=1&loop=1&playlist=${trailer}`}
+          className="pointer-events-none absolute top-1/2 left-1/2 h-[145%] w-[145%] -translate-x-1/2 -translate-y-1/2"
+          allow="autoplay; encrypted-media"
+        />
+      ) : null}
       <div className="absolute inset-0 bg-gradient-to-r from-black via-black/55 to-transparent" />
       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/10 to-black/25" />
-      <div className="absolute inset-x-0 bottom-0 px-5 pb-10 md:px-12 md:pb-14">
+      <div className="absolute inset-x-0 bottom-0 px-5 pb-8 md:px-12 md:pb-10">
         <div className="max-w-xl text-left">
           {titlesAsText ? (
             <h1 className="text-3xl font-semibold text-white md:text-5xl">{item.name}</h1>

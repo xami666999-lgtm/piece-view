@@ -34,16 +34,28 @@ function prettyRuntime(value: unknown) {
   return text;
 }
 
-function slim(raw: Record<string, unknown>, fallback: Kind): Title | null {
+function youtubeTrailer(raw: Record<string, unknown>) {
+  const list = Array.isArray(raw.trailers) ? raw.trailers : [];
+  for (const item of list) {
+    const source = String((item as { source?: unknown }).source || "");
+    if (/^[\w-]{6,20}$/.test(source)) return source;
+  }
+  return undefined;
+}
+
+function slim(raw: Record<string, unknown>, fallback: Kind, streamAs?: string): Title | null {
   const id = raw.id != null ? String(raw.id) : "";
   const name = raw.name != null ? String(raw.name) : "";
   if (!id || !name) return null;
-  const typeRaw = String(raw.type || fallback);
-  const type: Kind = typeRaw === "series" ? "series" : typeRaw === "anime" ? "anime" : "movie";
+  const declared = String(raw.type || streamAs || fallback).toLowerCase();
+  const parsed = /^[a-z0-9._-]{1,32}$/.test(declared) ? declared : fallback;
+  const streamType = streamAs === "tv" || streamAs === "channel" ? streamAs : parsed;
+  const type: Kind = streamType === "series" ? "series" : streamType === "anime" ? "anime" : "movie";
   const genres = Array.isArray(raw.genres) ? raw.genres.map(String).slice(0, 6) : [];
   return {
     id,
     type,
+    streamType,
     name,
     poster: sharpUrl(raw.poster ? String(raw.poster) : undefined, "poster", id),
     background: sharpUrl(raw.background ? String(raw.background) : undefined, "background", id),
@@ -55,6 +67,7 @@ function slim(raw: Record<string, unknown>, fallback: Kind): Title | null {
     runtime: prettyRuntime(raw.runtime),
     status: raw.status ? String(raw.status) : undefined,
     certification: raw.certification || raw.age || raw.contentRating ? String(raw.certification || raw.age || raw.contentRating) : undefined,
+    trailer: youtubeTrailer(raw),
   };
 }
 
@@ -173,10 +186,10 @@ async function catalogJson(base: string, type: string, id: string, extra?: strin
   }
 }
 
-function take(data: Record<string, unknown>, kind: Kind) {
+function take(data: Record<string, unknown>, kind: Kind, streamAs?: string) {
   const metas = Array.isArray(data.metas) ? data.metas : [];
   return metas
-    .map((m) => slim(m as Record<string, unknown>, kind))
+    .map((m) => slim(m as Record<string, unknown>, kind, streamAs))
     .filter((m): m is Title => Boolean(m))
     .slice(0, 24);
 }
@@ -300,7 +313,8 @@ async function gatherSearch(q: string, addons: { name: string; base: string }[])
           picked.map(async (catalog) => {
             try {
               const json = await catalogJson(addon.base, catalog.type || "movie", catalog.id || "", `search=${encodeURIComponent(q)}`);
-              return take(json, catalog.type === "series" ? "series" : "movie");
+              const catalogType = String(catalog.type || "movie");
+              return take(json, catalogType === "series" ? "series" : "movie", catalogType);
             } catch {
               return [];
             }
@@ -538,16 +552,18 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
       try {
         const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 3500, "Addon");
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
+        const allowed = new Set(["movie", "series", "anime", "tv", "channel"]);
         const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { name?: string; isRequired?: boolean }[] }[])
-          .filter((catalog) => catalog.id && (catalog.type === "movie" || catalog.type === "series" || catalog.type === "anime"))
+          .filter((catalog) => catalog.id && catalog.type && allowed.has(String(catalog.type)))
           .filter((catalog) => !(catalog.extra || []).some((extra) => extra.isRequired && extra.name !== "skip"))
-          .slice(0, 2);
+          .slice(0, 3);
         const found = await Promise.all(
           picked.map(async (catalog) => {
             try {
-              const json = await catalogJson(addon.base, catalog.type || "movie", catalog.id || "");
-              const kind: Kind = catalog.type === "series" ? "series" : catalog.type === "anime" ? "anime" : "movie";
-              const items = take(json, kind);
+              const catalogType = String(catalog.type || "movie");
+              const json = await catalogJson(addon.base, catalogType, catalog.id || "");
+              const kind: Kind = catalogType === "series" ? "series" : catalogType === "anime" ? "anime" : "movie";
+              const items = take(json, kind, catalogType);
               if (!items.length) return null;
               return { title: String(catalog.name || catalog.id || addon.name), items };
             } catch {
@@ -606,6 +622,43 @@ export const loadStreams = createServerFn({ method: "POST" })
       streams: rows.flatMap((row) => row.hits).sort((a, b) => scoreStream(b) - scoreStream(a)),
       health: rows.map((row) => row.health),
     };
+  });
+
+export const loadSegments = createServerFn({ method: "GET" })
+  .validator((input: { imdb?: string; season?: number; episode?: number; movie?: boolean }) => {
+    const imdb = String(input?.imdb || "");
+    return {
+      imdb: /^tt\d{5,12}$/.test(imdb) ? imdb : "",
+      season: Math.max(0, Math.min(80, Number(input?.season) || 0)),
+      episode: Math.max(0, Math.min(5000, Number(input?.episode) || 0)),
+      movie: Boolean(input?.movie),
+    };
+  })
+  .handler(async ({ data }): Promise<{ intro: { start: number; end: number } | null; outro: { start: number; end: number } | null }> => {
+    const empty = { intro: null, outro: null };
+    if (!data.imdb) return empty;
+    const query = data.movie || !data.episode
+      ? `imdb_id=${data.imdb}&is_movie=true`
+      : `imdb_id=${data.imdb}&season=${data.season || 1}&episode=${data.episode}`;
+    try {
+      const res = await fetch(`https://api.introdb.app/segments?${query}`, {
+        headers: { accept: "application/json", "user-agent": "PieceView/1.12" },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) return empty;
+      const json = (await res.json()) as Record<string, unknown>;
+      const spanOf = (key: string) => {
+        const row = json[key];
+        if (!row || typeof row !== "object") return null;
+        const start = Number((row as { start_sec?: unknown }).start_sec);
+        const end = Number((row as { end_sec?: unknown }).end_sec);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end > 60 * 60 * 8) return null;
+        return { start, end };
+      };
+      return { intro: spanOf("intro"), outro: spanOf("outro") || spanOf("post_credits") };
+    } catch {
+      return empty;
+    }
   });
 
 function span(value: unknown): { start: number; end: number } | undefined {

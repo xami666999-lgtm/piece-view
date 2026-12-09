@@ -1,7 +1,8 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Captions, Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
-import { loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
+import { loadSegments, loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
 import { langHit, langName } from "@/lib/markers";
 import { onParty, partyCode, partyPeers, sendParty } from "@/lib/party";
 import { arabicFonts, latinFonts, usePiece } from "@/lib/store";
@@ -22,6 +23,7 @@ type PlayPayload = {
   episodesTotal?: number;
   alts?: { url: string; infoHash?: string }[];
   intro?: { start: number; end: number };
+  outro?: { start: number; end: number };
   chapters?: { start: number; title: string }[];
 };
 
@@ -47,8 +49,13 @@ function WatchPage() {
   const [hover, setHover] = useState<{ time: number; x: number } | null>(null);
   const [played, setPlayed] = useState(0);
   const [showSkip, setShowSkip] = useState(false);
+  const [showCredits, setShowCredits] = useState(false);
   const [nearEnd, setNearEnd] = useState(false);
+  const [dismissNext, setDismissNext] = useState(false);
   const [chrome, setChrome] = useState(true);
+  const [paused, setPaused] = useState(true);
+  const [now, setNow] = useState(0);
+  const [total, setTotal] = useState(0);
   const hideTimer = useRef<number | null>(null);
   const saveProgress = usePiece((s) => s.saveProgress);
   const addons = usePiece((s) => s.addons);
@@ -106,6 +113,30 @@ function WatchPage() {
       cancel = true;
     };
   }, [payload?.url, payload?.chapters?.length, payload?.intro]);
+
+  useEffect(() => {
+    if (!payload?.id.startsWith("tt")) return;
+    const movie = payload.type === "movie" || payload.episode == null;
+    let cancel = false;
+    void loadSegments({
+      data: { imdb: payload.id, season: payload.season, episode: payload.episode, movie },
+    })
+      .then((found) => {
+        if (cancel || (!found.intro && !found.outro)) return;
+        setPayload((current) => {
+          if (!current || current.id !== payload.id) return current;
+          return {
+            ...current,
+            intro: found.intro || current.intro,
+            outro: found.outro || current.outro,
+          };
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, [payload?.id, payload?.season, payload?.episode, payload?.type]);
 
   useEffect(() => {
     if (!payload) return;
@@ -309,9 +340,13 @@ function WatchPage() {
     setLine(cue?.text || "");
     setLine2(second?.text || "");
     setPlayed(video.duration ? (video.currentTime / video.duration) * 100 : 0);
+    setNow(video.currentTime || 0);
+    setTotal(Number.isFinite(video.duration) ? video.duration : 0);
     const marker = payload.intro;
     if (marker) setShowSkip(video.currentTime >= marker.start && video.currentTime < marker.end);
     else setShowSkip(introSkip > 0 && video.currentTime > 1 && video.currentTime < introSkip);
+    if (payload.outro) setShowCredits(video.currentTime >= payload.outro.start && video.currentTime < payload.outro.end);
+    else setShowCredits(false);
     setNearEnd(Boolean(video.duration) && video.duration - video.currentTime < 90);
     persist(false);
   }
@@ -330,7 +365,7 @@ function WatchPage() {
           addons: usePiece.getState().addons.map((a) => ({ name: a.name, base: a.base })),
         },
       });
-      const hit = pack.streams[0];
+      const hit = pack.streams.find((row) => row.url.startsWith("http"));
       if (hit) {
         const nextPayload: PlayPayload = {
           ...payload,
@@ -341,7 +376,7 @@ function WatchPage() {
           episodeTitle: next.title,
           intro: hit.intro,
           chapters: hit.chapters,
-          alts: pack.streams.slice(1).map((item) => ({ url: item.url, infoHash: item.infoHash })),
+          alts: pack.streams.filter((item) => item.url.startsWith("http") && item.url !== hit.url).slice(0, 8).map((item) => ({ url: item.url, infoHash: item.infoHash })),
         };
         sessionStorage.setItem("pv:play", JSON.stringify(nextPayload));
         setPayload(nextPayload);
@@ -362,6 +397,13 @@ function WatchPage() {
     const video = videoRef.current;
     if (!video || !payload) return;
     video.currentTime = payload.intro ? payload.intro.end : introSkip;
+  }
+
+  function skipCredits() {
+    const video = videoRef.current;
+    if (!video || !payload?.outro) return;
+    video.currentTime = payload.outro.end;
+    setShowCredits(false);
   }
 
   async function failOver() {
@@ -415,8 +457,9 @@ function WatchPage() {
           </div>
         ) : (
           <div>
-            <div className="relative h-[100svh] bg-black" onMouseMove={poke} onPointerDown={poke}>
-              <video ref={videoRef} playsInline className="h-full w-full bg-black object-contain" onPlay={poke} onPause={() => {
+            <div className="fixed inset-0 z-40 bg-black" onMouseMove={poke} onPointerDown={poke}>
+              <video ref={videoRef} playsInline className="h-full w-full bg-black object-contain" onPlay={() => { setPaused(false); poke(); }} onPause={() => {
+                setPaused(true);
                 setChrome(true);
                 persist(true);
                 const video = videoRef.current;
@@ -443,13 +486,35 @@ function WatchPage() {
                   {line}
                 </p>
               ) : null}
-              {showSkip && chrome ? (
-                <button onClick={skipIntro} className="absolute bottom-28 left-4 h-10 rounded-md bg-white px-4 text-sm font-semibold text-black">{payload.intro ? "Skip intro" : "Skip intro"}</button>
+              <button type="button" onClick={() => navigate({ to: "/title/$type/$id", params: { type: type as Kind, id } })} className="absolute top-4 left-4 z-30 inline-flex h-10 items-center gap-2 rounded-lg bg-black/80 px-3 text-sm font-semibold text-white">
+                ← Exit
+              </button>
+              {failNote ? <p className="absolute top-4 left-1/2 z-30 max-w-md -translate-x-1/2 rounded-lg bg-black/80 px-3 py-2 text-sm text-white">{failNote}</p> : null}
+              {(showSkip || showCredits) ? (
+                <div className="absolute bottom-28 left-4 z-30 flex gap-2">
+                  {showSkip ? <button type="button" onClick={skipIntro} className="h-10 rounded-lg border border-white/40 bg-black/75 px-4 text-sm font-semibold text-white">Skip intro</button> : null}
+                  {showCredits ? <button type="button" onClick={skipCredits} className="h-10 rounded-lg border border-white/40 bg-black/75 px-4 text-sm font-semibold text-white">Skip credits</button> : null}
+                </div>
               ) : null}
-              <div className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/80 to-transparent px-4 pt-16 pb-5 transition-opacity ${chrome || panel ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+              {nearEnd && !dismissNext && payload.episode != null ? (
+                <div className="absolute right-4 bottom-28 z-30 w-[22rem] max-w-[calc(100%-2rem)] rounded-xl bg-black/85 p-3 text-white shadow-2xl">
+                  <p className="text-[11px] font-semibold tracking-wide text-red-400">NEXT EPISODE</p>
+                  <p className="mt-1 text-base font-semibold">{payload.videos?.find((video) => video.season === payload.season && video.episode === (payload.episode || 0) + 1)?.title || `Episode ${(payload.episode || 0) + 1}`}</p>
+                  <p className="text-xs text-zinc-400">S{payload.season} E{(payload.episode || 0) + 1}</p>
+                  <div className="mt-3 flex items-center gap-3">
+                    <button type="button" onClick={() => setDismissNext(true)} className="text-sm text-white">Not now</button>
+                    <button type="button" onClick={() => void nextEpisode()} className="h-10 rounded-md bg-white px-4 text-sm font-semibold text-black">Play next</button>
+                  </div>
+                </div>
+              ) : null}
+              <div className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black via-black/90 to-transparent px-4 pt-8 pb-4 transition-opacity md:px-6 ${chrome || panel ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+                <div className="mb-1 flex items-center justify-between text-xs tabular-nums text-white/80">
+                  <span>{format(hover?.time ?? now)}</span>
+                  <span>{total ? format(total) : ""}</span>
+                </div>
                 <div
-                  className="h-1.5 cursor-pointer rounded-full bg-white/25"
-                  onPointerDown={(e) => onScrub(e.clientX, e.currentTarget)}
+                  className="group h-4 cursor-pointer"
+                  onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); onScrub(e.clientX, e.currentTarget); }}
                   onPointerMove={(e) => { if (e.buttons) onScrub(e.clientX, e.currentTarget); }}
                   onPointerUp={(e) => {
                     const video = videoRef.current;
@@ -458,21 +523,23 @@ function WatchPage() {
                     e.currentTarget.releasePointerCapture?.(e.pointerId);
                   }}
                 >
-                  <div className="h-full rounded-full bg-accent" style={{ width: `${played}%` }} />
+                  <div className="mt-1.5 h-1 rounded-full bg-white/25">
+                    <div className="h-full rounded-full bg-white" style={{ width: `${played}%` }} />
+                  </div>
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <button type="button" onClick={() => navigate({ to: "/title/$type/$id", params: { type: type as Kind, id } })} className="h-10 rounded-md bg-white/15 px-4 text-sm text-white">Back</button>
-                  <button onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) void v.play(); else v.pause(); }} className="h-10 rounded-md bg-white px-4 text-sm font-semibold text-black">Play / pause</button>
-                  <button onClick={() => setPanel(panel === "subs" ? null : "subs")} className="h-10 rounded-md bg-white/15 px-4 text-sm text-white">Subtitles</button>
-                  <button onClick={() => void translateNow()} className="h-10 rounded-md bg-white/15 px-4 text-sm text-white">Translate</button>
-                  <button onClick={() => setPanel(panel === "style" ? null : "style")} className="h-10 rounded-md bg-white/15 px-4 text-sm text-white">Style</button>
-                  {nearEnd ? <button onClick={nextEpisode} className="h-10 rounded-md bg-white px-4 text-sm font-semibold text-black">Next episode</button> : null}
+                <div className="mt-2 flex items-center gap-2">
+                  <button type="button" aria-label={paused ? "Play" : "Pause"} onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) void v.play(); else v.pause(); }} className="grid h-10 w-10 place-items-center rounded-full bg-white text-black">
+                    {paused ? <Play size={18} fill="currentColor" /> : <Pause size={18} fill="currentColor" />}
+                  </button>
                   <span className="min-w-0 flex-1 truncate text-sm text-white">{payload.name}{payload.episodeTitle ? ` · S${payload.season} E${payload.episode}` : ""}</span>
+                  <button type="button" aria-label="Subtitles" onClick={() => setPanel(panel === "subs" ? null : "subs")} className="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-white">
+                    <Captions size={18} />
+                  </button>
+                  <button type="button" onClick={() => setPanel(panel === "style" ? null : "style")} className="h-10 rounded-full bg-white/15 px-3 text-sm text-white">Style</button>
+                  <button type="button" onClick={() => void translateNow()} className="hidden h-10 rounded-full bg-white/15 px-3 text-sm text-white sm:inline-flex">Translate</button>
                 </div>
-                {hover != null ? <p className="mt-2 text-xs text-zinc-300">{format(hover.time)}</p> : null}
-                {failNote ? <p className="mt-2 text-sm text-zinc-300">{failNote}</p> : null}
                 {payload.chapters?.length ? (
-                  <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
+                  <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">
                     {payload.chapters.map((chapter) => (
                       <button key={`${chapter.start}-${chapter.title}`} type="button" onClick={() => { if (videoRef.current) videoRef.current.currentTime = chapter.start; }} className="h-8 shrink-0 rounded-md bg-white/15 px-3 text-xs text-white">
                         {chapter.title}
@@ -483,7 +550,7 @@ function WatchPage() {
               </div>
             </div>
             {panel === "subs" ? (
-              <ul className="fixed inset-x-4 bottom-28 z-40 max-h-64 overflow-auto rounded-xl border border-white/10 bg-black/90">
+              <ul className="fixed inset-x-4 bottom-36 z-50 max-h-64 overflow-auto rounded-xl border border-white/10 bg-black/95 md:inset-x-auto md:right-6 md:w-80">
                 {subs.length ? subs.map((sub) => (
                   <li key={sub.url}>
                     <span className="flex gap-2">
@@ -495,7 +562,7 @@ function WatchPage() {
               </ul>
             ) : null}
             {panel === "style" ? (
-              <div className="fixed inset-x-4 bottom-28 z-40 grid max-h-72 gap-3 overflow-auto rounded-xl border border-white/10 bg-black/90 p-4 text-sm text-zinc-300 md:grid-cols-2">
+              <div className="fixed inset-x-4 bottom-36 z-50 grid max-h-72 gap-3 overflow-auto rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-zinc-300 md:inset-x-auto md:right-6 md:w-96 md:grid-cols-2">
                 <label>Size {style.size}% <input className="mt-1 w-full" type="range" min={80} max={180} value={style.size} onChange={(e) => setSubStyle({ size: Number(e.target.value) })} /></label>
                 <label>Position {style.position}% <input className="mt-1 w-full" type="range" min={4} max={40} value={style.position} onChange={(e) => setSubStyle({ position: Number(e.target.value) })} /></label>
                 <label>Brightness {style.brightness}% <input className="mt-1 w-full" type="range" min={40} max={100} value={style.brightness} onChange={(e) => setSubStyle({ brightness: Number(e.target.value) })} /></label>

@@ -15,6 +15,10 @@ export type Title = {
   episodes?: number;
   status?: string;
   certification?: string;
+  /** Stremio resource used to ask addons for a stream. Movie pages can still be `tv` or `channel`. */
+  streamType?: string;
+  /** YouTube id for a trailer. Catalog art stays up if this is missing. */
+  trailer?: string;
 };
 
 export type Episode = {

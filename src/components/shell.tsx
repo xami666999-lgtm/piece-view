@@ -104,7 +104,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </>
     );
   }
-  if (!addons.length && !path.startsWith("/settings") && path !== "/downloads" && path !== "/sports") {
+  const browsing = path === "/discover" || path.startsWith("/title/") || path.startsWith("/watch/") || path.startsWith("/search") || path.startsWith("/person/");
+  if (!addons.length && !browsing && !path.startsWith("/settings") && path !== "/downloads" && path !== "/sports") {
     return (
       <main className="grid min-h-screen place-items-center bg-black px-6 text-center text-white">
         <div className="max-w-md">

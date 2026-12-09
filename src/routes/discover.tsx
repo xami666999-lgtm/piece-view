@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { ContinueCard, HeroSlide, Row } from "@/components/media";
 import { Shell } from "@/components/shell";
-import { loadAddonBoards, loadCalendar, loadCard, loadHome, loadHomeCatalogs, traktListRows } from "@/lib/media.functions";
+import { loadAddonBoards, loadCalendar, loadCard, loadHome, loadHomeCatalogs, loadStreams, traktListRows } from "@/lib/media.functions";
 import { defaultRows, isWatching, usePiece, type LayoutMode } from "@/lib/store";
 import type { BoardItem, HomeData, Title } from "@/lib/types";
 
@@ -43,24 +43,26 @@ function Home() {
   const [card, setCard] = useState<Title | null>(null);
   const [addonRows, setAddonRows] = useState<{ title: string; items: Title[] }[]>([]);
   const [sports, setSports] = useState<BoardItem[]>([]);
+  const [playNote, setPlayNote] = useState("");
+  const [playingId, setPlayingId] = useState("");
 
   useEffect(() => {
-    if (!ready || !addons.length) return;
+    if (!ready) return;
     let cancel = false;
     void loadHome()
       .then((next) => {
         if (cancel) return;
         const empty = !next.popularMovies.length && !next.popularSeries.length;
         setHome(next);
-        setError(empty ? "Catalogs are unreachable right now." : null);
+        setError(empty ? "New releases did not load. The art stays up once they do." : null);
       })
       .catch(() => {
-        if (!cancel) setError("Catalogs are unreachable right now.");
+        if (!cancel) setError("New releases did not load. The art stays up once they do.");
       });
     return () => {
       cancel = true;
     };
-  }, [ready, addons.length]);
+  }, [ready]);
 
   function preview(item: Title) {
     if (window.matchMedia("(hover: hover)").matches) setSpotlight(item);
@@ -185,9 +187,10 @@ function Home() {
   useEffect(() => {
     if (slides.length < 2) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const id = window.setInterval(() => setHero((n) => (n + 1) % slides.length), 7000);
+    const wait = shown?.trailer ? 40000 : 8000;
+    const id = window.setInterval(() => setHero((n) => (n + 1) % slides.length), wait);
     return () => window.clearInterval(id);
-  }, [slides.length]);
+  }, [slides.length, shown?.trailer]);
 
   const order = rowOrder.length ? rowOrder : defaultRows;
   const watching = progress.filter(isWatching);
@@ -213,27 +216,55 @@ function Home() {
     );
   }
 
-  if (!addons.length) {
-    return (
-      <Shell>
-        <main className="grid min-h-screen place-items-center px-6 text-center">
-          <div className="max-w-md">
-            <h1 className="text-3xl font-semibold text-white">Add an addon</h1>
-            <p className="mt-3 text-sm leading-relaxed text-zinc-400">
-              Piece View stays empty until a Stremio addon is installed. After that, movies and shows use IMDb artwork, ratings, and descriptions.
-            </p>
-            <Link to="/settings/addons" className="mt-6 inline-flex h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-black">
-              Open addons
-            </Link>
-          </div>
-        </main>
-      </Shell>
-    );
+  async function playBoard(item: BoardItem) {
+    if (playingId) return;
+    if (!/^[\w:._%-]{1,180}$/.test(item.playId)) {
+      setPlayNote("That addon id cannot be opened.");
+      return;
+    }
+    const streamType = /^[a-z0-9._-]{1,32}$/i.test(item.playType) ? item.playType.toLowerCase() : "movie";
+    const routeType = streamType === "series" || streamType === "anime" ? streamType : "movie";
+    setPlayingId(item.id);
+    setPlayNote("");
+    try {
+      const pack = await loadStreams({
+        data: {
+          type: streamType,
+          id: item.playId,
+          timeout: usePiece.getState().addonTimeout,
+          addons: addons.map((addon) => ({ name: addon.name, base: addon.base })),
+        },
+      });
+      const hit = pack.streams.find((row) => row.url.startsWith("http"));
+      if (!hit?.url) {
+        setPlayNote(`${item.name} is listed, but that addon did not return a playable link.`);
+        return;
+      }
+      sessionStorage.setItem(
+        "pv:play",
+        JSON.stringify({
+          url: hit.url,
+          type: routeType,
+          id: item.playId,
+          name: item.name,
+          poster: item.poster,
+          alts: pack.streams
+            .filter((row) => row.url.startsWith("http") && row.url !== hit.url)
+            .slice(0, 8)
+            .map((row) => ({ url: row.url, infoHash: row.infoHash })),
+        }),
+      );
+      void navigate({ to: "/watch/$type/$id", params: { type: routeType as "movie" | "series" | "anime", id: item.playId } });
+    } catch {
+      setPlayNote("That stream did not load.");
+    } finally {
+      setPlayingId("");
+    }
   }
 
   return (
     <Shell>
-      <main className="pb-24">
+      <main className="pb-24 md:pb-10">
         <section className={`hero bg-[#111] ${layout === "unfold" ? "hero-short" : ""}`}>
           <button
             type="button"
@@ -336,6 +367,12 @@ function Home() {
         </div>
 
         {error ? <p className="px-4 pt-4 text-sm text-zinc-400 md:px-8">{error}</p> : null}
+        {!addons.length ? (
+          <p className="px-4 pt-3 text-sm text-zinc-400 md:px-8">
+            Trailers play without an addon. Install one when you want the film itself.
+          </p>
+        ) : null}
+        {playNote ? <p className="px-4 pt-3 text-sm text-zinc-300 md:px-8">{playNote}</p> : null}
 
         {watching.length ? (
           <section className="relative z-10 mt-4">
@@ -372,14 +409,14 @@ function Home() {
               <h2 className="text-base font-semibold text-white">Sports</h2>
               <Link to="/sports" className="text-sm text-zinc-300">Schedule and addons</Link>
             </div>
-            <div className="no-scrollbar mt-2 flex gap-2.5 overflow-x-auto px-4 pb-1 md:px-8">
+            <div className="no-scrollbar mt-2 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
               {sports.map((item) => (
-                <Link key={item.id} to="/sports" className="w-28 shrink-0">
-                  <span className="poster relative block bg-[#111]">
+                <button key={item.id} type="button" onClick={() => void playBoard(item)} className="w-56 shrink-0 text-left">
+                  <span className="relative block aspect-video overflow-hidden rounded-lg bg-[#111]">
                     {item.poster ? <img src={item.poster} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>}
                   </span>
-                  <span className="mt-1 block truncate text-xs text-white">{item.name}</span>
-                </Link>
+                  <span className="mt-1 block truncate text-sm text-white">{playingId === item.id ? "Opening…" : item.name}</span>
+                </button>
               ))}
             </div>
           </section>

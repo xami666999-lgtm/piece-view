@@ -11,6 +11,8 @@ function AppearancePage() {
   const setWatchedMode = usePiece((s) => s.setWatchedMode);
   const titlesAsText = usePiece((s) => s.titlesAsText);
   const setTitlesAsText = usePiece((s) => s.setTitlesAsText);
+  const hideSpoilers = usePiece((s) => s.hideSpoilers);
+  const setHideSpoilers = usePiece((s) => s.setHideSpoilers);
   return (
     <Shell>
       <main className="mx-auto max-w-lg px-4 pt-8 pb-32">
@@ -30,9 +32,13 @@ function AppearancePage() {
             </button>
           ))}
         </div>
-        <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+        <label className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
           Titles as text
           <input type="checkbox" checked={titlesAsText} onChange={(e) => setTitlesAsText(e.target.checked)} />
+        </label>
+        <label className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+          Blur episode photos and text, and name them Ep 1, Ep 2
+          <input type="checkbox" checked={hideSpoilers} onChange={(e) => setHideSpoilers(e.target.checked)} />
         </label>
       </main>
     </Shell>

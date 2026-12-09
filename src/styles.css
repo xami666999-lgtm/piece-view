@@ -73,13 +73,13 @@
 
 .hero {
   position: relative;
-  height: 72svh;
-  min-height: 28rem;
+  height: 46svh;
+  min-height: 16rem;
 }
 @media (min-width: 768px) {
   .hero {
-    height: 78vh;
-    min-height: 36rem;
+    height: 52vh;
+    min-height: 18rem;
   }
 }
 
@@ -139,8 +139,8 @@
 }
 
 .hero-short {
-  height: 46svh;
-  min-height: 18rem;
+  height: 36svh;
+  min-height: 14rem;
 }
 
 .spoiler-img {

@@ -70,9 +70,10 @@ function SportsPage() {
     }
     setBusy(item.name);
     try {
+      const streamType = /^[a-z0-9._-]{1,32}$/i.test(item.playType) ? item.playType.toLowerCase() : "movie";
       const pack = await loadStreams({
         data: {
-          type: item.playType === "series" || item.playType === "anime" ? item.playType : "movie",
+          type: streamType,
           id: item.playId,
           timeout: usePiece.getState().addonTimeout,
           addons: addons.map((a) => ({ name: a.name, base: a.base })),

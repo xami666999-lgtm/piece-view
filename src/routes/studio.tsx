@@ -53,8 +53,8 @@ function HomeStudio() {
             className="mt-2 w-full"
           />
         </label>
-        <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
-          Hide episode spoilers
+        <label className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+          Blur episode photos and text, and name them Ep 1, Ep 2
           <input type="checkbox" checked={hideSpoilers} onChange={(e) => setHideSpoilers(e.target.checked)} />
         </label>
         <button onClick={resetHome} className="mt-4 h-11 w-full text-sm text-muted">
