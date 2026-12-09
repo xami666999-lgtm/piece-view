@@ -45,6 +45,7 @@ final class AnilistSignInController: UIViewController, WKNavigationDelegate {
 
         web = WKWebView(frame: .zero)
         web.navigationDelegate = self
+        web.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
         web.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(web)
         NSLayoutConstraint.activate([
@@ -65,6 +66,16 @@ final class AnilistSignInController: UIViewController, WKNavigationDelegate {
 
     @objc private func closeTapped() {
         finish(token: nil)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let href = navigationAction.request.url?.absoluteString ?? ""
+        if let token = Self.token(from: href) {
+            decisionHandler(.cancel)
+            finish(token: token)
+            return
+        }
+        decisionHandler(.allow)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -101,14 +112,14 @@ final class AnilistSignInController: UIViewController, WKNavigationDelegate {
     }
 
     private static func token(from raw: String) -> String? {
-        if let hash = raw.split(separator: "#", maxSplits: 1).last, raw.contains("#") {
-            let query = String(hash)
-            if let value = URLComponents(string: "https://x/?" + query)?.queryItems?.first(where: { $0.name == "access_token" })?.value, !value.isEmpty {
-                return value
-            }
+        let blob = raw.removingPercentEncoding.map { raw + "\n" + $0 } ?? raw
+        if let match = blob.range(of: #"access_token=([^&\s"'#<>]+)"#, options: .regularExpression) {
+            let piece = String(blob[match]).replacingOccurrences(of: "access_token=", with: "")
+            return piece.removingPercentEncoding ?? piece
         }
-        if let range = raw.range(of: #"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"#, options: .regularExpression) {
-            return String(raw[range])
+        guard blob.range(of: "oauth/pin", options: .caseInsensitive) != nil else { return nil }
+        if let range = blob.range(of: #"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}"#, options: .regularExpression) {
+            return String(blob[range])
         }
         return nil
     }

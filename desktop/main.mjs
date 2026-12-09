@@ -159,10 +159,23 @@ ipcMain.handle("seanime", async (_event, request) => {
 
 function tokenFromText(text) {
   const raw = String(text || "");
-  const hash = raw.includes("#") ? raw.split("#").slice(1).join("#") : "";
-  const fromHash = new URLSearchParams(hash).get("access_token");
-  if (fromHash) return fromHash;
-  const jwt = raw.match(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/);
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  const blob = `${raw}\n${decoded}`;
+  const marked = blob.match(/access_token=([^&\s"'#<>]+)/i);
+  if (marked) {
+    try {
+      return decodeURIComponent(marked[1]);
+    } catch {
+      return marked[1];
+    }
+  }
+  if (!/oauth\/pin/i.test(blob)) return "";
+  const jwt = blob.match(/eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}/);
   return jwt ? jwt[0] : "";
 }
 
@@ -177,48 +190,57 @@ ipcMain.handle("anilist-oauth", async () => {
     height: 760,
     title: "Sign in with AniList",
     autoHideMenuBar: true,
-    webPreferences: { nodeIntegration: false, contextIsolation: true },
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
+  oauth.webContents.setUserAgent(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  );
   return new Promise((resolve, reject) => {
     let done = false;
+    let timer = null;
     const finish = (token, error) => {
       if (done) return;
       done = true;
+      if (timer) clearInterval(timer);
       if (!oauth.isDestroyed()) oauth.close();
       if (error) reject(new Error(error));
       else resolve({ token });
     };
+    const grab = (url) => {
+      const token = tokenFromText(url);
+      if (!token) return false;
+      finish(token);
+      return true;
+    };
     const look = async () => {
       if (done || oauth.isDestroyed()) return;
-      const fromUrl = tokenFromText(oauth.webContents.getURL());
-      if (fromUrl) {
-        finish(fromUrl);
-        return;
-      }
+      if (grab(oauth.webContents.getURL())) return;
       try {
-        const text = await oauth.webContents.executeJavaScript(
-          `(() => { const bits = [location.href]; if (document.body) bits.push(document.body.innerText); document.querySelectorAll("input,textarea,code").forEach((el) => bits.push(el.value || el.textContent || "")); return bits.join("\\n"); })()`,
-          true,
-        );
-        const token = tokenFromText(text);
-        if (token) finish(token);
+        const href = await oauth.webContents.executeJavaScript("location.href", true);
+        grab(String(href || ""));
       } catch {
         // page is still moving
       }
     };
-    oauth.webContents.on("did-navigate", () => void look());
-    oauth.webContents.on("did-navigate-in-page", () => void look());
+    const catchToken = (event, url) => {
+      if (grab(url)) event.preventDefault();
+    };
+    oauth.webContents.on("will-redirect", catchToken);
+    oauth.webContents.on("will-navigate", catchToken);
+    oauth.webContents.on("did-navigate", (_event, url) => {
+      grab(url);
+      void look();
+    });
+    oauth.webContents.on("did-navigate-in-page", (_event, url) => grab(url));
+    oauth.webContents.on("did-fail-load", (_event, _code, _desc, url) => grab(url));
     oauth.webContents.on("did-finish-load", () => void look());
-    const timer = setInterval(() => void look(), 800);
+    timer = setInterval(() => void look(), 800);
     oauth.on("closed", () => {
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
       if (!done) reject(new Error("AniList window closed."));
     });
     void oauth.loadURL(auth.toString());
-    setTimeout(() => {
-      clearInterval(timer);
-      finish(null, "AniList sign-in timed out.");
-    }, 180000);
+    setTimeout(() => finish(null, "AniList sign-in timed out."), 180000);
   });
 });
 

@@ -29,6 +29,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const router = useRouter();
   const profile = usePiece((s) => s.profile);
+  const stremio = usePiece((s) => s.stremio);
   const addons = usePiece((s) => s.addons);
   const ready = usePiece((s) => s.ready);
   const posterScale = usePiece((s) => s.posterScale);
@@ -68,8 +69,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
     };
   }, [setReady, setUnlocked]);
 
+  useEffect(() => {
+    if (!ready || profile?.name || !stremio?.email) return;
+    const name = stremio.email.split("@")[0] || "Stremio";
+    usePiece.getState().setProfile({ ...(profile || { name }), name });
+  }, [ready, profile, stremio?.email]);
+
   if (!ready) return <div className="min-h-screen bg-black" />;
-  if (!profile?.anilistName) {
+  if (!profile?.anilistName && !stremio?.authKey) {
     return (
       <>
         <AnilistGate />
@@ -266,10 +273,14 @@ function AnilistGate() {
   async function finish(token: string) {
     const user = await anilistViewer({ data: { token } });
     if (email && password) {
-      const pull = await importStremioLibrary({ data: { email, password } });
-      setStremio({ email: pull.email, authKey: pull.authKey });
-      importStremio(pull);
-      setPassword("");
+      try {
+        const pull = await importStremioLibrary({ data: { email, password } });
+        setStremio({ email: pull.email, authKey: pull.authKey });
+        importStremio(pull);
+        setPassword("");
+      } catch (err) {
+        setNote(err instanceof Error ? err.message : "Stremio sign-in failed. AniList is still connected.");
+      }
     }
     setProfile({
       name: user.name,
@@ -311,8 +322,13 @@ function AnilistGate() {
     setNote("");
     try {
       const pull = await importStremioLibrary({ data: { email, password } });
+      const name = (pull.email.split("@")[0] || "Stremio").slice(0, 40);
       setStremio({ email: pull.email, authKey: pull.authKey });
       importStremio(pull);
+      const current = usePiece.getState().profile;
+      if (!current?.anilistName) {
+        setProfile({ ...(current || { name }), name: current?.name || name });
+      }
       setPassword("");
       setNote(`Stremio connected as ${pull.email}.`);
     } catch (err) {
@@ -337,50 +353,15 @@ function AnilistGate() {
 
   return (
     <main className="grid min-h-screen place-items-center bg-black px-6 text-white">
-      <form onSubmit={(event) => void (inApp || phone ? connectOAuth(event) : connectToken(event))} className="w-full max-w-md">
+      <div className="w-full max-w-md">
         <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in with AniList</h1>
+        <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in</h1>
         <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-          This connects your real AniList account. Nothing from the catalogs shows until you add an addon.
+          Stremio opens the app. AniList is optional.
         </p>
-        {inApp || phone ? (
-          <>
-            <p className="mt-4 text-sm text-zinc-400">A window opens. Log in and authorize. Piece View connects itself.</p>
-            <button disabled={busy} className="mt-4 h-12 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
-              {busy ? "Waiting for AniList…" : "Sign in with AniList"}
-            </button>
-          </>
-        ) : (
-          <>
-            <p className="mt-4 text-sm text-zinc-400">
-              On iPhone, AniList opens in the browser. After you authorize, paste the token it shows. The Windows app does this by itself.
-            </p>
-            <a
-              href="https://anilist.co/api/v2/oauth/authorize?client_id=59459&response_type=token&redirect_uri=https%3A%2F%2Fanilist.co%2Fapi%2Fv2%2Foauth%2Fpin"
-              target="_blank"
-              rel="noreferrer"
-              className="mt-4 flex h-12 w-full items-center justify-center rounded-xl bg-white text-sm font-semibold text-black"
-            >
-              Sign in with AniList
-            </a>
-            <label className="mt-4 block text-sm text-zinc-300">
-              Token from the AniList page
-              <input
-                value={tokenPaste}
-                onChange={(e) => setTokenPaste(e.target.value)}
-                required
-                className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
-              />
-            </label>
-            <button disabled={busy} className="mt-4 h-12 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
-              {busy ? "Checking…" : "Connect account"}
-            </button>
-          </>
-        )}
-        {note ? <p className="mt-3 text-sm text-zinc-300">{note}</p> : null}
-        <div className="mt-8 border-t border-white/10 pt-6">
-          <p className="text-sm font-semibold">Stremio, optional</p>
-          <p className="mt-1 text-sm text-zinc-400">Bring the library and the episode or film where you left off. This does not replace AniList.</p>
+        <form onSubmit={(event) => void connectStremio(event)} className="mt-6">
+          <p className="text-sm font-semibold">Stremio</p>
+          <p className="mt-1 text-sm text-zinc-400">Email and password. This stays inside Piece View and opens the app.</p>
           <input
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -396,11 +377,48 @@ function AnilistGate() {
             autoComplete="current-password"
             className="mt-2 h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
           />
-          <button type="button" onClick={(e) => void connectStremio(e)} disabled={stremioBusy} className="mt-3 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
+          <button disabled={stremioBusy} className="mt-3 h-11 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
             {stremioBusy ? "Connecting…" : "Sign in with Stremio"}
           </button>
-        </div>
-      </form>
+        </form>
+        <form onSubmit={(event) => void (inApp || phone ? connectOAuth(event) : connectToken(event))} className="mt-8 border-t border-white/10 pt-6">
+          <p className="text-sm font-semibold">AniList, optional</p>
+          {inApp || phone ? (
+            <>
+              <p className="mt-1 text-sm text-zinc-400">A window opens. Log in and authorize. Piece View reads the token itself.</p>
+              <button disabled={busy} className="mt-4 h-12 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
+                {busy ? "Waiting for AniList…" : "Sign in with AniList"}
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="mt-1 text-sm text-zinc-400">
+                In the browser, AniList shows a token after you authorize. Paste it here. The Windows and iPhone apps read it themselves.
+              </p>
+              <a
+                href="https://anilist.co/api/v2/oauth/authorize?client_id=59459&response_type=token&redirect_uri=https%3A%2F%2Fanilist.co%2Fapi%2Fv2%2Foauth%2Fpin"
+                target="_blank"
+                rel="noreferrer"
+                className="mt-4 flex h-12 w-full items-center justify-center rounded-xl border border-white/20 text-sm font-semibold text-white"
+              >
+                Sign in with AniList
+              </a>
+              <label className="mt-4 block text-sm text-zinc-300">
+                Token from the AniList page
+                <input
+                  value={tokenPaste}
+                  onChange={(e) => setTokenPaste(e.target.value)}
+                  className="mt-2 h-12 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-white outline-none"
+                />
+              </label>
+              <button disabled={busy || !tokenPaste.trim()} className="mt-4 h-12 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
+                {busy ? "Checking…" : "Connect account"}
+              </button>
+            </>
+          )}
+        </form>
+        {note ? <p className="mt-3 text-sm text-zinc-300">{note}</p> : null}
+      </div>
     </main>
   );
 }

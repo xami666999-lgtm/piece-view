@@ -97,12 +97,13 @@ function ProfilePage() {
   }
 
   function saveExtras() {
-    if (!profile?.anilistToken) {
-      setNote("Sign in with AniList first. A username by itself does not connect the account.");
+    const current = usePiece.getState().profile;
+    if (!current) {
+      setNote("Sign in with Stremio or AniList first.");
       return;
     }
     setProfile({
-      ...profile,
+      ...current,
       discord: discord.trim() || undefined,
       pin: pin.trim() || undefined,
     });
@@ -135,7 +136,7 @@ function ProfilePage() {
         </Link>
         <h1 className="mt-3 text-2xl font-semibold text-fg">Profile</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          AniList is the account this app uses as your profile. Discord is only a name stored on this device. It does
+          AniList is optional. Stremio sign-in is enough to open the app. Discord is only a name stored on this device. It does
           not post what you watch.
         </p>
         {profile?.avatar ? (
