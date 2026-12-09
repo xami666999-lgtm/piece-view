@@ -249,21 +249,28 @@ export const usePiece = create<PieceState>()(
       setXperience: (xperience) => set({ xperience }),
       importStremio: ({ library, progress, addons = [] }, mode = "sync") =>
         set((s) => {
+          const keepLocal = mode !== "replace" && library.length === 0 && progress.length === 0;
           if (mode === "replace") {
             return { library: library.slice(0, 400), progress: progress.slice(0, 60), addons: addons.slice(0, 40) };
           }
-          const prog = [...progress];
-          for (const item of s.progress) {
-            const index = prog.findIndex((row) => row.id === item.id && row.type === item.type);
-            if (index < 0) prog.push(item);
-            else if (item.updatedAt > prog[index].updatedAt) prog[index] = item;
+          const prog = keepLocal ? [...s.progress] : [...progress];
+          if (!keepLocal) {
+            for (const item of s.progress) {
+              const index = prog.findIndex((row) => row.id === item.id && row.type === item.type);
+              if (index < 0) prog.push(item);
+              else if (item.updatedAt > prog[index].updatedAt) prog[index] = item;
+            }
           }
           prog.sort((a, b) => b.updatedAt - a.updatedAt);
           const nextAddons = [...addons];
           for (const item of s.addons) {
             if (!nextAddons.some((row) => row.manifestUrl === item.manifestUrl)) nextAddons.push(item);
           }
-          return { library: library.slice(0, 400), progress: prog.slice(0, 60), addons: nextAddons.slice(0, 40) };
+          return {
+            library: keepLocal ? s.library : library.slice(0, 400),
+            progress: prog.slice(0, 60),
+            addons: nextAddons.slice(0, 40),
+          };
         }),
       seanime: null,
       setSeanime: (seanime) => set({ seanime }),

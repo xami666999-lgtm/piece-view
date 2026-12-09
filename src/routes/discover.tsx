@@ -1,8 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Play } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ContinueCard, HeroSlide, Row } from "@/components/media";
 import { Shell } from "@/components/shell";
-import { loadAddonBoards, loadCalendar, loadCard, loadHomeCatalogs, loadStreams, traktListRows } from "@/lib/media.functions";
+import { loadAddonBoards, loadCalendar, loadCard, loadHome, loadHomeCatalogs, loadStreams, traktListRows } from "@/lib/media.functions";
 import { defaultRows, isWatching, playAddons, usePiece, type LayoutMode } from "@/lib/store";
 import type { BoardItem, HomeData, Title } from "@/lib/types";
 
@@ -48,8 +49,17 @@ function Home() {
 
   useEffect(() => {
     if (!ready) return;
-    setHome({ popularMovies: [], popularSeries: [], topMovies: [], topSeries: [], anime: [] });
-    setError(null);
+    let cancel = false;
+    void loadHome()
+      .then((data) => {
+        if (!cancel) setHome(data);
+      })
+      .catch(() => {
+        if (!cancel) setError("Popular titles did not load. Your addons can still fill the rows.");
+      });
+    return () => {
+      cancel = true;
+    };
   }, [ready]);
 
   function preview(item: Title) {
@@ -73,14 +83,17 @@ function Home() {
   }, [home, familyNight]);
 
   const slides = useMemo(() => {
-    const items = addonRows.flatMap((row) => row.items).filter((item) => {
+    const addonItems = addonRows.flatMap((row) => row.items);
+    const fallback = [...pool.popularMovies, ...pool.popularSeries, ...pool.topMovies, ...pool.topSeries];
+    const source = addonItems.length >= 3 ? addonItems : [...addonItems, ...fallback];
+    const items = source.filter((item) => {
       if (familyNight && (item.genres || []).some((genre) => /horror|thriller/i.test(genre))) return false;
       if (filter === "movies") return item.type === "movie";
       if (filter === "series") return item.type !== "movie";
       return true;
     });
     return dedupe(items).slice(0, 8);
-  }, [addonRows, filter, familyNight]);
+  }, [addonRows, pool, filter, familyNight]);
 
   const featured = spotlight || slides[hero];
   const cardBackdrop = card?.background && card.background !== card.poster ? card.background : "";
@@ -123,24 +136,27 @@ function Home() {
   }, [featured]);
 
   useEffect(() => {
-    const xp = addons.filter((addon) => addon.base.includes("xperience-app.com") || addon.manifestUrl.includes("xperience-app.com"));
-    if (!ready || !xp.length) {
+    if (!ready || !addons.length) {
       setAddonRows([]);
       return;
     }
+    const ranked = [...addons].sort((a, b) => {
+      const score = (addon: (typeof addons)[number]) => {
+        const resources = addon.resources || [];
+        const catalog = resources.includes("catalog") ? 4 : 0;
+        const posters = addon.base.includes("xperience-app.com") ? 1 : 0;
+        const streamOnly = resources.length && resources.includes("stream") && !resources.includes("catalog") ? -3 : 0;
+        return catalog + posters + streamOnly;
+      };
+      return score(b) - score(a);
+    });
     let cancel = false;
-    void loadHomeCatalogs({ data: { addons: xp.map((addon) => ({ name: addon.name, base: addon.base })) } })
+    void loadHomeCatalogs({ data: { addons: ranked.slice(0, 6).map((addon) => ({ name: addon.name, base: addon.base })) } })
       .then((rows) => {
-        if (!cancel) {
-          setAddonRows(rows);
-          setError(rows.length ? null : "Xperience did not return any rows.");
-        }
+        if (!cancel) setAddonRows(rows);
       })
       .catch(() => {
-        if (!cancel) {
-          setAddonRows([]);
-          setError("Xperience did not answer.");
-        }
+        if (!cancel) setAddonRows([]);
       });
     return () => {
       cancel = true;
@@ -207,8 +223,8 @@ function Home() {
   const order = rowOrder.length ? rowOrder : defaultRows;
   const watching = progress.filter(isWatching);
   const sections = [
-    filter !== "series" ? { id: "popular-movies", title: "Trending - Movies", items: pool.popularMovies } : null,
-    filter !== "movies" ? { id: "popular-series", title: "Trending - Series", items: pool.popularSeries } : null,
+    filter !== "series" ? { id: "popular-movies", title: "Popular - Movies", items: pool.popularMovies } : null,
+    filter !== "movies" ? { id: "popular-series", title: "Popular - Series", items: pool.popularSeries } : null,
     filter !== "series" ? { id: "top-movies", title: "Top Rated - Movies", items: pool.topMovies } : null,
     filter !== "movies" ? { id: "top-series", title: "Top Rated - Series", items: pool.topSeries } : null,
     filter === "all" ? { id: "anime", title: "Trending · Anime", items: pool.anime } : null,
@@ -327,20 +343,21 @@ function Home() {
               <div className="mt-4 flex items-center gap-2">
                 <button
                   type="button"
-                  className="inline-flex h-11 items-center rounded-md bg-white px-5 text-sm font-semibold text-black"
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-black"
                   onClick={() => {
                     sessionStorage.setItem("pv:card", JSON.stringify(shown));
                     sessionStorage.setItem("pv:autoplay", `${shown.type}:${shown.id}`);
                     void navigate({ to: "/title/$type/$id", params: { type: shown.type, id: shown.id } });
                   }}
                 >
+                  <Play size={16} fill="currentColor" />
                   Play
                 </button>
                 <Link
                   to="/title/$type/$id"
                   params={{ type: shown.type, id: shown.id }}
                   onClick={() => sessionStorage.setItem("pv:card", JSON.stringify(shown))}
-                  className="inline-flex h-11 items-center rounded-md bg-white/20 px-5 text-sm font-semibold text-white"
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-white/15 px-5 text-sm font-semibold text-white"
                 >
                   More info
                 </Link>
@@ -348,7 +365,7 @@ function Home() {
             </HeroSlide>
           ) : (
             <div className="absolute inset-0 grid place-items-center px-6 text-center">
-              <p className="max-w-sm text-sm text-zinc-400">{error || "Loading posters from your Xperience profile."}</p>
+              <p className="max-w-sm text-sm text-zinc-400">{error || "Loading posters…"}</p>
             </div>
           )}
           <div className="absolute inset-x-0 bottom-3 z-10 flex justify-center gap-1.5">
@@ -385,11 +402,12 @@ function Home() {
         {error ? <p className="px-4 pt-4 text-sm text-zinc-400 md:px-8">{error}</p> : null}
         {!addons.length ? (
           <p className="px-4 pt-3 text-sm text-zinc-400 md:px-8">
-            Sign in with Stremio to bring your addons. Xperience fills these posters.
+            Home plays from your addons. Xperience is optional — paste its install link on the Addons page or in the search bar.
           </p>
         ) : null}
         {playNote ? <p className="px-4 pt-3 text-sm text-zinc-300 md:px-8">{playNote}</p> : null}
 
+        <div className="relative z-10 -mt-10">
         {watching.length ? (
           <section className="relative z-10 mt-4">
             <h2 className="px-4 text-base font-semibold text-white md:px-8">Continue Watching</h2>
@@ -463,6 +481,7 @@ function Home() {
         {sections.map((section) => (
           <Row key={section.id} id={section.id} title={section.title} items={section.items} onPreview={preview} />
         ))}
+        </div>
       </main>
     </Shell>
   );

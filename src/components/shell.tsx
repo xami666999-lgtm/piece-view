@@ -1,29 +1,36 @@
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { Blocks, Bookmark, Cast, ChevronLeft, Dices, Download, House, PanelLeft, Power, Search, Settings, Trophy } from "lucide-react";
+import { Bookmark, Cast, ChevronLeft, Download, House, Power, Search, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { desktop } from "@/lib/desktop";
 import { anilistViewer, readManifest } from "@/lib/media.functions";
-import { importStremioLibrary, XPERIENCE_PROFILE_ID, type StremioPull } from "@/lib/stremio.functions";
+import { importStremioLibrary, type StremioPull } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
-const rail = [
-  { to: "/discover", label: "Home", icon: House },
-  { to: "/search", label: "Search", icon: Search },
-  { to: "/shuffle", label: "Shuffle", icon: Dices },
-  { to: "/library", label: "Library", icon: Bookmark },
-  { to: "/sports", label: "Sports", icon: Trophy },
-  { to: "/downloads", label: "Downloads", icon: Download },
-  { to: "/settings/addons", label: "Addons", icon: Blocks },
-  { to: "/settings", label: "Settings", icon: Settings },
+const nav = [
+  { to: "/discover", label: "Home" },
+  { to: "/search", label: "Discover" },
+  { to: "/library", label: "Library" },
+  { to: "/calendar", label: "Calendar" },
+  { to: "/sports", label: "Sports" },
+  { to: "/settings/addons", label: "Addons" },
+  { to: "/settings", label: "Settings" },
 ] as const;
 
 const dock = [
   { to: "/discover", label: "Home", icon: House },
   { to: "/library", label: "Library", icon: Bookmark },
   { to: "/downloads", label: "Downloads", icon: Download },
-  { to: "/search", label: "Search", icon: Search },
+  { to: "/search", label: "Discover", icon: Search },
   { to: "/remote", label: "Remote", icon: Cast },
 ] as const;
+
+function addonLink(text: string) {
+  let value = text.trim();
+  if (value.startsWith("stremio://")) value = `https://${value.slice("stremio://".length)}`;
+  if (!/^https?:\/\//i.test(value)) return "";
+  if (/manifest\.json|\/manifest\/|xperience-app\.com/i.test(value)) return value;
+  return "";
+}
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -31,8 +38,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const profile = usePiece((s) => s.profile);
   const stremio = usePiece((s) => s.stremio);
-  const xperience = usePiece((s) => s.xperience);
-  const addons = usePiece((s) => s.addons);
   const ready = usePiece((s) => s.ready);
   const posterScale = usePiece((s) => s.posterScale);
   const setReady = usePiece((s) => s.setReady);
@@ -42,8 +47,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [update, setUpdate] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
-  const [railOpen, setRailOpen] = useState(false);
   const [railQuery, setRailQuery] = useState("");
+  const [pasteNote, setPasteNote] = useState("");
   const watching = path.startsWith("/watch/");
 
   useEffect(() => {
@@ -88,18 +93,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
       .then((pull) => {
         if (cancel) return;
         usePiece.getState().importStremio(pull, "sync");
-        const saved = usePiece.getState().xperience;
-        const found = pull.addons.find((addon) => addon.manifestUrl.toLowerCase().includes(XPERIENCE_PROFILE_ID));
-        if (!saved?.manifestUrl && found) {
+        const found = pull.addons.find((addon) => addon.base.includes("xperience-app.com") || addon.manifestUrl.includes("xperience-app.com"));
+        if (found && !usePiece.getState().xperience?.manifestUrl) {
           usePiece.getState().setXperience({ manifestUrl: found.manifestUrl });
-          return;
         }
-        if (!saved?.manifestUrl) return;
-        const have = usePiece.getState().addons.some((addon) => addon.manifestUrl === saved.manifestUrl);
-        if (have) return;
-        void readManifest({ data: { url: saved.manifestUrl } })
-          .then((info) => usePiece.getState().addAddon(info))
-          .catch(() => undefined);
       })
       .catch(() => undefined);
     return () => {
@@ -108,7 +105,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [ready, stremio?.authKey, stremio?.email]);
 
   if (!ready) return <div className="min-h-screen bg-black" />;
-  if (!stremio?.authKey || !xperience?.manifestUrl) {
+  if (!stremio?.authKey) {
     return (
       <>
         <AnilistGate />
@@ -131,94 +128,66 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </>
     );
   }
-  const browsing = path === "/discover" || path.startsWith("/title/") || path.startsWith("/watch/") || path.startsWith("/search") || path.startsWith("/person/");
-  if (!addons.length && !browsing && !path.startsWith("/settings") && path !== "/downloads" && path !== "/sports") {
-    return (
-      <main className="grid min-h-screen place-items-center bg-black px-6 text-center text-white">
-        <div className="max-w-md">
-          <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
-          <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Add an addon</h1>
-          <p className="mt-3 text-sm leading-relaxed text-zinc-400">
-            Nothing from the catalogs shows until a Stremio addon is installed.
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <Link to="/settings/addons" className="inline-flex h-11 items-center rounded-xl bg-white px-5 text-sm font-semibold text-black">
-              Open addons
-            </Link>
-            <Link to="/sports" className="inline-flex h-11 items-center rounded-xl border border-white/20 px-5 text-sm font-semibold text-white">
-              Sports schedule
-            </Link>
-          </div>
-        </div>
-      </main>
-    );
-  }
-
   return (
     <div className="min-h-screen bg-bg text-fg" style={{ ["--poster-scale" as string]: String(posterScale) }}>
-      <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-white/10 bg-black/80 py-4 backdrop-blur-md md:flex ${watching ? "!hidden" : ""} ${railOpen ? "w-56" : "w-[4.75rem]"}`}>
-        <div className="mx-2 mb-3 flex items-center gap-2 px-1">
-          <Link to="/settings/profile" className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
-            <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-surface text-xs text-fg">
-              <Avatar profile={profile} />
-            </span>
-            {railOpen ? <span className="truncate text-sm text-fg">{profile?.name || "Profile"}</span> : null}
-          </Link>
-        </div>
-        <button
-          type="button"
-          onClick={() => setRailOpen((open) => !open)}
-          aria-label={railOpen ? "Collapse menu" : "Expand menu"}
-          className="mx-2 mb-2 flex h-11 items-center gap-3 overflow-hidden rounded-xl px-3 text-sm text-zinc-300"
-        >
-          <PanelLeft size={18} strokeWidth={1.75} />
-          {railOpen ? <span>Hide</span> : null}
-        </button>
-        {railOpen ? (
-          <form
-            className="mx-3 mb-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const next = railQuery.trim();
-              if (!next) {
-                void navigate({ to: "/search" });
-                return;
-              }
-              sessionStorage.setItem("pv:q", next);
-              void navigate({ to: "/search" });
-            }}
-          >
-            <label className="flex h-10 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3">
-              <Search size={15} className="text-zinc-400" />
-              <input
-                value={railQuery}
-                onChange={(event) => setRailQuery(event.target.value)}
-                placeholder="Search"
-                className="w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-500"
-              />
-            </label>
-          </form>
-        ) : null}
-        <nav className="flex flex-1 flex-col gap-1 px-2">
-          {rail.map((item) => (
-            <RailLink key={item.to} {...item} active={path === item.to} open={railOpen} />
+      <header className={`fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 bg-gradient-to-b from-black via-black/80 to-transparent px-3 md:px-6 ${watching ? "hidden" : ""}`}>
+        <Link to="/discover" className="brand shrink-0 text-[1.35rem] leading-none text-[#e50914]">
+          PIECE VIEW
+        </Link>
+        <nav className="no-scrollbar hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto md:flex">
+          {nav.map((item) => (
+            <TopLink key={item.to} to={item.to} label={item.label} active={path === item.to || (item.to !== "/settings" && path.startsWith(item.to))} />
           ))}
         </nav>
-        <button
-          type="button"
-          onClick={() => void desktop()?.quit?.()}
-          className="mx-2 flex items-center gap-3 overflow-hidden rounded-xl px-3 py-2 text-sm text-zinc-400"
+        <form
+          className="ml-auto flex min-w-0 flex-1 items-center md:max-w-xs md:flex-none"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const next = railQuery.trim();
+            if (!next) {
+              void navigate({ to: "/search" });
+              return;
+            }
+            const link = addonLink(next);
+            if (link) {
+              setPasteNote("Adding addon…");
+              void readManifest({ data: { url: link } })
+                .then((info) => {
+                  usePiece.getState().addAddon(info);
+                  if (info.base.includes("xperience-app.com") || info.manifestUrl.includes("xperience-app.com")) {
+                    usePiece.getState().setXperience({ manifestUrl: info.manifestUrl });
+                  }
+                  setRailQuery("");
+                  setPasteNote(`${info.name} added.`);
+                  void navigate({ to: "/discover" });
+                })
+                .catch((err: unknown) => setPasteNote(err instanceof Error ? err.message : "That link did not install."));
+              return;
+            }
+            sessionStorage.setItem("pv:q", next);
+            void navigate({ to: "/search" });
+          }}
         >
-          <Power size={18} />
-          {railOpen ? <span>Exit</span> : null}
+          <label className="flex h-9 w-full items-center gap-2 rounded-full border border-white/10 bg-white/10 px-3">
+            <Search size={14} className="shrink-0 text-zinc-400" />
+            <input
+              value={railQuery}
+              onChange={(event) => setRailQuery(event.target.value)}
+              placeholder="Search or paste link"
+              className="w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-500"
+            />
+          </label>
+        </form>
+        <Link to="/settings/profile" aria-label="Profile" className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-white/15 text-xs text-white">
+          <Avatar profile={profile} />
+        </Link>
+        <button type="button" aria-label="Exit" onClick={() => void desktop()?.quit?.()} className="hidden h-8 w-8 shrink-0 place-items-center text-zinc-400 md:grid">
+          <Power size={16} />
         </button>
-      </aside>
+      </header>
+      {pasteNote && !watching ? <p className="fixed top-14 right-4 z-40 max-w-xs rounded-lg bg-black/90 px-3 py-2 text-xs text-white">{pasteNote}</p> : null}
 
-      <Link to="/settings" aria-label="Settings" className={`fixed top-3 left-3 z-30 grid h-10 w-10 place-items-center rounded-full bg-bg/70 text-fg md:hidden ${watching ? "hidden" : ""}`}>
-        <Settings size={18} />
-      </Link>
-
-      <div className={watching ? "" : railOpen ? "md:pl-56" : "md:pl-[4.75rem]"}>{children}</div>
+      <div className={watching ? "" : "pt-14"}>{children}</div>
       {update ? (
         <div className="fixed top-3 right-3 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
           <span className="font-semibold">{updateStatus === "downloading" ? `Downloading ${update}…` : updateStatus === "installing" ? `Installing ${update}…` : `Update ${update} ready`}</span>
@@ -279,28 +248,22 @@ function Avatar({ profile }: { profile: { name: string; avatar?: string } | null
   return <span>{profile?.name?.slice(0, 1).toUpperCase() || "P"}</span>;
 }
 
-function RailLink({
+function TopLink({
   to,
   label,
-  icon: Icon,
   active,
-  open,
 }: {
-  to: "/discover" | "/search" | "/shuffle" | "/library" | "/sports" | "/downloads" | "/settings" | "/settings/addons";
+  to: (typeof nav)[number]["to"];
   label: string;
-  icon: typeof House;
   active: boolean;
-  open: boolean;
 }) {
   return (
     <Link
       to={to}
-      aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`flex h-11 items-center gap-3 overflow-hidden rounded-xl px-3 text-sm ${active ? "bg-accent text-[#04150c]" : "text-zinc-100"}`}
+      className={`shrink-0 px-2.5 py-1 text-sm ${active ? "border-b-2 border-[#e50914] font-semibold text-white" : "text-zinc-300"}`}
     >
-      <Icon size={18} strokeWidth={1.75} />
-      {open ? <span className="truncate">{label}</span> : null}
+      {label}
     </Link>
   );
 }
@@ -321,7 +284,7 @@ function DockLink({
       to={to}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`grid h-11 w-11 place-items-center rounded-full ${active ? "bg-accent text-[#04150c]" : "text-fg"}`}
+      className={`grid h-11 w-11 place-items-center rounded-full ${active ? "bg-[#e50914] text-white" : "text-fg"}`}
     >
       <Icon size={20} strokeWidth={1.75} />
     </Link>
@@ -337,43 +300,19 @@ function AnilistGate() {
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState(stremio?.email || "");
   const [password, setPassword] = useState("");
-  const [manifestPaste, setManifestPaste] = useState("");
   const [stremioBusy, setStremioBusy] = useState(false);
   const [tokenPaste, setTokenPaste] = useState("");
   const [phone, setPhone] = useState(false);
   const inApp = Boolean(desktop()?.anilistOAuth);
   useEffect(() => setPhone(Boolean(nativeAnilist())), []);
 
-  async function attachManifest(manifestUrl: string) {
-    const info = await readManifest({ data: { url: manifestUrl.trim() } });
-    if (!info.manifestUrl.toLowerCase().includes(XPERIENCE_PROFILE_ID)) {
-      throw new Error("That link is not the saved Xperience profile.");
-    }
-    usePiece.getState().addAddon(info);
-    usePiece.getState().setXperience({ manifestUrl: info.manifestUrl });
-  }
-
   function keepStremio(pull: StremioPull) {
     const name = (pull.email.split("@")[0] || "Stremio").slice(0, 40);
-    importStremio(pull, "replace");
+    importStremio(pull, pull.partial ? "sync" : "replace");
     setStremio({ email: pull.email, authKey: pull.authKey });
     setProfile({ name });
-    const found = pull.addons?.find((addon) => addon.manifestUrl.toLowerCase().includes(XPERIENCE_PROFILE_ID));
-    if (!found) return false;
-    usePiece.getState().setXperience({ manifestUrl: found.manifestUrl });
-    return true;
-  }
-
-  async function openXperience() {
-    const desk = desktop();
-    const native = nativeAnilist();
-    const opened = desk?.xperienceSignIn
-      ? await desk.xperienceSignIn()
-      : native?.connectXperience
-        ? await native.connectXperience()
-        : null;
-    if (!opened?.manifestUrl) throw new Error("Xperience window closed. Paste the install link from that profile.");
-    await attachManifest(opened.manifestUrl);
+    const found = pull.addons?.find((addon) => addon.base.includes("xperience-app.com") || addon.manifestUrl.includes("xperience-app.com"));
+    if (found) usePiece.getState().setXperience({ manifestUrl: found.manifestUrl });
   }
 
   async function finish(token: string) {
@@ -428,15 +367,8 @@ function AnilistGate() {
     setNote("");
     try {
       const pull = await importStremioLibrary({ data: { email, password } });
-      const ready = keepStremio(pull);
+      keepStremio(pull);
       setPassword("");
-      if (ready) {
-        setNote("");
-        return;
-      }
-      setNote("Stremio is saved. Opening Xperience for posters and home rows.");
-      await openXperience();
-      setNote("");
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Sign-in failed.");
     } finally {
@@ -463,55 +395,11 @@ function AnilistGate() {
         <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in</h1>
         <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-          Stremio is saved first: library, continue watching, and the addons on that account. Xperience then fills the home posters and banners.
+          Sign in with the Stremio email and password. Library, continue watching, and the addons on that account open the app. Xperience is just another addon — paste its install link later.
         </p>
-        {stremio?.authKey ? (
-          <div className="mt-6">
-            <p className="text-sm font-semibold">Xperience posters</p>
-            <p className="mt-1 text-sm text-zinc-400">Stremio is already connected{stremio.email ? ` as ${stremio.email}` : ""}. Open the saved profile, or paste its install link.</p>
-            <button
-              type="button"
-              disabled={stremioBusy}
-              onClick={() => {
-                setStremioBusy(true);
-                setNote("");
-                void openXperience()
-                  .then(() => setNote(""))
-                  .catch((err: unknown) => setNote(err instanceof Error ? err.message : "Xperience did not connect."))
-                  .finally(() => setStremioBusy(false));
-              }}
-              className="mt-3 h-11 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60"
-            >
-              {stremioBusy ? "Waiting for Xperience…" : "Open Xperience"}
-            </button>
-            <form
-              className="mt-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!manifestPaste.trim()) return;
-                setStremioBusy(true);
-                setNote("");
-                void attachManifest(manifestPaste)
-                  .then(() => setNote(""))
-                  .catch((err: unknown) => setNote(err instanceof Error ? err.message : "That install link did not work."))
-                  .finally(() => setStremioBusy(false));
-              }}
-            >
-              <input
-                value={manifestPaste}
-                onChange={(event) => setManifestPaste(event.target.value)}
-                placeholder="https://xperience-app.com/manifest/…/manifest.json"
-                className="h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
-              />
-              <button disabled={stremioBusy || !manifestPaste.trim()} className="mt-2 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
-                Use install link
-              </button>
-            </form>
-          </div>
-        ) : (
         <form onSubmit={(event) => void connectStremio(event)} className="mt-6">
-          <p className="text-sm font-semibold">Stremio, then Xperience</p>
-          <p className="mt-1 text-sm text-zinc-400">Email and password stay inside Piece View. The account’s addons, library, and continue watching replace whatever was on this device.</p>
+          <p className="text-sm font-semibold">Stremio</p>
+          <p className="mt-1 text-sm text-zinc-400">The password is not saved. This device keeps the account key so you stay signed in.</p>
           <input
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -527,11 +415,10 @@ function AnilistGate() {
             autoComplete="current-password"
             className="mt-2 h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
           />
-          <button disabled={stremioBusy} className="mt-3 h-11 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
+          <button disabled={stremioBusy} className="mt-3 h-11 w-full rounded-xl bg-[#e50914] text-sm font-semibold text-white disabled:opacity-60">
             {stremioBusy ? "Connecting…" : "Sign in"}
           </button>
         </form>
-        )}
         <form onSubmit={(event) => void (inApp || phone ? connectOAuth(event) : connectToken(event))} className="mt-8 border-t border-white/10 pt-6">
           <p className="text-sm font-semibold">AniList, optional</p>
           {inApp || phone ? (

@@ -44,8 +44,11 @@ function AddonsPage() {
     try {
       const next = await readManifest({ data: { url: raw } });
       addAddon(next);
+      if (next.base.includes("xperience-app.com") || next.manifestUrl.includes("xperience-app.com")) {
+        usePiece.getState().setXperience({ manifestUrl: next.manifestUrl });
+      }
       setUrl("");
-      setNote(`${next.name} is installed. Home can load now.`);
+      setNote(`${next.name} is installed. Home can use it now.`);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not install that addon.");
     } finally {
@@ -61,8 +64,7 @@ function AddonsPage() {
         </Link>
         <h1 className="mt-3 text-2xl font-semibold text-fg">Addons</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          Paste a Stremio manifest link. A full address or one ending in manifest.json both work. Home stays empty until
-          this list has something in it. Movies and shows then use IMDb artwork and ratings.
+          Paste a Stremio manifest or an Xperience install link. Xperience is an addon, not a second login. Playback still uses whatever streams your addons return.
         </p>
         <label className="mt-5 block text-sm text-muted">
           Manifest URL

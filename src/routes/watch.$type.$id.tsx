@@ -1,10 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Captions, Pause, Play } from "lucide-react";
+import { Captions, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, SlidersHorizontal, Users, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
 import { loadSegments, loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
 import { langHit, langName } from "@/lib/markers";
-import { onParty, partyCode, partyPeers, sendParty } from "@/lib/party";
+import { joinParty, leaveParty, onParty, partyCode, partyPeers, sendParty } from "@/lib/party";
 import { arabicFonts, latinFonts, playAddons, usePiece } from "@/lib/store";
 import type { Episode, Kind, SubtitleHit } from "@/lib/types";
 
@@ -45,7 +45,15 @@ function WatchPage() {
   const [line, setLine] = useState("");
   const [line2, setLine2] = useState("");
   const [failNote, setFailNote] = useState("");
-  const [panel, setPanel] = useState<"subs" | "style" | null>(null);
+  const [panel, setPanel] = useState<"subs" | "style" | "picture" | "party" | null>(null);
+  const [fit, setFit] = useState(100);
+  const [soundMode, setSoundMode] = useState<"normal" | "dialogue" | "night">("normal");
+  const [partyName, setPartyName] = useState("");
+  const [partyInput, setPartyInput] = useState("");
+  const [partyNote, setPartyNote] = useState("");
+  const audioRef = useRef<{ filter: BiquadFilterNode; comp: DynamicsCompressorNode; gain: GainNode; ctx: AudioContext } | null>(null);
+  const [rate, setRate] = useState(1);
+  const [volume, setVolume] = useState(1);
   const [hover, setHover] = useState<{ time: number; x: number } | null>(null);
   const [played, setPlayed] = useState(0);
   const [showSkip, setShowSkip] = useState(false);
@@ -176,6 +184,25 @@ function WatchPage() {
       dead = true;
       hls?.destroy();
     };
+  }, [payload?.url]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem("pv:tune") || "{}") as { volume?: number; rate?: number };
+      if (typeof saved.volume === "number") {
+        const next = Math.min(1, Math.max(0, saved.volume));
+        video.volume = next;
+        setVolume(next);
+      }
+      if (typeof saved.rate === "number" && saved.rate >= 0.5 && saved.rate <= 2) {
+        video.playbackRate = saved.rate;
+        setRate(saved.rate);
+      }
+    } catch {
+      /* ignore a bad saved setting */
+    }
   }, [payload?.url]);
 
   useEffect(() => {
@@ -429,6 +456,52 @@ function WatchPage() {
     setPayload({ ...payload, url, alts: rest });
   }
 
+  function skipBy(delta: number) {
+    const video = videoRef.current;
+    if (!video) return;
+    const end = Number.isFinite(video.duration) ? video.duration : video.currentTime + delta;
+    video.currentTime = Math.max(0, Math.min(end, video.currentTime + delta));
+  }
+
+  function tune(mode: "normal" | "dialogue" | "night") {
+    const video = videoRef.current;
+    if (!video) return;
+    setSoundMode(mode);
+    if (!audioRef.current) {
+      const ctx = new AudioContext();
+      const source = ctx.createMediaElementSource(video);
+      const filter = ctx.createBiquadFilter();
+      filter.type = "peaking";
+      filter.frequency.value = 2800;
+      filter.Q.value = 0.8;
+      const comp = ctx.createDynamicsCompressor();
+      const gain = ctx.createGain();
+      source.connect(filter);
+      filter.connect(comp);
+      comp.connect(gain);
+      gain.connect(ctx.destination);
+      audioRef.current = { filter, comp, gain, ctx };
+    }
+    const { filter, comp, gain, ctx } = audioRef.current;
+    void ctx.resume();
+    if (mode === "dialogue") {
+      filter.gain.value = 7;
+      comp.threshold.value = -18;
+      comp.ratio.value = 2;
+      gain.gain.value = 1.05;
+    } else if (mode === "night") {
+      filter.gain.value = 3;
+      comp.threshold.value = -28;
+      comp.ratio.value = 8;
+      gain.gain.value = 0.65;
+    } else {
+      filter.gain.value = 0;
+      comp.threshold.value = 0;
+      comp.ratio.value = 1;
+      gain.gain.value = 1;
+    }
+  }
+
   function onScrub(clientX: number, bar: HTMLElement) {
     const video = videoRef.current;
     if (!video?.duration) return;
@@ -439,6 +512,34 @@ function WatchPage() {
     const preview = previewRef.current;
     if (preview && payload && !payload.url.includes(".m3u8")) preview.currentTime = time;
   }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
+      const video = videoRef.current;
+      if (!video || !payload) return;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        video.currentTime = Math.max(0, video.currentTime - 10);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        const end = Number.isFinite(video.duration) ? video.duration : video.currentTime + 10;
+        video.currentTime = Math.min(end, video.currentTime + 10);
+      } else if (event.key === " ") {
+        event.preventDefault();
+        if (video.paused) void video.play();
+        else video.pause();
+      } else if (event.key === "f") {
+        if (document.fullscreenElement) void document.exitFullscreen();
+        else void video.requestFullscreen?.();
+      } else if (event.key === "Escape" && !document.fullscreenElement) {
+        void navigate({ to: "/title/$type/$id", params: { type: type as Kind, id } });
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [payload, navigate, type, id]);
 
   const arabic = /[\u0600-\u06FF]/.test(line);
 
@@ -458,7 +559,7 @@ function WatchPage() {
         ) : (
           <div>
             <div className="fixed inset-0 z-40 bg-black" onMouseMove={poke} onPointerDown={poke}>
-              <video ref={videoRef} playsInline className="h-full w-full bg-black object-contain" onPlay={() => { setPaused(false); poke(); }} onPause={() => {
+              <video ref={videoRef} playsInline className="h-full w-full bg-black" style={{ objectFit: fit > 100 ? "cover" : "contain", transform: fit > 100 ? `scale(${fit / 100})` : undefined }} onPlay={() => { setPaused(false); poke(); }} onPause={() => {
                 setPaused(true);
                 setChrome(true);
                 persist(true);
@@ -508,9 +609,9 @@ function WatchPage() {
                 </div>
               ) : null}
               <div className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black via-black/90 to-transparent px-4 pt-8 pb-4 transition-opacity md:px-6 ${chrome || panel ? "opacity-100" : "pointer-events-none opacity-0"}`}>
-                <div className="mb-1 flex items-center justify-between text-xs tabular-nums text-white/80">
-                  <span>{format(hover?.time ?? now)}</span>
-                  <span>{total ? format(total) : ""}</span>
+                <div className="mb-1 flex items-center justify-between text-xs tabular-nums text-white/90">
+                  <span>{clock(hover?.time ?? now)}</span>
+                  <span>{total ? clock(Math.max(0, total - (hover?.time ?? now)), true) : ""}</span>
                 </div>
                 <div
                   className="group h-4 cursor-pointer"
@@ -523,20 +624,84 @@ function WatchPage() {
                     e.currentTarget.releasePointerCapture?.(e.pointerId);
                   }}
                 >
-                  <div className="mt-1.5 h-1 rounded-full bg-white/25">
-                    <div className="h-full rounded-full bg-white" style={{ width: `${played}%` }} />
+                  <div className="relative mt-1.5 h-[3px] rounded-full bg-white/30">
+                    <div className="absolute inset-y-0 left-0 rounded-full bg-[#e50914]" style={{ width: `${played}%` }} />
+                    <span className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-[#e50914]" style={{ left: `calc(${played}% - 6px)` }} />
                   </div>
                 </div>
                 <div className="mt-2 flex items-center gap-2">
-                  <button type="button" aria-label={paused ? "Play" : "Pause"} onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) void v.play(); else v.pause(); }} className="grid h-10 w-10 place-items-center rounded-full bg-white text-black">
-                    {paused ? <Play size={18} fill="currentColor" /> : <Pause size={18} fill="currentColor" />}
+                  <button type="button" aria-label={paused ? "Play" : "Pause"} onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) void v.play(); else v.pause(); }} className="grid h-10 w-10 place-items-center text-white">
+                    {paused ? <Play size={22} fill="currentColor" /> : <Pause size={22} fill="currentColor" />}
                   </button>
-                  <span className="min-w-0 flex-1 truncate text-sm text-white">{payload.name}{payload.episodeTitle ? ` · S${payload.season} E${payload.episode}` : ""}</span>
-                  <button type="button" aria-label="Subtitles" onClick={() => setPanel(panel === "subs" ? null : "subs")} className="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-white">
+                  <button type="button" aria-label="Back 10 seconds" onClick={() => skipBy(-10)} className="grid h-10 w-10 place-items-center text-white">
+                    <RotateCcw size={18} />
+                  </button>
+                  <button type="button" aria-label="Forward 10 seconds" onClick={() => skipBy(10)} className="grid h-10 w-10 place-items-center text-white">
+                    <RotateCw size={18} />
+                  </button>
+                  <label className="hidden items-center gap-1 text-white sm:flex">
+                    <Volume2 size={16} />
+                    <input
+                      aria-label="Volume"
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={volume}
+                      onChange={(event) => {
+                        const next = Number(event.target.value);
+                        setVolume(next);
+                        const video = videoRef.current;
+                        if (video) video.volume = next;
+                        try {
+                          const prev = JSON.parse(localStorage.getItem("pv:tune") || "{}") as { rate?: number };
+                          localStorage.setItem("pv:tune", JSON.stringify({ ...prev, volume: next }));
+                        } catch {
+                          /* ignore */
+                        }
+                      }}
+                      className="w-16 accent-[#e50914]"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    aria-label="Playback speed"
+                    onClick={() => {
+                      const steps = [0.75, 1, 1.25, 1.5, 2];
+                      const next = steps[(steps.indexOf(rate) + 1) % steps.length] || 1;
+                      setRate(next);
+                      const video = videoRef.current;
+                      if (video) video.playbackRate = next;
+                      try {
+                        const prev = JSON.parse(localStorage.getItem("pv:tune") || "{}") as { volume?: number };
+                        localStorage.setItem("pv:tune", JSON.stringify({ ...prev, rate: next }));
+                      } catch {
+                        /* ignore */
+                      }
+                    }}
+                    className="h-10 min-w-10 rounded-md px-1 text-sm text-white"
+                  >
+                    {rate}x
+                  </button>
+                  <span className="min-w-0 flex-1 truncate text-center text-sm text-white">{payload.name}{payload.episodeTitle ? ` · S${payload.season} E${payload.episode}` : ""}</span>
+                  <button type="button" aria-label="Picture and sound" onClick={() => setPanel(panel === "picture" ? null : "picture")} className="grid h-10 w-10 place-items-center text-white">
+                    <SlidersHorizontal size={18} />
+                  </button>
+                  <button type="button" aria-label="Watch party" onClick={() => setPanel(panel === "party" ? null : "party")} className="grid h-10 w-10 place-items-center text-white">
+                    <Users size={18} />
+                  </button>
+                  <button type="button" aria-label="Subtitles" onClick={() => setPanel(panel === "subs" ? null : "subs")} className="grid h-10 w-10 place-items-center text-white">
                     <Captions size={18} />
                   </button>
-                  <button type="button" onClick={() => setPanel(panel === "style" ? null : "style")} className="h-10 rounded-full bg-white/15 px-3 text-sm text-white">Style</button>
-                  <button type="button" onClick={() => void translateNow()} className="hidden h-10 rounded-full bg-white/15 px-3 text-sm text-white sm:inline-flex">Translate</button>
+                  <button type="button" aria-label="Picture in picture" onClick={() => {
+                    const video = videoRef.current;
+                    if (!video) return;
+                    if (document.pictureInPictureElement) void document.exitPictureInPicture();
+                    else void video.requestPictureInPicture?.();
+                  }} className="grid h-10 w-10 place-items-center text-white">
+                    <PictureInPicture2 size={18} />
+                  </button>
+                  <button type="button" onClick={() => setPanel(panel === "style" ? null : "style")} className="hidden h-10 rounded-full bg-white/15 px-3 text-sm text-white sm:inline-flex">Style</button>
                 </div>
                 {payload.chapters?.length ? (
                   <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">
@@ -589,6 +754,74 @@ function WatchPage() {
                 </label>
               </div>
             ) : null}
+            {panel === "picture" ? (
+              <div className="fixed inset-x-4 bottom-36 z-50 rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-white md:inset-x-auto md:right-6 md:w-80">
+                <p className="text-xs font-semibold tracking-wide text-[#e50914]">PICTURE</p>
+                <p className="mt-2 text-xs text-zinc-400">Zoom crops the black bars. 100% shows the whole frame.</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {[100, 110, 125, 133].map((value) => (
+                    <button key={value} type="button" onClick={() => setFit(value)} className={`h-9 rounded-full px-3 ${fit === value ? "bg-white text-black" : "bg-white/10"}`}>
+                      {value === 100 ? "Off" : `${value}%`}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-4 text-xs font-semibold tracking-wide text-[#e50914]">SOUND</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(["normal", "dialogue", "night"] as const).map((mode) => (
+                    <button key={mode} type="button" onClick={() => tune(mode)} className={`h-9 rounded-full px-3 capitalize ${soundMode === mode ? "bg-white text-black" : "bg-white/10"}`}>
+                      {mode === "dialogue" ? "Dialogue boost" : mode === "night" ? "Night mode" : "Normal"}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-zinc-500">
+                  {soundMode === "dialogue" ? "Raises voices and softens loud peaks." : soundMode === "night" ? "Keeps loud moments down." : "Leaves the stream as it arrives."}
+                </p>
+                <p className="mt-3 text-xs text-zinc-500">Subtitle sync is under Style. A second subtitle is the 2 button in Subtitles.</p>
+              </div>
+            ) : null}
+            {panel === "party" ? (
+              <div className="fixed inset-x-4 bottom-36 z-50 rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-white md:inset-x-auto md:right-6 md:w-80">
+                <p className="text-xs font-semibold tracking-wide text-[#e50914]">WATCH PARTY</p>
+                <p className="mt-1 text-base font-semibold">Watch together</p>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">Everyone plays from their own addons. Links and keys stay on this device.</p>
+                <input value={partyName} onChange={(event) => setPartyName(event.target.value)} placeholder="Your name" className="mt-3 h-10 w-full rounded-lg border border-white/15 bg-black px-3 outline-none" />
+                <button
+                  type="button"
+                  className="mt-2 h-10 w-full rounded-lg bg-[#e50914] font-semibold"
+                  onClick={() => {
+                    const code = Math.random().toString(36).slice(2, 8);
+                    void joinParty(code, partyName || "Guest")
+                      .then((clean) => {
+                        setPartyInput(clean);
+                        setPartyNote(`Party ${clean}. Friends join with that code.`);
+                      })
+                      .catch((err: unknown) => setPartyNote(err instanceof Error ? err.message : "Could not start the party."));
+                  }}
+                >
+                  Start a party
+                </button>
+                <div className="mt-3 flex gap-2">
+                  <input value={partyInput} onChange={(event) => setPartyInput(event.target.value)} placeholder="Code" className="h-10 min-w-0 flex-1 rounded-lg border border-white/15 bg-black px-3 uppercase outline-none" />
+                  <button
+                    type="button"
+                    className="h-10 rounded-lg bg-white px-3 font-semibold text-black"
+                    onClick={() => {
+                      void joinParty(partyInput, partyName || "Guest")
+                        .then((clean) => setPartyNote(`Joined ${clean}.`))
+                        .catch((err: unknown) => setPartyNote(err instanceof Error ? err.message : "Could not join."));
+                    }}
+                  >
+                    Join
+                  </button>
+                </div>
+                {partyNote ? <p className="mt-2 text-xs text-zinc-300">{partyNote}</p> : null}
+                {partyCode() ? (
+                  <button type="button" className="mt-2 text-xs text-zinc-400" onClick={() => { leaveParty(); setPartyNote("Left the party."); }}>
+                    Leave
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         )}
       </main>
@@ -617,6 +850,15 @@ function stampBack(seconds: number) {
   const s = Math.floor((ms % 60000) / 1000);
   const milli = ms % 1000;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(milli).padStart(3, "0")}`;
+}
+
+function clock(seconds: number, remaining = false) {
+  const s = Math.max(0, Math.floor(seconds || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const body = h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
+  return remaining ? `-${body}` : body;
 }
 
 function format(seconds: number) {

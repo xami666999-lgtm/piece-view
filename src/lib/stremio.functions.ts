@@ -17,6 +17,7 @@ export type StremioPull = {
   library: Title[];
   progress: StremioProgress[];
   addons: AddonInfo[];
+  partial?: boolean;
 };
 
 function kindOf(type: string): Kind | null {
@@ -190,13 +191,19 @@ export const importStremioLibrary = createServerFn({ method: "POST" })
       account = result?.user?.email || email;
     }
     if (authKey.length < 8 || authKey.length > 2000 || /\s/.test(authKey)) throw new Error("Stremio did not return a sign-in key.");
-    const libraryRaw = await stremioPost("datastoreGet", { authKey, collection: "libraryItem", all: true });
-    const mapped = mapLibrary(libraryRaw);
+    let mapped = { library: [] as Title[], progress: [] as StremioProgress[] };
+    let partial = false;
+    try {
+      mapped = mapLibrary(await stremioPost("datastoreGet", { authKey, collection: "libraryItem", all: true }));
+    } catch {
+      partial = true;
+    }
     let addons: AddonInfo[] = [];
     try {
       addons = mapAddons(await stremioPost("addonCollectionGet", { authKey, update: false }));
     } catch {
+      partial = true;
       addons = [];
     }
-    return { email: account, authKey, addons, ...mapped };
+    return { email: account, authKey, addons, partial, ...mapped };
   });

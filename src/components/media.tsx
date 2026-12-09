@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { useState, type ReactNode, type WheelEvent } from "react";
+import { Play, Plus } from "lucide-react";
+import { useRef, useState, type ReactNode, type WheelEvent } from "react";
+import { createPortal } from "react-dom";
 import type { Title } from "@/lib/types";
 import { kindLabel, usePiece } from "@/lib/store";
 
@@ -41,33 +43,124 @@ export function ImdbMark({ rating }: { rating?: string }) {
 export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item: Title) => void }) {
   const watchedMode = usePiece((s) => s.watchedMode);
   const done = usePiece((s) => s.progress.some((p) => p.id === item.id && p.duration > 60 && p.position / p.duration > 0.9));
+  const saved = usePiece((s) => s.library.some((row) => row.id === item.id && row.type === item.type));
+  const toggleLibrary = usePiece((s) => s.toggleLibrary);
   const [broken, setBroken] = useState(false);
+  const [box, setBox] = useState<DOMRect | null>(null);
+  const [showTrailer, setShowTrailer] = useState(false);
+  const closeTimer = useRef<number | null>(null);
+  const openTimer = useRef<number | null>(null);
   if (watchedMode === "hide" && done) return null;
+
+  function remember() {
+    try {
+      sessionStorage.setItem("pv:card", JSON.stringify(item));
+    } catch {
+      /* ignore quota */
+    }
+  }
+
+  function armOpen(target: HTMLElement) {
+    if (openTimer.current) window.clearTimeout(openTimer.current);
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    const rect = target.getBoundingClientRect();
+    openTimer.current = window.setTimeout(() => {
+      setBox(rect);
+      setShowTrailer(false);
+      if (item.trailer) window.setTimeout(() => setShowTrailer(true), 700);
+    }, 420);
+    onPreview?.(item);
+  }
+
+  function armClose() {
+    if (openTimer.current) window.clearTimeout(openTimer.current);
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => {
+      setBox(null);
+      setShowTrailer(false);
+    }, 160);
+  }
+
   return (
-    <Link
-      to="/title/$type/$id"
-      params={{ type: item.type, id: item.id }}
-      className={`block w-fit shrink-0 ${watchedMode === "dim" && done ? "opacity-40" : ""}`}
-      aria-label={item.name}
-      onMouseEnter={() => onPreview?.(item)}
-      onFocus={() => onPreview?.(item)}
-      onClick={() => {
-        try {
-          sessionStorage.setItem("pv:card", JSON.stringify(item));
-        } catch {
-          /* ignore quota */
-        }
-      }}
-    >
-      <span className="poster relative block bg-[#111]">
-        {item.poster && !broken ? (
-          <img src={item.poster} alt="" className="h-full w-full object-cover" onError={() => setBroken(true)} />
-        ) : (
-          <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
-        )}
-      </span>
-      <span className="mt-1 block max-w-[7.6rem] truncate text-xs text-zinc-200">{item.name}</span>
-    </Link>
+    <div className={`w-fit shrink-0 ${watchedMode === "dim" && done ? "opacity-40" : ""}`} onMouseEnter={(event) => armOpen(event.currentTarget)} onMouseLeave={armClose} onFocus={() => onPreview?.(item)}>
+      <Link
+        to="/title/$type/$id"
+        params={{ type: item.type, id: item.id }}
+        className="block"
+        aria-label={item.name}
+        onClick={remember}
+      >
+        <span className="poster relative block bg-[#111]">
+          {item.poster && !broken ? (
+            <img src={item.poster} alt="" className="h-full w-full object-cover" onError={() => setBroken(true)} />
+          ) : (
+            <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
+          )}
+          {item.imdbRating ? (
+            <span className="absolute top-1.5 right-1.5 rounded-[3px] bg-[#f5c518] px-1 py-0.5 text-[10px] leading-none font-black text-black">
+              IMDb {item.imdbRating}
+            </span>
+          ) : null}
+        </span>
+        <span className="mt-1 block max-w-[8.4rem] truncate text-xs text-zinc-200">{item.name}</span>
+      </Link>
+      {box && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="fixed z-50 w-[17.5rem] overflow-hidden rounded-xl bg-[#181818] text-white shadow-2xl"
+              style={{
+                top: Math.min(window.innerHeight - 280, Math.max(72, box.top - 36)),
+                left: Math.min(window.innerWidth - 292, Math.max(12, box.left - 28)),
+              }}
+              onMouseEnter={() => {
+                if (closeTimer.current) window.clearTimeout(closeTimer.current);
+              }}
+              onMouseLeave={armClose}
+            >
+              <div className="relative aspect-video bg-black">
+                {showTrailer && item.trailer && !item.trailer.startsWith("http") ? (
+                  <iframe title="" src={`https://www.youtube-nocookie.com/embed/${item.trailer}?autoplay=1&mute=1&controls=0&rel=0`} className="h-full w-full" allow="autoplay" />
+                ) : item.background || item.poster ? (
+                  <img src={item.background && item.background !== item.poster ? item.background : item.poster} alt="" className="h-full w-full object-cover" />
+                ) : null}
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#181818] to-transparent px-3 pt-8 pb-2">
+                  <p className="truncate text-sm font-semibold">{item.name}</p>
+                </div>
+              </div>
+              <div className="px-3 pt-2 pb-3">
+                <div className="flex items-center gap-2">
+                  <Link
+                    to="/title/$type/$id"
+                    params={{ type: item.type, id: item.id }}
+                    aria-label={`Play ${item.name}`}
+                    onClick={() => {
+                      remember();
+                      sessionStorage.setItem("pv:autoplay", `${item.type}:${item.id}`);
+                    }}
+                    className="grid h-9 w-9 place-items-center rounded-full bg-white text-black"
+                  >
+                    <Play size={16} fill="currentColor" />
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label={saved ? "Remove from list" : "Add to list"}
+                    onClick={() => toggleLibrary(item)}
+                    className="grid h-9 w-9 place-items-center rounded-full border border-white/30 text-white"
+                  >
+                    <Plus size={16} className={saved ? "rotate-45" : ""} />
+                  </button>
+                  <span className="ml-auto text-xs text-zinc-300">{item.imdbRating ? `${item.imdbRating} IMDb` : kindLabel(item.type)}</span>
+                </div>
+                <p className="mt-2 truncate text-xs text-zinc-300">
+                  {[item.year, item.runtime, kindLabel(item.type)].filter(Boolean).join(" · ")}
+                </p>
+                {item.genres?.length ? <p className="mt-1 truncate text-xs text-zinc-400">{item.genres.slice(0, 3).join(" · ")}</p> : null}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
   );
 }
 
@@ -164,7 +257,7 @@ export function ContinueCard({
         ) : null}
         <span className="absolute top-2 left-2 rounded-md bg-black/80 px-2 py-1 text-[12px] font-semibold text-white">{badge}</span>
         <span className="absolute inset-x-0 bottom-0 h-1 bg-white/25">
-          <span className="block h-full bg-white" style={{ width: `${pct}%` }} />
+          <span className="block h-full bg-[#e50914]" style={{ width: `${pct}%` }} />
         </span>
       </Link>
       <p className="mt-2 truncate text-sm font-semibold text-white">{name}</p>

@@ -12,9 +12,9 @@
   --color-chip-on: #f4f4f5;
   --color-chip-on-fg: #111111;
   --color-badge: #f5c518;
-  --color-accent: #2fde8a;
-  --font-sans: Manrope, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
-  --font-display: Manrope, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --color-accent: #e50914;
+  --font-sans: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-display: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --radius-card: 1rem;
 }
 
@@ -64,6 +64,11 @@
   }
 }
 
+.brand {
+  font-family: "Bebas Neue", Inter, sans-serif;
+  letter-spacing: 0.06em;
+}
+
 .no-scrollbar {
   scrollbar-width: none;
 }
@@ -73,13 +78,14 @@
 
 .hero {
   position: relative;
-  height: 46svh;
-  min-height: 16rem;
+  height: 62vh;
+  min-height: 20rem;
+  max-height: 38rem;
 }
 @media (min-width: 768px) {
   .hero {
-    height: 52vh;
-    min-height: 18rem;
+    height: 68vh;
+    min-height: 24rem;
   }
 }
 
@@ -95,7 +101,7 @@
 .poster {
   position: relative;
   aspect-ratio: 2 / 3;
-  width: calc(6.4rem * var(--poster-scale, 100) / 100);
+  width: calc(7.4rem * var(--poster-scale, 100) / 100);
   border-radius: 0.35rem;
   overflow: hidden;
   background: var(--color-surface);
@@ -103,7 +109,7 @@
 }
 @media (min-width: 768px) {
   .poster {
-    width: calc(7.6rem * var(--poster-scale, 100) / 100);
+    width: calc(8.6rem * var(--poster-scale, 100) / 100);
   }
 }
 @media (hover: hover) {
