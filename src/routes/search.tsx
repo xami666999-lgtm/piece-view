@@ -18,6 +18,7 @@ function SearchPage() {
   const [hits, setHits] = useState<Title[] | null>(null);
   const [grid, setGrid] = useState<Title[]>([]);
   const [kind, setKind] = useState<KindFilter>("all");
+  const [genre, setGenre] = useState("All");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const addons = usePiece((s) => s.addons);
@@ -86,10 +87,14 @@ function SearchPage() {
 
   const source = hits ?? grid;
   const shown = source.filter((item) => {
-    if (kind === "all") return true;
-    if (kind === "anime") return item.type === "anime" || (item.genres || []).some((genre) => /anime|animation/i.test(genre));
-    return item.type === kind;
+    if (kind === "anime" && !(item.type === "anime" || (item.genres || []).some((name) => /anime|animation/i.test(name)))) return false;
+    if (kind === "movie" || kind === "series") {
+      if (item.type !== kind) return false;
+    }
+    if (genre !== "All" && !(item.genres || []).some((name) => name.toLowerCase() === genre.toLowerCase())) return false;
+    return true;
   });
+  const genres = ["All", ...new Set(source.flatMap((item) => item.genres || []).filter(Boolean))].slice(0, 16);
 
   return (
     <Shell>
@@ -131,8 +136,19 @@ function SearchPage() {
             </button>
           ))}
         </div>
-        <h2 className="mt-6 text-2xl font-semibold text-white">{hits ? "Results" : "Discover"}</h2>
-        <p className="mt-1 text-sm text-zinc-400">{hits ? "From your addons and the public catalogs." : "Anime first, then movies and series."}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {genres.map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => setGenre(name)}
+              className={`h-8 rounded-full px-3 text-xs ${genre === name ? "bg-white font-semibold text-black" : "bg-white/10 text-white"}`}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        <h2 className="mt-6 text-2xl font-semibold tracking-tight text-white">{hits ? "Results" : "Discover"}</h2>
         {busy ? <p className="mt-4 text-sm text-zinc-400">Searching…</p> : null}
         {note ? <p className="mt-4 text-sm text-zinc-400">{note}</p> : null}
         <div className="poster-grid mt-4">

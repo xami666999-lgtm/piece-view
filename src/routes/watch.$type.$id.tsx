@@ -185,37 +185,51 @@ function WatchPage() {
       readNativeAudio(video);
       void video.play().catch(() => undefined);
     };
+    const origin = safeOrigin(url);
+    const bag = headers && Object.keys(headers).length ? headers : origin ? { Referer: origin } : undefined;
     void desktop()?.mediaHeaders?.([
-      { url, headers },
+      { url, headers: bag },
       ...(payload.alts || []).filter((item) => item.headers).map((item) => ({ url: item.url, headers: item.headers })),
-    ]);
-    if (url.includes(".m3u8") && video.canPlayType("application/vnd.apple.mpegurl") === "") {
-      void import("hls.js").then(({ default: Hls }) => {
-        if (dead) return;
-        if (Hls.isSupported()) {
-          const instance = new Hls();
-          instance.loadSource(url);
-          instance.attachMedia(video);
-          instance.on(Hls.Events.MANIFEST_PARSED, () => {
-            const tracks = instance.audioTracks || [];
-            setAudios(tracks.map((track, index) => ({ index, label: track.name || track.lang || `Audio ${index + 1}` })));
+    ]).finally(() => {
+      if (dead) return;
+      if (url.includes(".m3u8") && video.canPlayType("application/vnd.apple.mpegurl") === "") {
+        void import("hls.js").then(({ default: Hls }) => {
+          if (dead) return;
+          if (Hls.isSupported()) {
+            const instance = new Hls({
+              xhrSetup: (xhr) => {
+                const bag = headers || {};
+                for (const [key, value] of Object.entries(bag)) {
+                  try {
+                    xhr.setRequestHeader(key, value);
+                  } catch {
+                    /* the browser refuses a few header names */
+                  }
+                }
+              },
+            });
+            instance.loadSource(url);
+            instance.attachMedia(video);
+            instance.on(Hls.Events.MANIFEST_PARSED, () => {
+              const tracks = instance.audioTracks || [];
+              setAudios(tracks.map((track, index) => ({ index, label: track.name || track.lang || `Audio ${index + 1}` })));
+              start();
+            });
+            instance.on(Hls.Events.ERROR, (_event, data) => {
+              if (data?.fatal) failOver();
+            });
+            hls = instance;
+            hlsRef.current = instance;
+          } else {
+            video.src = url;
             start();
-          });
-          instance.on(Hls.Events.ERROR, (_event, data) => {
-            if (data?.fatal) failOver();
-          });
-          hls = instance;
-          hlsRef.current = instance;
-        } else {
-          video.src = url;
-          start();
-        }
-      });
-    } else {
-      video.src = url;
-      if (previewRef.current && !url.includes(".m3u8")) previewRef.current.src = url;
-      video.addEventListener("loadedmetadata", start, { once: true });
-    }
+          }
+        });
+      } else {
+        video.src = url;
+        video.addEventListener("loadedmetadata", start, { once: true });
+      }
+    });
     return () => {
       dead = true;
       hls?.destroy();
@@ -363,7 +377,7 @@ function WatchPage() {
   }
 
   function applyRate(value: number) {
-    const next = Math.min(3, Math.max(0.5, Math.round(value * 100) / 100));
+    const next = Math.min(3, Math.max(0.25, Math.round((Number.isFinite(value) ? value : 1) * 20) / 20));
     setRate(next);
     const video = videoRef.current;
     if (video) video.playbackRate = next;
@@ -679,7 +693,7 @@ function WatchPage() {
                 }
                 pushParty();
               }} onError={failOver} onTimeUpdate={tick} onEnded={() => { persist(true); if (autoNext) nextEpisode(); }} />
-              <video ref={previewRef} muted playsInline preload="metadata" className={`pointer-events-none absolute bottom-28 w-40 rounded-xl border border-line bg-bg ${hover == null || !chrome ? "hidden" : ""}`} style={{ left: `clamp(0.5rem, calc(${hover?.x ?? 0}% - 5rem), calc(100% - 10.5rem))` }} />
+              <video ref={previewRef} muted playsInline preload="none" className="hidden" />
               {line2 ? (
                 <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${style.position + 8}%`, fontSize: `${style.size / 110}rem`, color: "#f5d76e", fontFamily: `"${style.font}", "Segoe UI", sans-serif`, textShadow: "0 0 4px #000" }}>
                   {line2}
@@ -693,24 +707,11 @@ function WatchPage() {
               <button type="button" aria-label="Back" onClick={() => navigate({ to: "/title/$type/$id", params: { type: type as Kind, id } })} className={`absolute top-3 left-3 z-30 grid h-10 w-10 place-items-center text-white ${chrome || panel ? "opacity-100" : "opacity-0"}`}>
                 <ChevronLeft size={28} />
               </button>
-              <div className={`absolute top-3 right-3 z-30 flex items-center gap-2 text-white ${chrome || panel ? "opacity-100" : "opacity-0"}`}>
-                <span className="text-sm tabular-nums">{wall}</span>
-                <button
-                  type="button"
-                  aria-label="Fullscreen"
-                  onClick={() => {
-                    const node = videoRef.current?.parentElement;
-                    if (!node) return;
-                    if (document.fullscreenElement) void document.exitFullscreen();
-                    else void node.requestFullscreen?.();
-                  }}
-                  className="grid h-10 w-10 place-items-center"
-                >
-                  <Maximize2 size={18} />
-                </button>
+              <div className={`absolute top-3 right-4 z-30 text-sm tabular-nums text-white ${chrome || panel ? "opacity-100" : "opacity-0"}`}>
+                {wall}
               </div>
               {failNote ? <p className="absolute top-4 left-1/2 z-30 max-w-md -translate-x-1/2 rounded-lg bg-black/80 px-3 py-2 text-sm text-white">{failNote}</p> : null}
-              {showSkip ? <button type="button" onClick={skipIntro} className="absolute right-6 bottom-32 z-40 h-11 rounded-md bg-white px-5 text-sm font-semibold text-black shadow-lg">Skip intro</button> : null}
+              {showSkip ? <button type="button" onClick={skipIntro} className="absolute right-6 bottom-24 z-40 h-11 rounded-md bg-white px-5 text-sm font-semibold text-black shadow-lg">Skip intro</button> : null}
               {showCredits ? <button type="button" onClick={skipCredits} className="absolute right-6 bottom-28 z-30 h-11 rounded-md bg-white/90 px-5 text-sm font-semibold text-black">Skip credits</button> : null}
               {nearEnd && !dismissNext && payload.episode != null ? (
                 <div className="absolute right-4 bottom-28 z-30 w-[22rem] max-w-[calc(100%-2rem)] rounded-xl bg-black/85 p-3 text-white shadow-2xl">
@@ -806,6 +807,19 @@ function WatchPage() {
                   }} className="hidden h-10 w-10 place-items-center text-white sm:grid">
                     <PictureInPicture2 size={18} />
                   </button>
+                  <button
+                    type="button"
+                    aria-label="Fullscreen"
+                    onClick={() => {
+                      const node = videoRef.current?.parentElement;
+                      if (!node) return;
+                      if (document.fullscreenElement) void document.exitFullscreen();
+                      else void node.requestFullscreen?.();
+                    }}
+                    className="grid h-10 w-10 place-items-center text-white"
+                  >
+                    <Maximize2 size={18} />
+                  </button>
                   <button type="button" aria-label="Settings" onClick={() => setPanel(panel === "style" ? null : "style")} className="grid h-10 w-10 place-items-center text-white">
                     <Settings size={18} />
                   </button>
@@ -886,7 +900,7 @@ function WatchPage() {
                 <button type="button" onClick={() => setSubStyle({ outline: !style.outline })} className="text-left">Outline {style.outline ? "on" : "off"}</button>
                 <button type="button" onClick={() => setSubStyle({ background: style.background === "none" ? "#000000aa" : "none" })} className="text-left">Background {style.background === "none" ? "none" : "dark"}</button>
                 <label className="md:col-span-2">
-                  Font · {subtitleFonts.length} faces
+                  Font · {subtitleFonts.length} open faces. Import a .ttf or .otf you downloaded if you want another one.
                   <input value={fontQuery} onChange={(event) => setFontQuery(event.target.value)} placeholder="Search fonts" className="mt-1 h-9 w-full rounded border border-white/15 bg-black px-2 text-white" />
                   <select
                     value={style.font}
@@ -938,7 +952,19 @@ function WatchPage() {
                   <input
                     className="mt-1 w-full"
                     type="range"
-                    min={0.5}
+                    min={0.25}
+                    max={3}
+                    step={0.05}
+                    value={rate}
+                    onChange={(event) => applyRate(Number(event.target.value))}
+                  />
+                </label>
+                <label className="mt-2 flex items-center justify-between text-xs text-zinc-300">
+                  Custom
+                  <input
+                    className="h-9 w-24 rounded-md border border-white/15 bg-black px-2 text-white"
+                    type="number"
+                    min={0.25}
                     max={3}
                     step={0.05}
                     value={rate}
@@ -1075,6 +1101,14 @@ function stampBack(seconds: number) {
   const s = Math.floor((ms % 60000) / 1000);
   const milli = ms % 1000;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(milli).padStart(3, "0")}`;
+}
+
+function safeOrigin(url: string) {
+  try {
+    return `${new URL(url).origin}/`;
+  } catch {
+    return "";
+  }
 }
 
 function clock(seconds: number, remaining = false) {

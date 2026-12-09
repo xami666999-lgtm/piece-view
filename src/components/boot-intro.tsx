@@ -23,7 +23,7 @@ export function BootIntro({ disabled }: { disabled?: boolean }) {
   useEffect(() => {
     if (disabled) return;
     try {
-      if (sessionStorage.getItem("pv:boot-120")) return;
+      if (sessionStorage.getItem("pv:boot-121")) return;
     } catch {
       return;
     }
@@ -36,7 +36,7 @@ export function BootIntro({ disabled }: { disabled?: boolean }) {
     let done = 0;
     function finish() {
       try {
-        sessionStorage.setItem("pv:boot-120", "1");
+        sessionStorage.setItem("pv:boot-121", "1");
       } catch {
         /* private mode */
       }

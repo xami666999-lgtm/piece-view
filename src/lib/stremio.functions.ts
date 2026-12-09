@@ -219,7 +219,7 @@ export const importStremioLibrary = createServerFn({ method: "POST" })
     }
     let addons: AddonInfo[] = [];
     try {
-      addons = mapAddons(await stremioPost("addonCollectionGet", { type: "AddonCollectionGet", authKey, update: true }, 30000));
+      addons = mapAddons(await stremioPost("addonCollectionGet", { type: "AddonCollectionGet", authKey, update: false }, 30000));
     } catch {
       partial = true;
       addons = [];

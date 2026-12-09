@@ -183,6 +183,21 @@ function streamUrls(base: string, resource: "stream" | "subtitles", type: string
   return [...new Set(urls)];
 }
 
+async function mapPool<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>) {
+  const out: R[] = new Array(items.length);
+  let cursor = 0;
+  async function run() {
+    while (cursor < items.length) {
+      const index = cursor;
+      cursor += 1;
+      out[index] = await worker(items[index] as T);
+    }
+  }
+  const lanes = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(Array.from({ length: lanes }, () => run()));
+  return out;
+}
+
 async function firstStreamJson(base: string, type: string, id: string, timeoutSec: number) {
   const urls = streamUrls(base, "stream", type, id);
   for (let index = 0; index < urls.length; index += 1) {
@@ -787,8 +802,7 @@ export const loadStreams = createServerFn({ method: "POST" })
         return { hits: [] as StreamHit[], health: { name: addon.name, ms: Date.now() - started, status: "down" as const } };
       }
     }
-    const rows = await Promise.all(
-      data.addons.map(async (addon) => {
+    const rows = await mapPool(data.addons, 6, async (addon) => {
         const timeout = data.slow.includes(addon.name) ? Math.min(45, data.timeout * 2) : data.timeout;
         let result = await pull(addon, data.type, data.id, timeout);
         const playable = (hits: StreamHit[]) => hits.some((hit) => hit.url.startsWith("http"));
@@ -806,8 +820,7 @@ export const loadStreams = createServerFn({ method: "POST" })
           }
         }
         return result;
-      }),
-    );
+    });
     const seen = new Set<string>();
     const streams = rows
       .flatMap((row) => row.hits)

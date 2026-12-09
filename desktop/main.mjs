@@ -495,6 +495,7 @@ async function openWindow(url) {
     show: false,
     backgroundColor: "#000000",
     title: "Piece View",
+    icon: path.join(path.dirname(fileURLToPath(import.meta.url)), "icon.png"),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(path.dirname(fileURLToPath(import.meta.url)), "preload.cjs"),

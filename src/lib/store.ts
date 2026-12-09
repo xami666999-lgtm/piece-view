@@ -280,12 +280,11 @@ export const usePiece = create<PieceState>()(
               addons: s.addons,
             };
           }
-          const seen = new Set(incoming.map((row) => row.manifestUrl));
-          const nextAddons = [...incoming];
-          for (const local of s.addons) {
-            if (!local.manifestUrl || seen.has(local.manifestUrl)) continue;
-            seen.add(local.manifestUrl);
-            nextAddons.push(local);
+          const nextAddons = [...s.addons];
+          for (const row of incoming) {
+            const index = nextAddons.findIndex((local) => sameAddon(local, row));
+            if (index < 0) nextAddons.push(row);
+            else nextAddons[index] = richerAddon(nextAddons[index], row);
           }
           return {
             library: keepLocal ? s.library : library.slice(0, 400),
@@ -333,17 +332,26 @@ export const usePiece = create<PieceState>()(
     }),
     {
       name: "piece-view",
-      version: 20,
+      version: 21,
       skipHydration: true,
       migrate: (persisted, version) => {
         const state = persisted && typeof persisted === "object" ? (persisted as Record<string, unknown>) : {};
-        if (version < 20) {
+        if (version < 21) {
           try {
             localStorage.removeItem("pv:auth");
           } catch {
             /* private mode */
           }
-          return { ...state, stremio: null, trakt: null, xperience: null, addons: [], rowOrder: [...defaultRows] };
+          const profile = state.profile && typeof state.profile === "object" ? (state.profile as { name?: string; avatar?: string; discord?: string }) : null;
+          return {
+            ...state,
+            stremio: null,
+            trakt: null,
+            xperience: null,
+            addons: [],
+            rowOrder: [...defaultRows],
+            profile: profile?.name ? { name: profile.name, avatar: profile.avatar, discord: profile.discord } : null,
+          };
         }
         return state;
       },
@@ -395,6 +403,20 @@ export function isWatching(item: { position: number; duration: number }) {
   if (!(item.position > 1)) return false;
   if (!(item.duration > 30)) return true;
   return item.position / item.duration < 0.92;
+}
+
+function sameAddon(a: AddonInfo, b: AddonInfo) {
+  const left = a.id?.trim().toLowerCase();
+  const right = b.id?.trim().toLowerCase();
+  if (left && right && left === right) return true;
+  return Boolean(a.manifestUrl) && a.manifestUrl === b.manifestUrl;
+}
+
+function richerAddon(local: AddonInfo, incoming: AddonInfo): AddonInfo {
+  const localQuery = local.manifestUrl.includes("?") ? local.manifestUrl.length : 0;
+  const incomingQuery = incoming.manifestUrl.includes("?") ? incoming.manifestUrl.length : 0;
+  if (localQuery > incomingQuery) return { ...incoming, ...local, name: incoming.name || local.name };
+  return { ...local, ...incoming };
 }
 
 export function playAddons(addons: { name: string; base: string; resources?: string[] }[]) {

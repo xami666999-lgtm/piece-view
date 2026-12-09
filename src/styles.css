@@ -266,7 +266,7 @@
 .poster-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem 0.4rem;
+  gap: 1rem 0.75rem;
 }
 .poster-grid .poster {
   width: 100%;

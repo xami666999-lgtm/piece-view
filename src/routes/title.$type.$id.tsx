@@ -377,14 +377,14 @@ function TitlePage() {
 
   return (
     <Shell>
-      <main className="relative min-h-screen bg-black pb-28 text-white">
+      <main className="relative min-h-[100svh] bg-black pb-16 text-white">
         {detail.background || detail.poster ? (
-          <img src={detail.background || detail.poster} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[center_18%]" />
+          <img src={detail.background || detail.poster} alt="" className="pointer-events-none fixed inset-0 h-full w-full object-cover object-[center_18%]" />
         ) : null}
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black via-black/75 to-black/20" />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/25 to-black/45" />
-        <div className="relative z-10 mx-auto grid max-w-6xl gap-6 px-4 pt-4 md:grid-cols-[minmax(0,1fr)_24rem] md:px-8 md:pt-6">
-          <div className="max-w-xl pb-8">
+        <div className="pointer-events-none fixed inset-0 bg-gradient-to-r from-black via-black/80 to-black/25" />
+        <div className="pointer-events-none fixed inset-0 bg-gradient-to-t from-black via-transparent to-black/40" />
+        <div className="relative z-10 grid min-h-[100svh] items-center gap-8 px-5 py-8 md:grid-cols-[minmax(0,36rem)_minmax(18rem,24rem)] md:px-12">
+          <div className="max-w-xl">
             <button type="button" onClick={() => navigate({ to: "/discover" })} className="text-sm text-zinc-300">← Home</button>
             <div className="mt-4">
               {titlesAsText ? <h1 className="text-4xl font-semibold text-white md:text-6xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={detail.logo} />}
@@ -457,9 +457,9 @@ function TitlePage() {
             </div>
           </div>
           {detail.videos.length ? (
-            <aside className="max-h-[34rem] overflow-hidden rounded-2xl border border-white/10 bg-black/80 md:max-h-[72vh]">
-              <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
-                <button type="button" className="text-sm text-zinc-300" onClick={() => {
+            <aside className="max-h-[78vh] overflow-hidden rounded-2xl bg-black/55 backdrop-blur-md">
+              <div className="flex items-center gap-2 px-3 py-3">
+                <button type="button" className="text-sm text-white/80" onClick={() => {
                   const index = seasons.indexOf(season);
                   if (index > 0) setSeason(seasons[index - 1] || season);
                 }}>Prev</button>
@@ -468,34 +468,33 @@ function TitlePage() {
                     <option key={n} value={n}>{n === 0 ? "Specials" : `Season ${n}`}</option>
                   ))}
                 </select>
-                <button type="button" className="text-sm text-zinc-300" onClick={() => {
+                <button type="button" className="text-sm text-white/80" onClick={() => {
                   const index = seasons.indexOf(season);
                   if (index >= 0 && index < seasons.length - 1) setSeason(seasons[index + 1] || season);
                 }}>Next</button>
               </div>
-              <label className="block px-3 py-2">
-                <input value={epQuery} onChange={(event) => setEpQuery(event.target.value)} placeholder="Search videos" className="h-9 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm outline-none" />
+              <label className="block px-3 pb-2">
+                <input value={epQuery} onChange={(event) => setEpQuery(event.target.value)} placeholder="Search episodes" className="h-9 w-full rounded-lg border border-white/10 bg-black/40 px-3 text-sm outline-none" />
               </label>
-              <div className="no-scrollbar max-h-[26rem] overflow-y-auto px-2 pb-3 md:max-h-[calc(72vh-7rem)]">
+              <div className="no-scrollbar max-h-[calc(78vh-6.5rem)] overflow-y-auto px-2 pb-3">
                 {listed.map((video) => {
                   const hidden = hideSpoilers;
-                  const label = hidden ? `Ep ${video.episode}` : video.title || `Ep ${video.episode}`;
-                  const art = video.thumbnail || detail.poster || detail.background;
+                  const label = hidden ? `Episode ${video.episode}` : video.title || `Episode ${video.episode}`;
                   return (
                     <button
                       key={video.id}
                       type="button"
                       onClick={() => { setEpisodeId(video.id); setStreams(null); void playEpisode(video.id, video); }}
                       onContextMenu={(event) => { event.preventDefault(); setEpisodeId(video.id); setOpen(true); void sources(video.id); }}
-                      className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left ${episodeId === video.id ? "bg-white/10" : ""}`}
+                      className={`flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left ${episodeId === video.id ? "bg-white/15" : ""}`}
                     >
-                      <span className="relative block h-14 w-24 shrink-0 overflow-hidden rounded bg-zinc-900">
-                        {art ? <img src={art} alt="" className="h-full w-full scale-110 object-cover blur-md" /> : null}
-                        <span className="absolute inset-0 grid place-items-center text-xs font-semibold text-white drop-shadow">Ep {video.episode}</span>
+                      <span className="relative block h-14 w-24 shrink-0 overflow-hidden rounded-md bg-zinc-900">
+                        <EpisodeThumb src={video.thumbnail} fallback={detail.poster || detail.background} />
+                        <span className="absolute inset-0 bg-black/45" />
+                        <span className="absolute inset-0 grid place-items-center text-sm font-semibold text-white">Ep {video.episode}</span>
                       </span>
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-white">{label}</span>
-                        <span className={`block truncate text-xs text-zinc-400 ${hidden ? "blur-[6px] select-none" : ""}`}>{hidden ? "Spoiler hidden" : shortWhen(video.released) || ""}</span>
+                        <span className={`block truncate text-sm font-medium text-white ${hidden ? "blur-[5px] select-none" : ""}`}>{label}</span>
                       </span>
                     </button>
                   );
@@ -618,6 +617,22 @@ function TitlePage() {
         </div>
       ) : null}
     </Shell>
+  );
+}
+
+function EpisodeThumb({ src, fallback }: { src?: string; fallback?: string }) {
+  const [current, setCurrent] = useState(src || fallback || "");
+  if (!current) return null;
+  return (
+    <img
+      src={current}
+      alt=""
+      className="h-full w-full scale-110 object-cover blur-md"
+      onError={() => {
+        if (fallback && current !== fallback) setCurrent(fallback);
+        else setCurrent("");
+      }}
+    />
   );
 }
 

@@ -309,7 +309,7 @@ function Home() {
 
         <div className="relative z-10">
         {watching.length ? (
-          <section className="relative z-10 -mt-14 md:-mt-20">
+          <section className="relative z-10 -mt-8 md:-mt-10">
             <h2 className="px-4 text-base font-semibold text-white md:px-8">Continue Watching</h2>
             <div
               className="no-scrollbar mt-2 flex gap-2.5 overflow-x-auto px-4 pb-1 md:px-8"
@@ -414,23 +414,9 @@ function Home() {
           </div>
         ) : null}
 
-        {addons.length ? (
-          <section className="mt-6">
-            <h2 className="px-4 text-base font-semibold text-white md:px-8">Your addons</h2>
-            <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto px-4 pb-1 md:px-8">
-              {addons.map((addon) => (
-                <span key={addon.manifestUrl} className="grid h-16 min-w-36 place-items-center rounded-xl bg-[#161616] px-4 text-center text-sm font-semibold text-white">
-                  {addon.name}
-                </span>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        {addonRows.map((row, index) => {
-          const label = `${row.addon} · ${row.title}`;
-          return <Row key={`${row.addon}-${row.title}-${index}`} title={label} items={row.items} onPreview={preview} />;
-        })}
+        {freshAddonRows(addonRows).map((row) => (
+          <Row key={`${row.addon}-${row.title}`} title={`${row.addon} · ${row.title}`} items={row.items} onPreview={preview} />
+        ))}
         <Row title="Coming up" items={dedupe(coming)} onPreview={preview} />
         {sports.length ? (
           <section className="mt-7">
@@ -461,6 +447,23 @@ function Home() {
       </main>
     </Shell>
   );
+}
+
+function freshAddonRows(rows: { title: string; addon: string; items: Title[] }[]) {
+  const seen = new Set<string>();
+  const next: { title: string; addon: string; items: Title[] }[] = [];
+  for (const row of rows) {
+    const items = row.items.filter((item) => {
+      const key = `${item.type}:${item.id}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (items.length < 4) continue;
+    next.push({ ...row, items });
+    if (next.length >= 8) break;
+  }
+  return next;
 }
 
 function dedupe(items: Title[]) {
