@@ -171,7 +171,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             to={item.to}
             aria-label={item.label}
             title={item.label}
-            className={`grid h-10 w-10 place-items-center rounded-xl ${path === item.to || (item.to !== "/settings" && path.startsWith(item.to)) ? "bg-[#e50914] text-white" : "text-zinc-300"}`}
+            className={`grid h-10 w-10 place-items-center rounded-xl ${path === item.to || (item.to !== "/settings" && path.startsWith(item.to)) ? "bg-[#a050f8] text-white" : "text-zinc-300"}`}
           >
             <item.icon size={18} strokeWidth={1.75} />
           </Link>
@@ -184,6 +184,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <Link to="/discover" aria-label="Piece View" className="grid h-9 w-9 shrink-0 place-items-center md:hidden">
           <img src="/app-icon.png" alt="" className="h-8 w-8 rounded-lg object-cover" />
         </Link>
+        {path === "/search" ? <div className="min-w-0 flex-1" /> : (
         <form
           className="flex min-w-0 flex-1 items-center md:max-w-xl"
           onSubmit={(event) => {
@@ -223,6 +224,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             />
           </label>
         </form>
+        )}
         <Link to="/settings/profile" aria-label="Profile" className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-white/15 text-xs text-white">
           <Avatar profile={profile} />
         </Link>
@@ -309,7 +311,7 @@ function DockLink({
       to={to}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`grid h-11 w-11 place-items-center rounded-full ${active ? "bg-[#e50914] text-white" : "text-fg"}`}
+      className={`grid h-11 w-11 place-items-center rounded-full ${active ? "bg-[#a050f8] text-white" : "text-fg"}`}
     >
       <Icon size={20} strokeWidth={1.75} />
     </Link>
@@ -437,7 +439,7 @@ function AnilistGate() {
             autoComplete="current-password"
             className="mt-2 h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
           />
-          <button disabled={stremioBusy} className="mt-3 h-11 w-full rounded-xl bg-[#e50914] text-sm font-semibold text-white disabled:opacity-60">
+          <button disabled={stremioBusy} className="mt-3 h-11 w-full rounded-xl bg-[#a050f8] text-sm font-semibold text-white disabled:opacity-60">
             {stremioBusy ? "Connecting…" : "Sign in"}
           </button>
         </form>

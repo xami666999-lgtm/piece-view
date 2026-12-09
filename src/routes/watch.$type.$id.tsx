@@ -653,8 +653,8 @@ function WatchPage() {
         void navigate({ to: "/title/$type/$id", params: { type: type as Kind, id } });
       }
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [payload, navigate, type, id]);
 
   const arabic = /[\u0600-\u06FF]/.test(line);
@@ -674,7 +674,18 @@ function WatchPage() {
           </div>
         ) : (
           <div>
-            <div className="fixed inset-0 z-40 bg-black" onMouseMove={poke} onPointerDown={poke}>
+            <div
+              className="fixed inset-0 z-40 bg-black"
+              onMouseMove={poke}
+              onClick={(event) => {
+                const target = event.target as HTMLElement;
+                if (target.closest("button, a, input, label, [data-controls]")) return;
+                const video = videoRef.current;
+                if (!video) return;
+                if (video.paused) void video.play();
+                else video.pause();
+              }}
+            >
               <video ref={videoRef} playsInline className="h-full w-full bg-black" style={{ objectFit: fit > 100 ? "cover" : "contain", transform: fit > 100 ? `scale(${fit / 100})` : undefined }} onPlay={() => { setPaused(false); poke(); pushParty(); }} onPause={() => {
                 setPaused(true);
                 setChrome(true);
@@ -724,7 +735,7 @@ function WatchPage() {
                   </div>
                 </div>
               ) : null}
-              <div className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black via-black/90 to-transparent px-4 pt-8 pb-4 transition-opacity md:px-6 ${chrome || panel ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+              <div data-controls className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black via-black/90 to-transparent px-4 pt-8 pb-4 transition-opacity md:px-6 ${chrome || panel ? "opacity-100" : "pointer-events-none opacity-0"}`}>
                 <div className="mb-1 flex items-center justify-between text-xs tabular-nums text-white/90">
                   <span>{clock(hover?.time ?? now)}</span>
                   <span>{total ? clock(Math.max(0, total - (hover?.time ?? now)), true) : ""}</span>
@@ -742,8 +753,8 @@ function WatchPage() {
                   }}
                 >
                   <div className="relative mt-1.5 h-[3px] rounded-full bg-white/30">
-                    <div className="absolute inset-y-0 left-0 rounded-full bg-[#e50914]" style={{ width: `${played}%` }} />
-                    <span className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-[#e50914]" style={{ left: `calc(${played}% - 6px)` }} />
+                    <div className="absolute inset-y-0 left-0 rounded-full bg-[#a050f8]" style={{ width: `${played}%` }} />
+                    <span className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-[#a050f8]" style={{ left: `calc(${played}% - 6px)` }} />
                   </div>
                 </div>
                 <div className="mt-2 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
@@ -778,7 +789,7 @@ function WatchPage() {
                           /* ignore */
                         }
                       }}
-                      className="w-16 accent-[#e50914]"
+                      className="w-16 accent-[#a050f8]"
                     />
                   </label>
                   </div>
@@ -790,7 +801,7 @@ function WatchPage() {
                   <button type="button" aria-label="Audio language" onClick={() => setPanel(panel === "subs" ? null : "subs")} className="grid h-10 w-10 place-items-center text-white">
                     <Languages size={18} />
                   </button>
-                  <button type="button" aria-label="Watch party" title="Watch party" onClick={() => setPanel(panel === "party" ? null : "party")} className={`grid h-10 w-10 place-items-center ${partyCode() ? "text-[#e50914]" : "text-white"}`}>
+                  <button type="button" aria-label="Watch party" title="Watch party" onClick={() => setPanel(panel === "party" ? null : "party")} className={`grid h-10 w-10 place-items-center ${partyCode() ? "text-[#a050f8]" : "text-white"}`}>
                     <Users size={18} />
                   </button>
                   <button type="button" aria-label="Picture and sound" onClick={() => setPanel(panel === "picture" ? null : "picture")} className="grid h-10 w-10 place-items-center text-white">
@@ -838,7 +849,7 @@ function WatchPage() {
             </div>
             {panel === "subs" ? (
               <div className="fixed inset-x-4 bottom-36 z-50 max-h-80 overflow-auto rounded-xl border border-white/10 bg-black/95 p-3 md:inset-x-auto md:right-6 md:w-80">
-                <p className="px-1 text-xs font-semibold tracking-wide text-[#e50914]">AUDIO</p>
+                <p className="px-1 text-xs font-semibold tracking-wide text-[#a050f8]">AUDIO</p>
                 {audios.length > 1 ? (
                   <div className="mt-2 flex flex-col">
                     {audios.map((track) => (
@@ -850,7 +861,7 @@ function WatchPage() {
                 ) : (
                   <p className="mt-1 text-xs text-zinc-400">This file has one audio track, or the browser cannot list them.</p>
                 )}
-                <p className="mt-3 px-1 text-xs font-semibold tracking-wide text-[#e50914]">SUBTITLES</p>
+                <p className="mt-3 px-1 text-xs font-semibold tracking-wide text-[#a050f8]">SUBTITLES</p>
                 <label className="mt-2 block cursor-pointer rounded-md bg-white/10 px-3 py-2 text-sm text-white">
                   Import SRT, VTT, or ASS
                   <input
@@ -946,7 +957,7 @@ function WatchPage() {
             ) : null}
             {panel === "gear" ? (
               <div className="fixed inset-x-4 bottom-36 z-50 rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-white md:inset-x-auto md:right-6 md:w-72">
-                <p className="text-xs font-semibold tracking-wide text-[#e50914]">PLAYBACK</p>
+                <p className="text-xs font-semibold tracking-wide text-[#a050f8]">PLAYBACK</p>
                 <label className="mt-2 block text-xs text-zinc-300">
                   Speed {rate}×
                   <input
@@ -989,7 +1000,7 @@ function WatchPage() {
             ) : null}
             {panel === "picture" ? (
               <div className="fixed inset-x-4 bottom-36 z-50 rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-white md:inset-x-auto md:right-6 md:w-80">
-                <p className="text-xs font-semibold tracking-wide text-[#e50914]">PICTURE</p>
+                <p className="text-xs font-semibold tracking-wide text-[#a050f8]">PICTURE</p>
                 <p className="mt-2 text-xs text-zinc-400">Zoom crops the black bars. 100% shows the whole frame.</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {[100, 110, 125, 133].map((value) => (
@@ -998,7 +1009,7 @@ function WatchPage() {
                     </button>
                   ))}
                 </div>
-                <p className="mt-4 text-xs font-semibold tracking-wide text-[#e50914]">SOUND</p>
+                <p className="mt-4 text-xs font-semibold tracking-wide text-[#a050f8]">SOUND</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {(["normal", "dialogue", "night"] as const).map((mode) => (
                     <button key={mode} type="button" onClick={() => tune(mode)} className={`h-9 rounded-full px-3 capitalize ${soundMode === mode ? "bg-white text-black" : "bg-white/10"}`}>
@@ -1014,13 +1025,13 @@ function WatchPage() {
             ) : null}
             {panel === "party" ? (
               <div className="fixed inset-x-4 bottom-36 z-50 rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-white md:inset-x-auto md:right-6 md:w-80">
-                <p className="text-xs font-semibold tracking-wide text-[#e50914]">WATCH PARTY</p>
+                <p className="text-xs font-semibold tracking-wide text-[#a050f8]">WATCH PARTY</p>
                 <p className="mt-1 text-base font-semibold">Watch together</p>
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">This room is built into Piece View. Each person plays from their own addons. Links and keys stay on this device.</p>
                 <input value={partyName} onChange={(event) => setPartyName(event.target.value)} placeholder="Your name" className="mt-3 h-10 w-full rounded-lg border border-white/15 bg-black px-3 outline-none" />
                 <button
                   type="button"
-                  className="mt-2 h-10 w-full rounded-lg bg-[#e50914] font-semibold"
+                  className="mt-2 h-10 w-full rounded-lg bg-[#a050f8] font-semibold"
                   onClick={() => {
                     const code = Math.random().toString(36).slice(2, 8);
                     void joinParty(code, partyName || "Guest")

@@ -98,13 +98,11 @@ function Home() {
   }, [addonRows, pool, filter, familyNight]);
 
   const featured = spotlight || slides[hero];
-  const cardBackdrop = card?.background && card.background !== card.poster ? card.background : "";
-  const featuredBackdrop = featured?.background && featured.background !== featured.poster ? featured.background : "";
+  const cardBackdrop = card?.background || "";
+  const featuredBackdrop = featured?.background || "";
   const shown = card && featured && card.id === featured.id
-    ? { ...featured, ...card, poster: featured.poster || card.poster, background: cardBackdrop || featuredBackdrop || undefined }
-    : featured
-      ? { ...featured, background: featuredBackdrop || undefined }
-      : featured;
+    ? { ...featured, ...card, poster: featured.poster || card.poster, background: cardBackdrop || featuredBackdrop || featured.background, logo: card.logo || featured.logo }
+    : featured;
 
   useEffect(() => {
     if (!featured || !featured.id.startsWith("tt") || featured.type === "anime") {
@@ -177,11 +175,13 @@ function Home() {
     void loadCalendar({ data: { days: 2 } })
       .then((rows) =>
         setComing(
-          rows.slice(0, 16).map((item) => ({
+          rows.slice(0, 12).map((item) => ({
             id: item.id,
             type: item.type,
             name: item.name,
             poster: item.poster,
+            year: item.when,
+            description: item.detail,
           })),
         ),
       )
@@ -308,26 +308,22 @@ function Home() {
         </section>
 
         <div className="relative z-10">
-        {watching.length ? (
-          <section className="relative z-10 -mt-8 md:-mt-10">
-            <h2 className="px-4 text-base font-semibold text-white md:px-8">Continue Watching</h2>
-            <div
-              className="no-scrollbar mt-2 flex gap-2.5 overflow-x-auto px-4 pb-1 md:px-8"
-              onWheel={(event) => {
-                const row = event.currentTarget;
-                if (row.scrollWidth <= row.clientWidth) return;
-                if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-                row.scrollLeft += event.deltaY;
-                event.preventDefault();
-              }}
-            >
-              {watching.map((item) => (
-                <ContinueCard
-                  key={`${item.type}-${item.id}`}
-                  {...item}
-                  active={item.id === shown?.id}
-                  onRemove={() => removeProgress(item.id, item.type)}
-                />
+        {watching.some((item) => item.type === "movie") ? (
+          <section className="relative z-10 mt-6">
+            <h2 className="px-4 text-lg font-semibold tracking-tight text-white md:px-8">Continue Watching — Movies</h2>
+            <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
+              {watching.filter((item) => item.type === "movie").map((item) => (
+                <ContinueCard key={`${item.type}-${item.id}`} {...item} onRemove={() => removeProgress(item.id, item.type)} />
+              ))}
+            </div>
+          </section>
+        ) : null}
+        {watching.some((item) => item.type !== "movie") ? (
+          <section className="relative z-10 mt-6">
+            <h2 className="px-4 text-lg font-semibold tracking-tight text-white md:px-8">Continue Watching — TV Shows</h2>
+            <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
+              {watching.filter((item) => item.type !== "movie").map((item) => (
+                <ContinueCard key={`${item.type}-${item.id}`} {...item} onRemove={() => removeProgress(item.id, item.type)} />
               ))}
             </div>
           </section>
@@ -417,7 +413,22 @@ function Home() {
         {freshAddonRows(addonRows).map((row) => (
           <Row key={`${row.addon}-${row.title}`} title={`${row.addon} · ${row.title}`} items={row.items} onPreview={preview} />
         ))}
-        <Row title="Coming up" items={dedupe(coming)} onPreview={preview} />
+        {coming.length ? (
+          <section className="mt-6">
+            <h2 className="px-4 text-lg font-semibold tracking-tight text-white md:px-8">Upcoming</h2>
+            <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
+              {dedupe(coming).map((item) => (
+                <Link key={`${item.type}-${item.id}`} to="/title/$type/$id" params={{ type: item.type, id: item.id }} className="relative block w-[20rem] shrink-0 overflow-hidden rounded-md bg-[#141414] md:w-[26rem]">
+                  <span className="relative block aspect-video">
+                    {item.poster ? <img src={item.poster} alt="" className="h-full w-full object-cover" /> : null}
+                    {item.year ? <span className="absolute top-2 right-2 rounded bg-black/75 px-2 py-1 text-[12px] text-white">{item.year}</span> : null}
+                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black to-transparent px-3 pt-10 pb-3 text-sm font-semibold text-white">{item.name}</span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </section>
+        ) : null}
         {sports.length ? (
           <section className="mt-7">
             <div className="flex items-center justify-between px-4 md:px-8">

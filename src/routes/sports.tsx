@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
 import { loadAddonBoards, loadSportsSchedule } from "@/lib/media.functions";
 import { openBoardItem } from "@/lib/open-board";
@@ -29,6 +29,8 @@ function SportsPage() {
   const [note, setNote] = useState("");
   const [scheduleNote, setScheduleNote] = useState("");
   const [busy, setBusy] = useState("");
+  const [pair, setPair] = useState<BoardItem[]>([]);
+  const [views, setViews] = useState<{ name: string; url: string }[]>([]);
 
   useEffect(() => {
     let cancel = false;
@@ -63,6 +65,44 @@ function SportsPage() {
       })
       .catch(() => setNote("The installed sports catalogs did not load."));
   }, [ready, addons]);
+
+  function pickPair(item: BoardItem) {
+    setPair((current) => {
+      if (current.some((row) => row.id === item.id)) return current.filter((row) => row.id !== item.id);
+      return [...current, item].slice(-2);
+    });
+  }
+
+  async function watchBoth() {
+    if (pair.length < 2) return;
+    setBusy("Opening both games…");
+    const opened: { name: string; url: string }[] = [];
+    for (const item of pair) {
+      try {
+        const next = await openBoardItem(item);
+        if (next.url.startsWith("http")) opened.push({ name: item.name, url: next.url });
+      } catch (err) {
+        setBusy(err instanceof Error ? err.message : "One of those streams did not open.");
+      }
+    }
+    setViews(opened);
+    if (opened.length === 2) setBusy("");
+  }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== " " || !views.length) return;
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+      event.preventDefault();
+      for (const video of document.querySelectorAll<HTMLVideoElement>("[data-multiview]")) {
+        if (video.paused) void video.play();
+        else video.pause();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [views.length]);
 
   async function play(item: BoardItem) {
     setBusy(item.name);
@@ -106,6 +146,22 @@ function SportsPage() {
           </section>
           <aside>
             <h2 className="text-base font-semibold text-white">Stremio sports addons</h2>
+            <p className="mt-1 text-xs text-zinc-500">Pick two streams, then watch them side by side.</p>
+            {pair.length ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <p className="text-sm text-white">{pair.map((item) => item.name).join(" + ")}</p>
+                <button type="button" disabled={pair.length < 2} onClick={() => void watchBoth()} className="h-9 rounded-full bg-white px-3 text-xs font-semibold text-black disabled:opacity-40">
+                  Watch both
+                </button>
+              </div>
+            ) : null}
+            {views.length ? (
+              <div className="mt-3 grid gap-2">
+                {views.map((view) => (
+                  <MultiVideo key={view.url} name={view.name} url={view.url} />
+                ))}
+              </div>
+            ) : null}
             {!addons.length ? (
               <p className="mt-3 text-sm text-zinc-400">
                 Install a sports addon and its catalogs show here. <Link to="/settings/addons" className="text-white">Addons</Link>
@@ -121,7 +177,7 @@ function SportsPage() {
                     <p className="text-xs text-zinc-500">{board.addon}</p>
                     <div className="mt-2 grid gap-2">
                       {board.items.map((item) => (
-                        <SportRow key={item.id} item={item} on={follows.includes(item.id)} onToggle={() => toggle(item.id)} onPlay={() => void play(item)} />
+                        <SportRow key={item.id} item={item} on={follows.includes(item.id)} paired={pair.some((row) => row.id === item.id)} onToggle={() => toggle(item.id)} onPlay={() => void play(item)} onPair={() => pickPair(item)} />
                       ))}
                     </div>
                   </section>
@@ -132,6 +188,40 @@ function SportsPage() {
         </div>
       </main>
     </Shell>
+  );
+}
+
+function MultiVideo({ name, url }: { name: string; url: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    let dead = false;
+    let hls: { destroy: () => void } | null = null;
+    if (url.includes(".m3u8") && video.canPlayType("application/vnd.apple.mpegurl") === "") {
+      void import("hls.js").then(({ default: Hls }) => {
+        if (dead || !Hls.isSupported()) {
+          if (!dead) video.src = url;
+          return;
+        }
+        const instance = new Hls();
+        instance.loadSource(url);
+        instance.attachMedia(video);
+        hls = instance;
+      });
+    } else {
+      video.src = url;
+    }
+    return () => {
+      dead = true;
+      hls?.destroy();
+    };
+  }, [url]);
+  return (
+    <div>
+      <p className="mb-1 truncate text-xs text-zinc-300">{name}</p>
+      <video ref={ref} data-multiview controls playsInline className="aspect-video w-full bg-black" />
+    </div>
   );
 }
 
@@ -164,13 +254,17 @@ function Team({ name, logo, align = "start" }: { name: string; logo?: string; al
 function SportRow({
   item,
   on,
+  paired,
   onToggle,
   onPlay,
+  onPair,
 }: {
   item: BoardItem;
   on: boolean;
+  paired: boolean;
   onToggle: () => void;
   onPlay: () => void;
+  onPair: () => void;
 }) {
   return (
     <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3">
@@ -181,6 +275,9 @@ function SportRow({
       </div>
       <button type="button" onClick={onToggle} className="h-9 rounded-full bg-chip px-3 text-xs text-fg">
         {on ? "Following" : "Follow"}
+      </button>
+      <button type="button" onClick={onPair} className={`h-9 rounded-full px-3 text-xs font-semibold ${paired ? "bg-[#a050f8] text-white" : "bg-chip text-fg"}`}>
+        {paired ? "Picked" : "2-up"}
       </button>
       <button type="button" onClick={onPlay} className="h-9 rounded-full bg-chip-on px-3 text-xs font-semibold text-chip-on-fg">
         Play

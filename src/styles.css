@@ -12,9 +12,9 @@
   --color-chip-on: #f4f4f5;
   --color-chip-on-fg: #111111;
   --color-badge: #f5c518;
-  --color-accent: #e50914;
-  --font-sans: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --color-accent: #a050f8;
+  --font-sans: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-display: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --radius-card: 1rem;
 }
 
@@ -265,12 +265,17 @@
 
 .poster-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1rem 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(9.2rem, 1fr));
+  gap: 1.35rem 0.8rem;
+  align-items: start;
+}
+.poster-grid .tile {
+  width: 100%;
+  min-width: 0;
 }
 .poster-grid .poster {
   width: 100%;
-  border-radius: 0.3rem;
+  border-radius: 0.2rem;
 }
 .poster-grid a span.absolute {
   display: none;
@@ -281,12 +286,7 @@
 }
 @media (min-width: 768px) {
   .poster-grid {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-  }
-}
-@media (min-width: 1280px) {
-  .poster-grid {
-    grid-template-columns: repeat(10, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
   }
 }
 

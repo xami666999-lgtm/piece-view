@@ -17,8 +17,9 @@ function SearchPage() {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Title[] | null>(null);
   const [grid, setGrid] = useState<Title[]>([]);
-  const [kind, setKind] = useState<KindFilter>("all");
-  const [genre, setGenre] = useState("All");
+  const [kind, setKind] = useState<KindFilter>("movie");
+  const [genre, setGenre] = useState("All Genres");
+  const [sort, setSort] = useState("Popular");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const addons = usePiece((s) => s.addons);
@@ -86,15 +87,16 @@ function SearchPage() {
   }, [ready]);
 
   const source = hits ?? grid;
-  const shown = source.filter((item) => {
-    if (kind === "anime" && !(item.type === "anime" || (item.genres || []).some((name) => /anime|animation/i.test(name)))) return false;
-    if (kind === "movie" || kind === "series") {
-      if (item.type !== kind) return false;
-    }
-    if (genre !== "All" && !(item.genres || []).some((name) => name.toLowerCase() === genre.toLowerCase())) return false;
-    return true;
-  });
-  const genres = ["All", ...new Set(source.flatMap((item) => item.genres || []).filter(Boolean))].slice(0, 16);
+  const shown = [...source]
+    .filter((item) => {
+      if (kind === "anime" && !(item.type === "anime" || (item.genres || []).some((name) => /anime|animation/i.test(name)))) return false;
+      if ((kind === "movie" || kind === "series") && item.type !== kind) return false;
+      if (genre !== "All Genres" && !(item.genres || []).some((name) => name.toLowerCase() === genre.toLowerCase())) return false;
+      return true;
+    })
+    .sort((a, b) => (sort === "A–Z" ? a.name.localeCompare(b.name) : 0));
+  const genres = ["All Genres", ...new Set(source.flatMap((item) => item.genres || []).filter(Boolean))].slice(0, 24);
+  const sourceLabel = hits ? "Your addons" : kind === "series" ? "Cinemeta · Series" : kind === "anime" ? "AniList · Anime" : "Cinemeta · Movies";
 
   return (
     <Shell>
@@ -112,48 +114,35 @@ function SearchPage() {
             <input
               value={q}
               onChange={(event) => setQ(event.target.value)}
-              placeholder="Search movies, shows, anime"
+              placeholder="Search movies, shows..."
               className="w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-500"
             />
           </label>
         </form>
-        <div className="mt-4 flex flex-wrap gap-2">
-          {(
-            [
-              ["all", "All"],
-              ["movie", "Movies"],
-              ["series", "Series"],
-              ["anime", "Anime"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setKind(id)}
-              className={`h-9 rounded-full px-3 text-sm ${kind === id ? "bg-white font-semibold text-black" : "bg-white/10 text-white"}`}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <select value={kind} onChange={(event) => setKind(event.target.value as KindFilter)} className="h-9 rounded-md border border-white/10 bg-[#1a1a1a] px-3 text-sm text-white">
+            <option value="movie">Movies</option>
+            <option value="series">Series</option>
+            <option value="anime">Anime</option>
+            <option value="all">All</option>
+          </select>
+          <select value={sort} onChange={(event) => setSort(event.target.value)} className="h-9 rounded-md border border-white/10 bg-[#1a1a1a] px-3 text-sm text-white">
+            <option>Popular</option>
+            <option>A–Z</option>
+          </select>
+          <select value={genre} onChange={(event) => setGenre(event.target.value)} className="h-9 max-w-[12rem] rounded-md border border-white/10 bg-[#1a1a1a] px-3 text-sm text-white">
+            {genres.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {genres.map((name) => (
-            <button
-              key={name}
-              type="button"
-              onClick={() => setGenre(name)}
-              className={`h-8 rounded-full px-3 text-xs ${genre === name ? "bg-white font-semibold text-black" : "bg-white/10 text-white"}`}
-            >
-              {name}
-            </button>
-          ))}
-        </div>
-        <h2 className="mt-6 text-2xl font-semibold tracking-tight text-white">{hits ? "Results" : "Discover"}</h2>
+        <p className="mt-3 text-xs text-zinc-500">{sourceLabel}</p>
+        <h2 className="mt-5 text-[1.7rem] font-semibold tracking-tight text-white">{hits ? "Results" : "Discover"}</h2>
         {busy ? <p className="mt-4 text-sm text-zinc-400">Searching…</p> : null}
         {note ? <p className="mt-4 text-sm text-zinc-400">{note}</p> : null}
         <div className="poster-grid mt-4">
           {shown.map((item) => (
-            <PosterLink key={`${item.type}-${item.id}`} item={item} />
+            <PosterLink key={`${item.type}-${item.id}`} item={item} plain />
           ))}
         </div>
       </main>

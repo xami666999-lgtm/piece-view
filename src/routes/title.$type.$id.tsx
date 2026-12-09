@@ -139,7 +139,7 @@ function TitlePage() {
       .catch(() => setRelated([]));
   }, [detail.id, detail.name]);
 
-  async function sources(forId = streamId) {
+  async function sources(forId = streamId, quick = false) {
     setBusy(true);
     try {
       const state = usePiece.getState();
@@ -162,18 +162,37 @@ function TitlePage() {
           else id = imdbId;
         }
       }
-      const pack = await loadStreams({
-        data: {
-          type,
-          id,
-          altId,
-          timeout: Math.max(20, state.addonTimeout),
-          slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
-          addons: playAddons(state.addons),
-        },
-      });
-      usePiece.getState().setAddonHealth(pack.health);
-      let hits = pack.streams;
+      const list = playAddons(state.addons);
+      const slow = state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name);
+      let hits: StreamHit[] = [];
+      setStreams([]);
+      for (let index = 0; index < list.length; index += 5) {
+        const pack = await loadStreams({
+          data: {
+            type,
+            id,
+            altId,
+            timeout: index === 0 ? 8 : Math.max(12, state.addonTimeout),
+            slow,
+            addons: list.slice(index, index + 5),
+          },
+        });
+        usePiece.getState().setAddonHealth(pack.health);
+        if (!pack.streams.length) continue;
+        hits = [...hits, ...pack.streams];
+        setStreams([...hits]);
+        if (quick && hits.some((hit) => hit.url.startsWith("http"))) {
+          const rest = list.slice(index + 5);
+          if (rest.length) {
+            void loadStreams({
+              data: { type, id, altId, timeout: Math.max(12, state.addonTimeout), slow, addons: rest },
+            }).then((more) => {
+              setStreams((current) => [...(current || []), ...more.streams]);
+            }).catch(() => undefined);
+          }
+          break;
+        }
+      }
       const link = usePiece.getState().seanime;
       const mediaId = Number(detail.id);
       const episode = Number(String(forId).split(":").pop()) || 1;
@@ -308,7 +327,7 @@ function TitlePage() {
 
   async function playBest() {
     setPlayNote("Looking for a stream…");
-    const hits = streams?.length ? streams : await sources(streamId);
+    const hits = streams?.length ? streams : await sources(streamId, true);
     const chosen = await firstPlayable(hits);
     if (!chosen) {
       setStreams(hits);
@@ -533,25 +552,18 @@ function TitlePage() {
               <p className="mt-4 text-sm text-muted">No playable links. Paste a stream addon in Settings.</p>
             ) : null}
             <ul className="mt-3">
-              {(streams || []).map((stream, index) => (
-                <li key={`${stream.addon}-${stream.infoHash || stream.url}-${index}`} className="flex items-center border-t border-line">
-                  <button onClick={() => void unlock(stream).then((hit) => go(hit))} className="flex-1 py-3 text-left">
-                    <p className="text-sm text-fg">{stream.name}</p>
-                    <p className="text-xs text-faint">{stream.url.startsWith("http") ? stream.addon : `${stream.addon} · torrent, needs a debrid key`}</p>
-                  </button>
-                  {fileLike(stream.url) ? (
-                    <button
-                      className="text-xs text-muted"
-                      onClick={() => {
-                        addDownload({ id: streamId, name: detail.name, url: stream.url, at: Date.now() });
-                        window.open(stream.url, "_blank", "noreferrer");
-                      }}
-                    >
-                      Save
+              {groupStreams(streams || []).map((group) => (
+                <li key={group.addon} className="border-t border-line py-2">
+                  <p className="text-xs font-semibold tracking-wide text-[#a050f8]">{group.addon}</p>
+                  {group.hits.map((stream, index) => (
+                    <button key={`${stream.url}-${stream.infoHash || index}`} onClick={() => void unlock(stream).then((hit) => go(hit))} className="block w-full py-2 text-left">
+                      <p className="text-sm text-fg">{stream.name}</p>
+                      <p className="text-xs text-faint">{stream.url.startsWith("http") ? "Play this link" : "Torrent · needs your debrid key"}</p>
                     </button>
-                  ) : null}
+                  ))}
                 </li>
               ))}
+              {busy ? <li className="py-2 text-sm text-muted">Still asking the rest of your addons…</li> : null}
             </ul>
           </div>
         </div>
@@ -717,6 +729,20 @@ function FactList({ title, rows }: { title: string; rows: [string, string][] }) 
       </dl>
     </section>
   );
+}
+
+function groupStreams(hits: StreamHit[]) {
+  const order: string[] = [];
+  const map = new Map<string, StreamHit[]>();
+  for (const hit of hits) {
+    const name = hit.addon || "Addon";
+    if (!map.has(name)) {
+      map.set(name, []);
+      order.push(name);
+    }
+    map.get(name)?.push(hit);
+  }
+  return order.map((addon) => ({ addon, hits: map.get(addon) || [] }));
 }
 
 function whyNot(hits: StreamHit[]) {

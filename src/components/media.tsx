@@ -61,7 +61,7 @@ function watchHover(fn: () => void) {
   };
 }
 
-export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item: Title) => void }) {
+export function PosterLink({ item, onPreview, plain = false }: { item: Title; onPreview?: (item: Title) => void; plain?: boolean }) {
   const watchedMode = usePiece((s) => s.watchedMode);
   const done = usePiece((s) => s.progress.some((p) => p.id === item.id && p.duration > 60 && p.position / p.duration > 0.9));
   const saved = usePiece((s) => s.library.some((row) => row.id === item.id && row.type === item.type));
@@ -90,7 +90,7 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
     openTimer.current = window.setTimeout(() => {
       ticket.current = claimHover();
       setBox(rect);
-    }, 420);
+    }, 160);
     onPreview?.(item);
   }
 
@@ -103,7 +103,7 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
   }
 
   return (
-    <div className={`w-fit shrink-0 ${watchedMode === "dim" && done ? "opacity-40" : ""}`} onMouseEnter={(event) => armOpen(event.currentTarget)} onMouseLeave={armClose} onFocus={() => onPreview?.(item)}>
+    <div className={`${plain ? "tile w-full min-w-0" : "w-fit shrink-0"} ${watchedMode === "dim" && done ? "opacity-40" : ""}`} onMouseEnter={(event) => { if (!plain) armOpen(event.currentTarget); }} onMouseLeave={() => { if (!plain) armClose(); }} onFocus={() => { if (!plain) onPreview?.(item); }}>
       <Link
         to="/title/$type/$id"
         params={{ type: item.type, id: item.id }}
@@ -118,12 +118,14 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
             <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
           )}
         </span>
-        <span className="mt-1.5 block truncate text-[13px] font-medium text-white">{item.name}</span>
-        <span className="block truncate text-[11px] text-zinc-400">
-          {[item.year ? String(item.year).slice(0, 4) : "", item.genres?.[0], item.imdbRating].filter(Boolean).join(" · ") || " "}
+        <span className="mt-2 block truncate text-[13px] font-medium text-white">{item.name}</span>
+        <span className="block truncate text-[12px] text-zinc-400">
+          {plain
+            ? item.year ? String(item.year).slice(0, 4) : "\u00a0"
+            : [item.year ? String(item.year).slice(0, 4) : "", item.genres?.[0], item.imdbRating].filter(Boolean).join(" · ") || "\u00a0"}
         </span>
       </Link>
-      {box && hoverStill(ticket.current) && typeof document !== "undefined"
+      {box && !plain && hoverStill(ticket.current) && typeof document !== "undefined"
         ? createPortal(
             <div
               className="fixed z-50 w-[22rem] overflow-hidden rounded-xl bg-[#181818] text-white shadow-2xl"
@@ -229,6 +231,9 @@ export function ContinueCard({
   episode,
   season,
   episodeTitle,
+  genres,
+  year,
+  imdbRating,
   episodesAfter,
   active,
   onRemove,
@@ -243,42 +248,65 @@ export function ContinueCard({
   episode?: number;
   season?: number;
   episodeTitle?: string;
+  genres?: string[];
+  year?: string;
+  imdbRating?: string;
   episodesAfter?: number;
   active?: boolean;
   onRemove?: () => void;
 }) {
   const [art, setArt] = useState(background || poster || "");
   const left = Math.max(0, Math.round((duration - position) / 60));
+  const hours = Math.floor(Math.max(0, duration - position) / 3600);
   const pct = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
-  const code = season && episode ? `S${season} E${episode}` : "";
-  const caption = [code, episodeTitle].filter(Boolean).join(" · ");
+  const show = type !== "movie";
+  const badge = show ? "Next Up" : hours > 0 ? `${hours}h ${left % 60}m left` : `${left}m left`;
+  const meta = [itemGenre(genres), year ? String(year).slice(0, 4) : "", imdbRating].filter(Boolean).join(" · ");
   return (
-    <div className="w-[19rem] shrink-0 md:w-[24rem]">
-      <Link to="/title/$type/$id" params={{ type, id }} className={`relative block aspect-video overflow-hidden rounded-xl bg-[#1a1a1a] ${active ? "outline outline-2 outline-[#e50914]" : ""}`}>
-        {art ? <img src={art} alt="" className="h-full w-full object-cover" onError={() => setArt("")} /> : <span className="flex h-full items-end p-3 text-sm text-white">{name}</span>}
-        {onRemove ? (
-          <button
-            type="button"
-            aria-label={`Remove ${name}`}
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onRemove();
-            }}
-            className="absolute top-2 right-2 grid h-7 w-7 place-items-center rounded-full bg-black/70 text-sm text-white"
-          >
-            ×
-          </button>
-        ) : null}
-        {duration > 1 ? <span className="absolute top-2 left-2 rounded-md bg-black/80 px-2 py-1 text-[12px] font-semibold text-white">{left}m left</span> : null}
-        <span className="absolute inset-x-0 bottom-0 h-1 bg-white/25">
-          <span className="block h-full bg-[#e50914]" style={{ width: `${pct}%` }} />
+    <div className="w-[20rem] shrink-0 md:w-[26rem]">
+      <Link to="/title/$type/$id" params={{ type, id }} className="relative block overflow-hidden rounded-md bg-[#141414]">
+        <span className="relative block aspect-video">
+          {art ? <img src={art} alt="" className="h-full w-full object-cover" onError={() => setArt("")} /> : <span className="flex h-full items-end p-3 text-sm text-white">{name}</span>}
+          <span className="absolute top-2 right-2 rounded bg-black/75 px-2 py-1 text-[12px] font-medium text-white">{badge}</span>
+          {onRemove ? (
+            <button
+              type="button"
+              aria-label={`Remove ${name}`}
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                onRemove();
+              }}
+              className="absolute top-2 left-2 grid h-7 w-7 place-items-center rounded-full bg-black/70 text-sm text-white"
+            >
+              ×
+            </button>
+          ) : null}
+          <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/75 to-transparent px-3 pt-12 pb-3">
+            {show ? (
+              <>
+                <p className="text-[12px] text-zinc-300">{season && episode ? `S${season} E${episode}` : "Next"}</p>
+                <p className="truncate text-sm font-semibold text-white">{name}</p>
+                {episodeTitle ? <p className="truncate text-[12px] text-zinc-300">{episodeTitle}</p> : null}
+              </>
+            ) : (
+              <span className="flex items-end justify-between gap-3">
+                <span className="truncate text-sm font-semibold text-white">{name}</span>
+                {meta ? <span className="shrink-0 text-[12px] text-zinc-300">{meta}</span> : null}
+              </span>
+            )}
+          </span>
+          <span className="absolute inset-x-0 bottom-0 h-[3px] bg-white/25">
+            <span className="block h-full bg-white" style={{ width: `${pct}%` }} />
+          </span>
         </span>
       </Link>
-      <p className="mt-2 truncate text-sm font-semibold text-white">{name}</p>
-      {caption ? <p className="truncate text-xs text-zinc-400">{caption}</p> : null}
     </div>
   );
+}
+
+function itemGenre(genres?: string[]) {
+  return genres?.[0] || "";
 }
 
 export function HeroSlide({
@@ -293,27 +321,31 @@ export function HeroSlide({
   children?: ReactNode;
 }) {
   const titlesAsText = usePiece((s) => s.titlesAsText);
-  const banner = item.background && item.background !== item.poster ? item.background : "";
+  const banner = item.background || (item.id.startsWith("tt") ? `https://images.metahub.space/background/medium/${item.id}/img` : "");
   const [wide, setWide] = useState(banner);
   const [art, setArt] = useState(item.poster || "");
   if (!active) return null;
+  const picture = wide || art;
   return (
     <div className="absolute inset-0">
-      {wide ? (
-        <img src={wide} alt="" className="h-full w-full object-cover object-[center_20%]" onError={() => setWide("")} />
-      ) : art ? (
-        <>
-          <img src={art} alt="" className="absolute inset-0 h-full w-full object-cover opacity-35" />
-          <img src={art} alt="" className="relative z-[1] mx-auto h-full max-w-[16rem] object-contain py-6" onError={() => setArt("")} />
-        </>
+      {picture ? (
+        <img
+          src={picture}
+          alt=""
+          className="h-full w-full object-cover object-[center_20%]"
+          onError={() => {
+            if (wide) setWide("");
+            else setArt("");
+          }}
+        />
       ) : (
         <div className="h-full w-full bg-[#111]" />
       )}
-      <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/35 to-transparent" />
-      <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-transparent to-black" />
+      <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/35 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/25" />
       <div className="absolute inset-x-0 top-0 z-[2] px-5 pt-6 md:px-12 md:pt-8">
         <div className="max-w-xl text-left">
-          {kicker ? <p className="mb-2 text-xs font-semibold tracking-[0.16em] text-[#e50914]">{kicker}</p> : null}
+          {kicker ? <p className="mb-2 text-xs font-semibold tracking-[0.16em] text-[#a050f8]">{kicker}</p> : null}
           {titlesAsText ? (
             <h1 className="text-3xl font-semibold text-white md:text-5xl">{item.name}</h1>
           ) : (
