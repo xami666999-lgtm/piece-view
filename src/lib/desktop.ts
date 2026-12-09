@@ -18,6 +18,7 @@ type DesktopBridge = {
   anilistOAuth?: () => Promise<{ token: string }>;
   xperienceSignIn?: () => Promise<{ manifestUrl?: string }>;
   stremioBrowser?: () => Promise<{ authKey?: string; closed?: boolean }>;
+  mediaHeaders?: (rows: { url: string; headers?: Record<string, string> }[]) => Promise<boolean>;
 };
 
 export function desktop(): DesktopBridge | null {

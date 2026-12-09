@@ -333,11 +333,11 @@ export const usePiece = create<PieceState>()(
     }),
     {
       name: "piece-view",
-      version: 19,
+      version: 20,
       skipHydration: true,
       migrate: (persisted, version) => {
         const state = persisted && typeof persisted === "object" ? (persisted as Record<string, unknown>) : {};
-        if (version < 19) {
+        if (version < 20) {
           try {
             localStorage.removeItem("pv:auth");
           } catch {

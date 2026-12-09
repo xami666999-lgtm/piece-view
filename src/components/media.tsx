@@ -118,9 +118,9 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
             <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
           )}
         </span>
-        <span className="mt-1.5 block h-4 w-[7.4rem] truncate text-[13px] font-medium text-white md:w-[8.6rem]">{item.name}</span>
-        <span className="block h-4 w-[7.4rem] truncate text-[11px] text-zinc-400 md:w-[8.6rem]">
-          {[item.year, item.genres?.[0], item.imdbRating].filter(Boolean).join(" · ") || " "}
+        <span className="mt-1.5 block h-4 max-w-[8.6rem] truncate text-[13px] font-medium text-white">{item.name}</span>
+        <span className="block h-4 max-w-[8.6rem] truncate text-[11px] text-zinc-500">
+          {[item.year ? String(item.year).slice(0, 4) : "", item.imdbRating].filter(Boolean).join(" · ") || " "}
         </span>
       </Link>
       {box && hoverStill(ticket.current) && typeof document !== "undefined"

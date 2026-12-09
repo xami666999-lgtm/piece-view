@@ -2,6 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Captions, ChevronLeft, Languages, Maximize2, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, Settings, SlidersHorizontal, Users, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
+import { desktop } from "@/lib/desktop";
 import { ensureSubtitleFont, subtitleFonts } from "@/lib/fonts";
 import { loadSegments, loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
 import { langHit, langName } from "@/lib/markers";
@@ -22,7 +23,8 @@ type PlayPayload = {
   episodeTitle?: string;
   videos?: Episode[];
   episodesTotal?: number;
-  alts?: { url: string; infoHash?: string }[];
+  alts?: { url: string; infoHash?: string; headers?: Record<string, string> }[];
+  headers?: Record<string, string>;
   intro?: { start: number; end: number };
   outro?: { start: number; end: number };
   chapters?: { start: number; title: string }[];
@@ -176,12 +178,17 @@ function WatchPage() {
     let dead = false;
     let hls: { destroy: () => void; audioTrack: number; audioTracks?: { name?: string; lang?: string }[] } | null = null;
     const url = payload.url;
+    const headers = payload.headers;
     const start = () => {
       const prior = usePiece.getState().progress.find((p) => p.id === payload.id && p.type === payload.type);
       if (prior && prior.streamUrl === url && prior.position > 1) video.currentTime = prior.position;
       readNativeAudio(video);
       void video.play().catch(() => undefined);
     };
+    void desktop()?.mediaHeaders?.([
+      { url, headers },
+      ...(payload.alts || []).filter((item) => item.headers).map((item) => ({ url: item.url, headers: item.headers })),
+    ]);
     if (url.includes(".m3u8") && video.canPlayType("application/vnd.apple.mpegurl") === "") {
       void import("hls.js").then(({ default: Hls }) => {
         if (dead) return;
@@ -443,8 +450,10 @@ function WatchPage() {
     setNow(video.currentTime || 0);
     setTotal(Number.isFinite(video.duration) ? video.duration : 0);
     const marker = payload.intro;
-    if (marker) setShowSkip(video.currentTime >= marker.start && video.currentTime < marker.end);
-    else setShowSkip(introSkip > 0 && video.currentTime > 1 && video.currentTime < introSkip);
+    const episodePlay = payload.type !== "movie" || payload.episode != null;
+    const skipEnd = marker ? marker.end : episodePlay ? Math.max(introSkip, 85) : introSkip;
+    const skipStart = marker ? marker.start : 2;
+    setShowSkip(skipEnd > skipStart + 1 && video.currentTime >= skipStart && video.currentTime < skipEnd);
     if (payload.outro) setShowCredits(video.currentTime >= payload.outro.start && video.currentTime < payload.outro.end);
     else setShowCredits(false);
     setNearEnd(Boolean(video.duration) && video.duration - video.currentTime < 90);
@@ -476,7 +485,8 @@ function WatchPage() {
           episodeTitle: next.title,
           intro: hit.intro,
           chapters: hit.chapters,
-          alts: pack.streams.filter((item) => item.url.startsWith("http") && item.url !== hit.url).slice(0, 8).map((item) => ({ url: item.url, infoHash: item.infoHash })),
+          headers: hit.headers,
+          alts: pack.streams.filter((item) => item.url.startsWith("http") && item.url !== hit.url).slice(0, 8).map((item) => ({ url: item.url, infoHash: item.infoHash, headers: item.headers })),
         };
         sessionStorage.setItem("pv:play", JSON.stringify(nextPayload));
         setPayload(nextPayload);
@@ -542,7 +552,7 @@ function WatchPage() {
         /* try the link as the addon returned it */
       }
     }
-    setPayload({ ...payload, url, alts: rest });
+    setPayload({ ...payload, url, headers: next.headers, alts: rest });
   }
 
   function skipBy(delta: number) {
@@ -700,7 +710,7 @@ function WatchPage() {
                 </button>
               </div>
               {failNote ? <p className="absolute top-4 left-1/2 z-30 max-w-md -translate-x-1/2 rounded-lg bg-black/80 px-3 py-2 text-sm text-white">{failNote}</p> : null}
-              {showSkip ? <button type="button" onClick={skipIntro} className="absolute right-6 bottom-28 z-30 h-11 rounded-md bg-white px-5 text-sm font-semibold text-black">Skip intro</button> : null}
+              {showSkip ? <button type="button" onClick={skipIntro} className="absolute right-6 bottom-32 z-40 h-11 rounded-md bg-white px-5 text-sm font-semibold text-black shadow-lg">Skip intro</button> : null}
               {showCredits ? <button type="button" onClick={skipCredits} className="absolute right-6 bottom-28 z-30 h-11 rounded-md bg-white/90 px-5 text-sm font-semibold text-black">Skip credits</button> : null}
               {nearEnd && !dismissNext && payload.episode != null ? (
                 <div className="absolute right-4 bottom-28 z-30 w-[22rem] max-w-[calc(100%-2rem)] rounded-xl bg-black/85 p-3 text-white shadow-2xl">
@@ -735,7 +745,8 @@ function WatchPage() {
                     <span className="absolute top-1/2 h-3 w-3 -translate-y-1/2 rounded-full bg-[#e50914]" style={{ left: `calc(${played}% - 6px)` }} />
                   </div>
                 </div>
-                <div className="mt-2 flex items-center gap-2">
+                <div className="mt-2 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+                  <div className="flex items-center">
                   <button type="button" aria-label={paused ? "Play" : "Pause"} onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) void v.play(); else v.pause(); }} className="grid h-10 w-10 place-items-center text-white">
                     {paused ? <Play size={22} fill="currentColor" /> : <Pause size={22} fill="currentColor" />}
                   </button>
@@ -769,21 +780,23 @@ function WatchPage() {
                       className="w-16 accent-[#e50914]"
                     />
                   </label>
-                  <span className="min-w-0 flex-1 truncate text-center text-sm text-white">{payload.name}{payload.episodeTitle ? ` · S${payload.season} E${payload.episode}` : ""}</span>
+                  </div>
+                  <span className="min-w-0 truncate text-center text-sm font-medium text-white">{payload.name}</span>
+                  <div className="flex items-center">
                   <button type="button" aria-label="Subtitles" onClick={() => setPanel(panel === "subs" ? null : "subs")} className="grid h-10 w-10 place-items-center text-white">
                     <Captions size={18} />
                   </button>
                   <button type="button" aria-label="Audio language" onClick={() => setPanel(panel === "subs" ? null : "subs")} className="grid h-10 w-10 place-items-center text-white">
                     <Languages size={18} />
                   </button>
-                  <button type="button" aria-label="Playback speed" onClick={() => setPanel(panel === "gear" ? null : "gear")} className="h-10 min-w-10 px-1 text-sm font-semibold text-white">
-                    {rate}×
+                  <button type="button" aria-label="Watch party" title="Watch party" onClick={() => setPanel(panel === "party" ? null : "party")} className={`grid h-10 w-10 place-items-center ${partyCode() ? "text-[#e50914]" : "text-white"}`}>
+                    <Users size={18} />
                   </button>
                   <button type="button" aria-label="Picture and sound" onClick={() => setPanel(panel === "picture" ? null : "picture")} className="grid h-10 w-10 place-items-center text-white">
                     <SlidersHorizontal size={18} />
                   </button>
-                  <button type="button" aria-label="Watch party" onClick={() => setPanel(panel === "party" ? null : "party")} className="grid h-10 w-10 place-items-center text-white">
-                    <Users size={18} />
+                  <button type="button" aria-label="Playback speed" onClick={() => setPanel(panel === "gear" ? null : "gear")} className="h-10 min-w-10 px-1 text-sm font-semibold text-white">
+                    {rate}×
                   </button>
                   <button type="button" aria-label="Picture in picture" onClick={() => {
                     const video = videoRef.current;
@@ -796,6 +809,7 @@ function WatchPage() {
                   <button type="button" aria-label="Settings" onClick={() => setPanel(panel === "style" ? null : "style")} className="grid h-10 w-10 place-items-center text-white">
                     <Settings size={18} />
                   </button>
+                  </div>
                 </div>
                 {payload.chapters?.length ? (
                   <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">
@@ -884,7 +898,6 @@ function WatchPage() {
                   >
                     {subtitleFonts
                       .filter((font) => font.toLowerCase().includes(fontQuery.trim().toLowerCase()))
-                      .slice(0, 80)
                       .map((font) => (
                         <option key={font}>{font}</option>
                       ))}

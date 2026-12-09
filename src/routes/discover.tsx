@@ -309,7 +309,7 @@ function Home() {
 
         <div className="relative z-10">
         {watching.length ? (
-          <section className="relative z-10 mt-4">
+          <section className="relative z-10 -mt-14 md:-mt-20">
             <h2 className="px-4 text-base font-semibold text-white md:px-8">Continue Watching</h2>
             <div
               className="no-scrollbar mt-2 flex gap-2.5 overflow-x-auto px-4 pb-1 md:px-8"
@@ -428,8 +428,7 @@ function Home() {
         ) : null}
 
         {addonRows.map((row, index) => {
-          const twins = addonRows.filter((other) => other.title === row.title).length;
-          const label = twins > 1 ? `${row.title} · ${row.addon}` : row.title;
+          const label = `${row.addon} · ${row.title}`;
           return <Row key={`${row.addon}-${row.title}-${index}`} title={label} items={row.items} onPreview={preview} />;
         })}
         <Row title="Coming up" items={dedupe(coming)} onPreview={preview} />

@@ -28,4 +28,7 @@ contextBridge.exposeInMainWorld("pieceViewDesktop", {
   stremioBrowser() {
     return ipcRenderer.invoke("stremio-browser");
   },
+  mediaHeaders(rows) {
+    return ipcRenderer.invoke("media-headers", rows);
+  },
 });

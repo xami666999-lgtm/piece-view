@@ -57,9 +57,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
     void Promise.resolve(usePiece.persist.rehydrate()).finally(() => {
       if (!live) return;
       try {
-        if (localStorage.getItem("pv:session") !== "19") {
+        if (localStorage.getItem("pv:session") !== "20") {
           localStorage.removeItem("pv:auth");
-          localStorage.setItem("pv:session", "19");
+          localStorage.setItem("pv:session", "20");
           const profile = usePiece.getState().profile;
           usePiece.setState({
             stremio: null,

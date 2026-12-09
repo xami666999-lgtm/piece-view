@@ -82,6 +82,7 @@ export async function openBoardItem(item: BoardItem) {
   const kind: Kind = item.playType === "series" || item.playType === "anime" ? item.playType : "movie";
   return {
     url: chosen.url,
+    headers: chosen.headers,
     type: kind,
     id: item.playId,
     name: item.name,
@@ -89,6 +90,6 @@ export async function openBoardItem(item: BoardItem) {
     alts: streams
       .filter((row) => row.url.startsWith("http") && row.url !== chosen!.url)
       .slice(0, 8)
-      .map((row) => ({ url: row.url, infoHash: row.infoHash })),
+      .map((row) => ({ url: row.url, infoHash: row.infoHash, headers: row.headers })),
   };
 }

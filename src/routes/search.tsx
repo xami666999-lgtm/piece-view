@@ -131,7 +131,8 @@ function SearchPage() {
             </button>
           ))}
         </div>
-        <p className="mt-3 text-sm text-zinc-400">{hits ? "Results" : "Discover"}</p>
+        <h2 className="mt-6 text-2xl font-semibold text-white">{hits ? "Results" : "Discover"}</h2>
+        <p className="mt-1 text-sm text-zinc-400">{hits ? "From your addons and the public catalogs." : "Anime first, then movies and series."}</p>
         {busy ? <p className="mt-4 text-sm text-zinc-400">Searching…</p> : null}
         {note ? <p className="mt-4 text-sm text-zinc-400">{note}</p> : null}
         <div className="poster-grid mt-4">

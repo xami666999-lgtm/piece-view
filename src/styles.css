@@ -186,15 +186,15 @@
 
 .hero {
   position: relative;
-  height: 48vh;
-  min-height: 18rem;
-  max-height: 32rem;
+  height: 58vh;
+  min-height: 22rem;
+  max-height: 38rem;
 }
 @media (min-width: 768px) {
   .hero {
-    height: 54vh;
-    min-height: 22rem;
-    max-height: 36rem;
+    height: 64vh;
+    min-height: 26rem;
+    max-height: 42rem;
   }
 }
 
@@ -210,7 +210,7 @@
 .poster {
   position: relative;
   aspect-ratio: 2 / 3;
-  width: calc(7.4rem * var(--poster-scale, 100) / 100);
+  width: calc(8rem * var(--poster-scale, 100) / 100);
   border-radius: 0.35rem;
   overflow: hidden;
   background: var(--color-surface);
@@ -218,7 +218,7 @@
 }
 @media (min-width: 768px) {
   .poster {
-    width: calc(8.6rem * var(--poster-scale, 100) / 100);
+    width: calc(9.4rem * var(--poster-scale, 100) / 100);
   }
 }
 @media (hover: hover) {

@@ -3,7 +3,7 @@ import { Check, Download, Eye, Menu, Play, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
 import { TitleMark } from "@/components/media";
-import { loadAddonMeta, loadDetail, loadScores, loadStreams, resolveDebrid, searchTitles, type ScoreCard } from "@/lib/media.functions";
+import { animeIds, loadAddonMeta, loadDetail, loadScores, loadStreams, resolveDebrid, searchTitles, type ScoreCard } from "@/lib/media.functions";
 import { fileLike, playAddons, usePiece } from "@/lib/store";
 import { seanimeEpisodeSources } from "@/lib/seanime";
 import type { CastMember, Detail, Kind, StreamHit, Title, TrailerClip } from "@/lib/types";
@@ -66,7 +66,6 @@ function TitlePage() {
   });
   const selected = detail.videos.find((v) => v.id === episodeId) || episodes[0];
   const streamId = detail.type === "movie" ? detail.id : selected?.id || detail.id;
-  const reached = (progress?.season || 1) * 1000 + (progress?.episode || 1);
 
   useEffect(() => {
     let stored = "";
@@ -144,11 +143,30 @@ function TitlePage() {
     setBusy(true);
     try {
       const state = usePiece.getState();
+      let id = forId;
+      let altId = streamAlt(detail, forId);
+      let type = streamResource(detail);
+      if (detail.type === "anime" && /^\d{1,12}$/.test(detail.id)) {
+        const mapped = await animeIds({ data: { id: detail.id } }).catch(() => ({ imdb: "", kitsu: "" }));
+        const parts = forId.split(":");
+        const episodeNo = parts.at(-1) || "";
+        const seasonNo = parts.at(-2) || "";
+        const hasEpisode = forId !== detail.id && /^\d+$/.test(episodeNo);
+        if (mapped.kitsu) {
+          id = hasEpisode ? `kitsu:${mapped.kitsu}:${episodeNo}` : `kitsu:${mapped.kitsu}`;
+          type = "anime";
+        }
+        if (mapped.imdb) {
+          const imdbId = hasEpisode && /^\d+$/.test(seasonNo) ? `${mapped.imdb}:${seasonNo}:${episodeNo}` : mapped.imdb;
+          if (mapped.kitsu) altId = imdbId;
+          else id = imdbId;
+        }
+      }
       const pack = await loadStreams({
         data: {
-          type: streamResource(detail),
-          id: forId,
-          altId: streamAlt(detail, forId),
+          type,
+          id,
+          altId,
           timeout: Math.max(20, state.addonTimeout),
           slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
           addons: playAddons(state.addons),
@@ -259,7 +277,8 @@ function TitlePage() {
         episodesTotal: detail.videos.length,
         intro: hit.intro,
         chapters: hit.chapters,
-        alts: alts.filter((item) => item.url && item.url !== hit.url).map((item) => ({ url: item.url, infoHash: item.infoHash })),
+        headers: hit.headers,
+        alts: alts.filter((item) => item.url && item.url !== hit.url).map((item) => ({ url: item.url, infoHash: item.infoHash, headers: item.headers })),
       }),
     );
     void navigate({ to: "/watch/$type/$id", params: { type: detail.type, id: detail.id } });
@@ -381,7 +400,7 @@ function TitlePage() {
             </p>
             {detail.genres?.length ? (
               <div className="mt-4">
-                <p className="text-[11px] font-semibold tracking-[0.16em] text-white/55">GENRES</p>
+                <p className="text-xs font-medium text-white/70">Genres</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {detail.genres.slice(0, 6).map((genre) => (
                     <span key={genre} className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-sm">{genre}</span>
@@ -391,7 +410,7 @@ function TitlePage() {
             ) : null}
             {(detail.people.length || detail.cast.length) ? (
               <div className="mt-4">
-                <p className="text-[11px] font-semibold tracking-[0.16em] text-white/55">CAST</p>
+                <p className="text-xs font-medium text-white/70">Cast</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {(detail.people.length ? detail.people.map((person) => person.name) : detail.cast).slice(0, 8).map((name) => (
                     <Link key={name} to="/person/$name" params={{ name }} className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-sm">{name}</Link>
@@ -401,7 +420,7 @@ function TitlePage() {
             ) : null}
             {detail.director ? (
               <div className="mt-4">
-                <p className="text-[11px] font-semibold tracking-[0.16em] text-white/55">DIRECTORS</p>
+                <p className="text-xs font-medium text-white/70">Directors</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {detail.director.split(",").slice(0, 4).map((name) => (
                     <span key={name} className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-sm">{name.trim()}</span>
@@ -459,10 +478,9 @@ function TitlePage() {
               </label>
               <div className="no-scrollbar max-h-[26rem] overflow-y-auto px-2 pb-3 md:max-h-[calc(72vh-7rem)]">
                 {listed.map((video) => {
-                  const order = video.season * 1000 + video.episode;
                   const hidden = hideSpoilers;
-                  const later = order > reached + 1;
-                  const label = hidden ? `Ep ${video.episode}` : `${video.episode}. ${video.title}`;
+                  const label = hidden ? `Ep ${video.episode}` : video.title || `Ep ${video.episode}`;
+                  const art = video.thumbnail || detail.poster || detail.background;
                   return (
                     <button
                       key={video.id}
@@ -472,12 +490,12 @@ function TitlePage() {
                       className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left ${episodeId === video.id ? "bg-white/10" : ""}`}
                     >
                       <span className="relative block h-14 w-24 shrink-0 overflow-hidden rounded bg-zinc-900">
-                        {video.thumbnail ? <img src={video.thumbnail} alt="" className={`h-full w-full object-cover ${hidden ? "scale-110 blur-md" : ""}`} /> : null}
-                        <span className="absolute inset-0 grid place-items-center text-sm font-semibold text-white drop-shadow">{video.episode}</span>
+                        {art ? <img src={art} alt="" className="h-full w-full scale-110 object-cover blur-md" /> : null}
+                        <span className="absolute inset-0 grid place-items-center text-xs font-semibold text-white drop-shadow">Ep {video.episode}</span>
                       </span>
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-semibold text-white">{label}</span>
-                        <span className={`block truncate text-xs text-zinc-400 ${hidden && later ? "blur-[6px] select-none" : ""}`}>{hidden ? "Spoiler hidden" : shortWhen(video.released) || video.overview || ""}</span>
+                        <span className={`block truncate text-xs text-zinc-400 ${hidden ? "blur-[6px] select-none" : ""}`}>{hidden ? "Spoiler hidden" : shortWhen(video.released) || ""}</span>
                       </span>
                     </button>
                   );

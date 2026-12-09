@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron";
 import http from "node:http";
 import { spawn, execFile } from "node:child_process";
 import { createWriteStream, writeFileSync } from "node:fs";
@@ -427,6 +427,65 @@ function startServer(port) {
   });
 }
 
+const mediaHeaderRules = [];
+
+function headerBag(value) {
+  const out = {};
+  if (!value || typeof value !== "object") return out;
+  for (const [key, raw] of Object.entries(value)) {
+    if (typeof raw !== "string" || !/^[A-Za-z0-9-]{1,40}$/.test(key)) continue;
+    out[key] = raw.slice(0, 400);
+    if (Object.keys(out).length >= 8) break;
+  }
+  return out;
+}
+
+function installMediaSession() {
+  const ses = session.defaultSession;
+  ses.webRequest.onBeforeSendHeaders({ urls: ["http://*/*", "https://*/*"] }, (details, callback) => {
+    const headers = { ...details.requestHeaders };
+    const ua = headers["User-Agent"] || "";
+    if (/Electron\//i.test(ua)) headers["User-Agent"] = ua.replace(/\sElectron\/[^\s]+/gi, "");
+    try {
+      const host = new URL(details.url).host;
+      const rule = mediaHeaderRules.find((row) => row.host === host);
+      if (rule) Object.assign(headers, rule.headers);
+    } catch {
+      /* a bad url should not block the request */
+    }
+    callback({ requestHeaders: headers });
+  });
+  ses.webRequest.onHeadersReceived({ urls: ["https://*/*", "http://*/*"] }, (details, callback) => {
+    const responseHeaders = { ...details.responseHeaders };
+    let host = "";
+    try {
+      host = new URL(details.url).host;
+    } catch {
+      host = "";
+    }
+    if (host && host !== "127.0.0.1" && host !== "localhost") {
+      responseHeaders["access-control-allow-origin"] = ["*"];
+      responseHeaders["access-control-allow-headers"] = ["*"];
+    }
+    callback({ responseHeaders });
+  });
+}
+
+ipcMain.handle("media-headers", (_event, body) => {
+  mediaHeaderRules.length = 0;
+  const rows = Array.isArray(body) ? body.slice(0, 8) : [];
+  for (const row of rows) {
+    try {
+      const host = new URL(String(row?.url || "")).host;
+      const headers = headerBag(row?.headers);
+      if (host && Object.keys(headers).length) mediaHeaderRules.push({ host, headers });
+    } catch {
+      /* skip a row that is not a url */
+    }
+  }
+  return true;
+});
+
 async function openWindow(url) {
   win = new BrowserWindow({
     width: 1280,
@@ -462,6 +521,7 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    installMediaSession();
     try {
       if (process.env.PIECE_DESKTOP_URL) {
         await openWindow(process.env.PIECE_DESKTOP_URL);

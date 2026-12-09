@@ -171,7 +171,7 @@ function addonBase(manifestUrl: string) {
 function streamUrls(base: string, resource: "stream" | "subtitles", type: string, id: string) {
   const encoded = encodeURIComponent(id);
   const colon = encoded.replace(/%3A/gi, ":");
-  const ids = colon === encoded ? [encoded] : [encoded, colon];
+  const ids = colon === encoded ? [encoded] : [colon, encoded];
   const types = [type];
   if (type !== "series" && type !== "movie") types.push("series");
   if (type !== "movie") types.push("movie");
@@ -190,8 +190,8 @@ async function firstStreamJson(base: string, type: string, id: string, timeoutSe
       const json = await getJson(urls[index] || "", (index === 0 ? timeoutSec : 8) * 1000);
       const streams = Array.isArray(json.streams) ? json.streams : [];
       if (streams.length) return json;
-    } catch (err) {
-      if (err instanceof Error && /took too long/i.test(err.message)) break;
+    } catch {
+      /* the next id shape may be the one this addon serves */
     }
   }
   return null;
@@ -730,6 +730,26 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
     return rows.slice(0, 16);
   });
 
+export const animeIds = createServerFn({ method: "GET" })
+  .validator((input: { id?: string }) => ({ id: String(input?.id || "").replace(/\D/g, "").slice(0, 12) }))
+  .handler(async ({ data }): Promise<{ imdb: string; kitsu: string }> => {
+    const empty = { imdb: "", kitsu: "" };
+    if (!data.id) return empty;
+    try {
+      const res = await fetch(`https://arm.haglund.dev/api/v2/ids?source=anilist&id=${data.id}`, {
+        headers: { accept: "application/json", "user-agent": "PieceView" },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) return empty;
+      const json = (await res.json()) as { imdb?: unknown; kitsu?: unknown };
+      const imdb = typeof json.imdb === "string" && /^tt\d{5,12}$/.test(json.imdb) ? json.imdb : "";
+      const kitsu = json.kitsu != null ? String(json.kitsu).replace(/\D/g, "").slice(0, 12) : "";
+      return { imdb, kitsu };
+    } catch {
+      return empty;
+    }
+  });
+
 export const loadStreams = createServerFn({ method: "POST" })
   .validator((input: { type: string; id: string; altId?: string; addons: { name: string; base: string }[]; timeout?: number; slow?: string[] }) => {
     const type = String(input?.type ?? "");
@@ -863,6 +883,19 @@ function isDirectMedia(value: string) {
   return /\.(m3u8|mp4|mkv|webm|m4v)$/i.test(path);
 }
 
+function streamHeaders(hints: Record<string, unknown>) {
+  const bag = hints.proxyHeaders && typeof hints.proxyHeaders === "object" ? (hints.proxyHeaders as Record<string, unknown>) : null;
+  const request = bag && bag.request && typeof bag.request === "object" ? (bag.request as Record<string, unknown>) : bag;
+  if (!request) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(request)) {
+    if (typeof value !== "string" || !/^[A-Za-z0-9-]{1,40}$/.test(key)) continue;
+    out[key] = value.slice(0, 400);
+    if (Object.keys(out).length >= 8) break;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function mapStream(raw: Record<string, unknown>, addon: string, base = ""): StreamHit | null {
   const hints = (raw.behaviorHints || {}) as Record<string, unknown>;
   const rawUrl = typeof raw.url === "string" ? raw.url : "";
@@ -888,6 +921,7 @@ function mapStream(raw: Record<string, unknown>, addon: string, base = ""): Stre
     title: raw.title ? String(raw.title) : "",
     url,
     infoHash,
+    headers: streamHeaders(hints),
     intro: span(hints.intro) || span(raw.intro),
     chapters: chapters.length ? chapters : undefined,
   };
