@@ -69,6 +69,114 @@
   letter-spacing: 0.06em;
 }
 
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  background: #000;
+  color: #fff;
+  border: 0;
+  cursor: pointer;
+}
+.boot.is-out {
+  animation: boot-fade 0.55s ease forwards;
+}
+.boot-glow {
+  position: absolute;
+  width: 28rem;
+  height: 28rem;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(229, 9, 20, 0.45), transparent 68%);
+  filter: blur(8px);
+  animation: boot-mark 0.8s ease both;
+}
+.boot-streaks {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(115deg, transparent 42%, rgba(229, 9, 20, 0.0) 48%, rgba(255, 255, 255, 0.18) 50%, transparent 54%),
+    linear-gradient(65deg, transparent 46%, rgba(229, 9, 20, 0.35) 50%, transparent 54%);
+  opacity: 0;
+  animation: boot-streaks 2.2s ease 3s both;
+}
+.boot-lockup {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 0.85rem;
+}
+.boot-mark {
+  width: 6.5rem;
+  height: 6.5rem;
+  object-fit: contain;
+  animation: boot-mark 0.7s cubic-bezier(0.16, 0.84, 0.22, 1) both;
+  filter: drop-shadow(0 0 22px rgba(229, 9, 20, 0.55));
+}
+.boot-word {
+  display: flex;
+  align-items: flex-end;
+  font-family: "Bebas Neue", Inter, sans-serif;
+  font-size: clamp(3.2rem, 8vw, 6.4rem);
+  line-height: 0.85;
+  letter-spacing: 0.08em;
+}
+.boot-letter {
+  opacity: 0;
+  animation: boot-letter 0.28s ease forwards;
+}
+.boot-gap {
+  width: 0.42em;
+}
+.boot-skip {
+  position: absolute;
+  bottom: 1.6rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+}
+@keyframes boot-letter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes boot-mark {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes boot-streaks {
+  0% {
+    opacity: 0;
+    transform: scale(1.15);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+@keyframes boot-fade {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
 .no-scrollbar {
   scrollbar-width: none;
 }

@@ -1,6 +1,7 @@
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { Bookmark, Cast, ChevronLeft, Download, House, Power, Search, Settings } from "lucide-react";
 import { useEffect, useState } from "react";
+import { BootIntro } from "@/components/boot-intro";
 import { desktop } from "@/lib/desktop";
 import { anilistViewer, readManifest } from "@/lib/media.functions";
 import { importStremioLibrary, type StremioPull } from "@/lib/stremio.functions";
@@ -108,6 +109,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   if (!stremio?.authKey) {
     return (
       <>
+        <BootIntro disabled={watching} />
         <AnilistGate />
         {update ? (
           <div className="fixed top-3 right-3 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
@@ -130,6 +132,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }
   return (
     <div className="min-h-screen bg-bg text-fg" style={{ ["--poster-scale" as string]: String(posterScale) }}>
+      <BootIntro disabled={watching} />
       <header className={`fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 bg-gradient-to-b from-black via-black/80 to-transparent px-3 md:px-6 ${watching ? "hidden" : ""}`}>
         <Link to="/discover" className="brand shrink-0 text-[1.35rem] leading-none text-[#e50914]">
           PIECE VIEW

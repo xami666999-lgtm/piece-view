@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
 import { loadSegments, loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
 import { langHit, langName } from "@/lib/markers";
-import { joinParty, leaveParty, onParty, partyCode, partyPeers, sendParty } from "@/lib/party";
+import { joinParty, leaveParty, onParty, partyCode, sendParty } from "@/lib/party";
 import { arabicFonts, latinFonts, playAddons, usePiece } from "@/lib/store";
 import type { Episode, Kind, SubtitleHit } from "@/lib/types";
 
@@ -235,10 +235,7 @@ function WatchPage() {
       const video = videoRef.current;
       if (!video) return;
       if (msg.id !== payload.id) {
-        if (!msg.url) return;
-        const nextPayload: PlayPayload = { url: msg.url, type: (msg.type as Kind) || payload.type, id: msg.id, name: msg.name || payload.name };
-        sessionStorage.setItem("pv:play", JSON.stringify(nextPayload));
-        void navigate({ to: "/watch/$type/$id", params: { type: nextPayload.type, id: msg.id } });
+        setPartyNote(`They're watching ${msg.name || "another title"}. Open that title and press play. Links stay on each device.`);
         return;
       }
       if (Math.abs(video.currentTime - msg.time) > 2.5) video.currentTime = msg.time;
@@ -249,10 +246,7 @@ function WatchPage() {
 
   useEffect(() => {
     if (!payload || !partyCode()) return;
-    const mine = sessionStorage.getItem("pv:party-id") || "";
     const id = window.setInterval(() => {
-      const ids = [mine, ...partyPeers().map((peer) => peer.id)].filter(Boolean).sort();
-      if (ids[0] && ids[0] !== mine) return;
       const video = videoRef.current;
       if (!video) return;
       sendParty({
@@ -260,7 +254,7 @@ function WatchPage() {
         id: payload.id,
         type: payload.type,
         name: payload.name,
-        url: payload.url,
+        url: "",
         time: video.currentTime,
         paused: video.paused,
       });
