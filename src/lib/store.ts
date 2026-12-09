@@ -244,7 +244,16 @@ export const usePiece = create<PieceState>()(
       trakt: null,
       setTrakt: (trakt) => set({ trakt }),
       stremio: null,
-      setStremio: (stremio) => set({ stremio }),
+      setStremio: (stremio) => {
+        set({ stremio });
+        if (typeof window === "undefined") return;
+        try {
+          if (stremio?.authKey) localStorage.setItem("pv:auth", JSON.stringify({ email: stremio.email, authKey: stremio.authKey }));
+          else localStorage.removeItem("pv:auth");
+        } catch {
+          /* private mode */
+        }
+      },
       xperience: null,
       setXperience: (xperience) => set({ xperience }),
       importStremio: ({ library, progress, addons = [] }, mode = "sync") =>

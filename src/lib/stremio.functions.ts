@@ -77,17 +77,19 @@ function mapAddons(raw: unknown): AddonInfo[] {
   return addons.slice(0, 40);
 }
 
-async function stremioPost(path: string, body: unknown) {
+async function stremioPost(path: string, body: unknown, timeoutMs = 20000) {
   const res = await fetch(`https://api.strem.io/api/${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json", "user-agent": "PieceView" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const json = (await res.json().catch(() => null)) as { error?: { message?: string } | string; result?: unknown } | null;
-  if (!json) throw new Error("Stremio did not answer.");
+  if (!json) throw new Error("Stremio did not answer. Check the connection and try again.");
   if (json.error) {
     const message = typeof json.error === "string" ? json.error : json.error.message;
+    if (/user not found|wrong email/i.test(message || "")) throw new Error("That Stremio email was not found.");
+    if (/password/i.test(message || "")) throw new Error("That Stremio password was not accepted.");
     throw new Error(message || "Stremio refused that sign-in.");
   }
   return json.result;
@@ -174,6 +176,22 @@ function mapLibrary(raw: unknown) {
   return { library, progress };
 }
 
+export const stremioLogin = createServerFn({ method: "POST" })
+  .validator((input: { email?: string; password?: string }) => ({
+    email: String(input?.email || "").trim(),
+    password: String(input?.password || ""),
+  }))
+  .handler(async ({ data }) => {
+    if (!data.email || !data.password) throw new Error("Enter the email and password for your Stremio account.");
+    const result = (await stremioPost("login", { type: "Login", email: data.email, password: data.password, facebook: false })) as {
+      authKey?: string;
+      user?: { email?: string };
+    } | null;
+    const authKey = result?.authKey || "";
+    if (authKey.length < 8 || authKey.length > 2000 || /\s/.test(authKey)) throw new Error("Stremio did not return a sign-in key.");
+    return { email: result?.user?.email || data.email, authKey };
+  });
+
 export const importStremioLibrary = createServerFn({ method: "POST" })
   .validator((input: { email?: string; password?: string; authKey?: string }) => input)
   .handler(async ({ data }): Promise<StremioPull> => {
@@ -183,7 +201,7 @@ export const importStremioLibrary = createServerFn({ method: "POST" })
     let account = email;
     if (!authKey) {
       if (!email || !password) throw new Error("Enter the email and password for your Stremio account.");
-      const result = (await stremioPost("login", { email, password, facebook: false })) as {
+      const result = (await stremioPost("login", { type: "Login", email, password, facebook: false })) as {
         authKey?: string;
         user?: { email?: string };
       } | null;
@@ -194,7 +212,7 @@ export const importStremioLibrary = createServerFn({ method: "POST" })
     let mapped = { library: [] as Title[], progress: [] as StremioProgress[] };
     let partial = false;
     try {
-      mapped = mapLibrary(await stremioPost("datastoreGet", { authKey, collection: "libraryItem", all: true }));
+      mapped = mapLibrary(await stremioPost("datastoreGet", { authKey, collection: "libraryItem", all: true }, 45000));
     } catch {
       partial = true;
     }

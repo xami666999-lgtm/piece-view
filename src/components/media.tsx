@@ -107,10 +107,10 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
       {box && typeof document !== "undefined"
         ? createPortal(
             <div
-              className="fixed z-50 w-[17.5rem] overflow-hidden rounded-xl bg-[#181818] text-white shadow-2xl"
+              className="fixed z-50 w-[22rem] overflow-hidden rounded-xl bg-[#181818] text-white shadow-2xl"
               style={{
                 top: Math.min(window.innerHeight - 280, Math.max(72, box.top - 36)),
-                left: Math.min(window.innerWidth - 292, Math.max(12, box.left - 28)),
+                left: Math.min(window.innerWidth - 364, Math.max(12, box.left - 28)),
               }}
               onMouseEnter={() => {
                 if (closeTimer.current) window.clearTimeout(closeTimer.current);
@@ -151,8 +151,9 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
                   </button>
                   <span className="ml-auto text-xs text-zinc-300">{item.imdbRating ? `${item.imdbRating} IMDb` : kindLabel(item.type)}</span>
                 </div>
-                <p className="mt-2 truncate text-xs text-zinc-300">
-                  {[item.year, item.runtime, kindLabel(item.type)].filter(Boolean).join(" · ")}
+                <p className="mt-2 truncate text-xs font-semibold tracking-wide text-zinc-300">
+                  {item.type === "movie" ? "MOVIE" : item.type === "anime" ? "ANIME" : "TV SERIES"}
+                  {item.episodes ? ` · ${item.episodes} Episodes` : ""}
                 </p>
                 {item.genres?.length ? <p className="mt-1 truncate text-xs text-zinc-400">{item.genres.slice(0, 3).join(" · ")}</p> : null}
               </div>
@@ -269,10 +270,12 @@ export function ContinueCard({
 export function HeroSlide({
   item,
   active,
+  kicker,
   children,
 }: {
   item: Title;
   active: boolean;
+  kicker?: string;
   children?: ReactNode;
 }) {
   const titlesAsText = usePiece((s) => s.titlesAsText);
@@ -296,6 +299,7 @@ export function HeroSlide({
       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent" />
       <div className="absolute inset-x-0 bottom-0 px-5 pb-8 md:px-12 md:pb-10">
         <div className="max-w-xl text-left">
+          {kicker ? <p className="mb-2 text-xs font-semibold tracking-[0.16em] text-[#e50914]">{kicker}</p> : null}
           {titlesAsText ? (
             <h1 className="text-3xl font-semibold text-white md:text-5xl">{item.name}</h1>
           ) : (

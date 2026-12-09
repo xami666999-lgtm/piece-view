@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { BootIntro } from "@/components/boot-intro";
 import { desktop } from "@/lib/desktop";
 import { anilistViewer, readManifest } from "@/lib/media.functions";
-import { importStremioLibrary, type StremioPull } from "@/lib/stremio.functions";
+import { importStremioLibrary, stremioLogin } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
 const nav = [
@@ -56,6 +56,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
     let live = true;
     void Promise.resolve(usePiece.persist.rehydrate()).finally(() => {
       if (!live) return;
+      const state = usePiece.getState();
+      if (!state.stremio?.authKey) {
+        try {
+          const saved = JSON.parse(localStorage.getItem("pv:auth") || "null") as { email?: string; authKey?: string } | null;
+          const authKey = saved?.authKey || "";
+          if (authKey.length >= 8 && authKey.length <= 2000 && !/\s/.test(authKey)) {
+            state.setStremio({ email: String(saved?.email || ""), authKey });
+          }
+        } catch {
+          /* ignore a broken backup */
+        }
+      }
       usePiece.getState().dropFakeProgress();
       setReady(true);
       if (usePiece.getState().profile?.pin) setUnlocked(false);
@@ -309,15 +321,6 @@ function AnilistGate() {
   const inApp = Boolean(desktop()?.anilistOAuth);
   useEffect(() => setPhone(Boolean(nativeAnilist())), []);
 
-  function keepStremio(pull: StremioPull) {
-    const name = (pull.email.split("@")[0] || "Stremio").slice(0, 40);
-    importStremio(pull, pull.partial ? "sync" : "replace");
-    setStremio({ email: pull.email, authKey: pull.authKey });
-    setProfile({ name });
-    const found = pull.addons?.find((addon) => addon.base.includes("xperience-app.com") || addon.manifestUrl.includes("xperience-app.com"));
-    if (found) usePiece.getState().setXperience({ manifestUrl: found.manifestUrl });
-  }
-
   async function finish(token: string) {
     const user = await anilistViewer({ data: { token } });
     if (email && password) {
@@ -365,12 +368,18 @@ function AnilistGate() {
 
   async function connectStremio(event: React.FormEvent) {
     event.preventDefault();
-    if (!email || !password) return;
+    if (!email.trim() || !password) {
+      setNote("Enter the Stremio email and password.");
+      return;
+    }
     setStremioBusy(true);
     setNote("");
     try {
-      const pull = await importStremioLibrary({ data: { email, password } });
-      keepStremio(pull);
+      const session = await stremioLogin({ data: { email: email.trim(), password } });
+      const name = (session.email.split("@")[0] || "Stremio").slice(0, 40);
+      const prev = usePiece.getState().profile;
+      setStremio({ email: session.email, authKey: session.authKey });
+      setProfile({ ...(prev || { name }), name: prev?.name || name });
       setPassword("");
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Sign-in failed.");
@@ -398,7 +407,7 @@ function AnilistGate() {
         <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in</h1>
         <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-          Sign in with the Stremio email and password. Library, continue watching, and the addons on that account open the app. Xperience is just another addon — paste its install link later.
+          Sign in with the Stremio email and password. That opens the app immediately. Library, continue watching, and addons sync after. Xperience is not a login — paste its install link later.
         </p>
         <form onSubmit={(event) => void connectStremio(event)} className="mt-6">
           <p className="text-sm font-semibold">Stremio</p>

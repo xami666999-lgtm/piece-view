@@ -522,6 +522,67 @@ export const readManifest = createServerFn({ method: "POST" })
     return { id: id.slice(0, 200), name: name.slice(0, 120), base: addonBase(data.url), manifestUrl: data.url, resources };
   });
 
+export type ScoreCard = {
+  imdb?: string;
+  tomatoes?: string;
+  metacritic?: string;
+  trakt?: string;
+};
+
+export const loadScores = createServerFn({ method: "POST" })
+  .validator((input: { imdb?: string; type?: string; omdbKey?: string; trakt?: { clientId?: string; token?: string } | null }) => ({
+    imdb: /^tt\d{5,12}$/.test(String(input?.imdb || "")) ? String(input?.imdb) : "",
+    type: input?.type === "series" || input?.type === "anime" ? "show" : "movie",
+    omdbKey: String(input?.omdbKey || "").trim().slice(0, 40),
+    traktClientId: String(input?.trakt?.clientId || "").trim().slice(0, 80),
+    traktToken: String(input?.trakt?.token || "").trim().slice(0, 200),
+  }))
+  .handler(async ({ data }): Promise<ScoreCard> => {
+    const scores: ScoreCard = {};
+    if (!data.imdb) return scores;
+    if (/^[A-Za-z0-9]{4,40}$/.test(data.omdbKey)) {
+      try {
+        const res = await fetch(`https://www.omdbapi.com/?apikey=${encodeURIComponent(data.omdbKey)}&i=${data.imdb}`, {
+          headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(8000),
+        });
+        const json = (await res.json()) as { Ratings?: { Source?: string; Value?: string }[]; imdbRating?: string; Error?: string };
+        if (!json.Error) {
+          const rows = Array.isArray(json.Ratings) ? json.Ratings : [];
+          const pick = (source: string) => rows.find((row) => row.Source === source)?.Value;
+          if (json.imdbRating && json.imdbRating !== "N/A") scores.imdb = `${json.imdbRating} / 10`;
+          const tomatoes = pick("Rotten Tomatoes");
+          const meta = pick("Metacritic");
+          if (tomatoes && tomatoes !== "N/A") scores.tomatoes = tomatoes;
+          if (meta && meta !== "N/A") scores.metacritic = meta.includes("/") ? meta : `${meta} / 100`;
+        }
+      } catch {
+        /* the key is optional */
+      }
+    }
+    if (data.traktClientId && data.traktToken) {
+      try {
+        const path = data.type === "show" ? "shows" : "movies";
+        const res = await fetch(`https://api.trakt.tv/${path}/${data.imdb}/ratings`, {
+          headers: {
+            accept: "application/json",
+            "trakt-api-version": "2",
+            "trakt-api-key": data.traktClientId,
+            Authorization: `Bearer ${data.traktToken}`,
+          },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (res.ok) {
+          const json = (await res.json()) as { rating?: number };
+          if (typeof json.rating === "number" && json.rating > 0) scores.trakt = `${json.rating.toFixed(1)} / 10`;
+        }
+      } catch {
+        /* trakt is optional */
+      }
+    }
+    return scores;
+  });
+
 export const loadCard = createServerFn({ method: "GET" })
   .validator((input: { type: Kind; id: string }) => {
     const type = input?.type;

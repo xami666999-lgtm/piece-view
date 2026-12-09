@@ -1,9 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Check, Download, Eye, Menu, Play, Plus, Youtube } from "lucide-react";
+import { Check, Download, Eye, Menu, Play, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
 import { ImdbMark, TitleMark } from "@/components/media";
-import { loadAddonMeta, loadDetail, loadStreams, resolveDebrid, searchTitles } from "@/lib/media.functions";
+import { loadAddonMeta, loadDetail, loadScores, loadStreams, resolveDebrid, searchTitles, type ScoreCard } from "@/lib/media.functions";
 import { fileLike, playAddons, usePiece } from "@/lib/store";
 import { seanimeEpisodeSources } from "@/lib/seanime";
 import type { CastMember, Detail, Kind, StreamHit, Title, TrailerClip } from "@/lib/types";
@@ -52,6 +52,10 @@ function TitlePage() {
   const [epQuery, setEpQuery] = useState("");
   const [related, setRelated] = useState<Title[]>([]);
   const [playNote, setPlayNote] = useState("");
+  const [reviews, setReviews] = useState(false);
+  const [scores, setScores] = useState<ScoreCard>({});
+  const [omdbKey, setOmdbKey] = useState("");
+  const trakt = usePiece((s) => s.trakt);
 
   const seasons = [...new Set(detail.videos.map((v) => v.season))].sort((a, b) => a - b);
   const episodes = detail.videos.filter((v) => v.season === season);
@@ -63,6 +67,35 @@ function TitlePage() {
   const selected = detail.videos.find((v) => v.id === episodeId) || episodes[0];
   const streamId = detail.type === "movie" ? detail.id : selected?.id || detail.id;
   const reached = (progress?.season || 1) * 1000 + (progress?.episode || 1);
+
+  useEffect(() => {
+    if (!reviews) return;
+    let stored = "";
+    try {
+      stored = localStorage.getItem("pv:omdb") || "";
+    } catch {
+      stored = "";
+    }
+    setOmdbKey(stored);
+    let cancel = false;
+    void loadScores({
+      data: {
+        imdb: detail.id.startsWith("tt") ? detail.id : detail.playId,
+        type: detail.type,
+        omdbKey: stored,
+        trakt,
+      },
+    })
+      .then((row) => {
+        if (!cancel) setScores(row);
+      })
+      .catch(() => {
+        if (!cancel) setScores({});
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [reviews, detail.id, detail.playId, detail.type, trakt]);
 
   useEffect(() => {
     const pending = sessionStorage.getItem("pv:pending-episode");
@@ -296,76 +329,103 @@ function TitlePage() {
 
   return (
     <Shell>
-      <main className="min-h-screen bg-black px-3 pt-6 pb-28 text-white md:px-8 md:pt-10">
-        <article className="relative mx-auto max-w-5xl overflow-hidden rounded-2xl bg-[#141414]">
-          <div className="relative min-h-[22rem] md:min-h-[26rem]">
-            {detail.background || detail.poster ? (
-              <img src={detail.background || detail.poster} alt="" className="absolute inset-0 h-full w-full object-cover object-[center_20%]" />
+      <main className="relative min-h-screen bg-black pb-28 text-white">
+        {detail.background || detail.poster ? (
+          <img src={detail.background || detail.poster} alt="" className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[center_18%]" />
+        ) : null}
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-black via-black/75 to-black/20" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black via-black/25 to-black/45" />
+        <div className="relative z-10 mx-auto grid max-w-6xl gap-6 px-4 pt-4 md:grid-cols-[minmax(0,1fr)_24rem] md:px-8 md:pt-6">
+          <div className="max-w-xl pb-8">
+            <button type="button" onClick={() => navigate({ to: "/discover" })} className="text-sm text-zinc-300">← Home</button>
+            <div className="mt-4">
+              {titlesAsText ? <h1 className="text-4xl font-semibold text-white md:text-6xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={detail.logo} />}
+            </div>
+            <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-white">
+              {detail.runtime ? <span>{detail.runtime}</span> : null}
+              {detail.year ? <span>{String(detail.year).slice(0, 4)}</span> : null}
+              <ImdbMark rating={detail.imdbRating} />
+              {detail.guide ? <span className="rounded border border-white/30 px-1.5 py-0.5 text-[11px]">{detail.guide}</span> : null}
+            </p>
+            {detail.genres?.length ? (
+              <div className="mt-4">
+                <p className="text-[11px] font-semibold tracking-[0.16em] text-white/55">GENRES</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {detail.genres.slice(0, 6).map((genre) => (
+                    <span key={genre} className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-sm">{genre}</span>
+                  ))}
+                </div>
+              </div>
             ) : null}
-            <div className="absolute inset-0 bg-gradient-to-r from-black via-black/85 to-black/20" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#141414] via-black/20 to-black/35" />
-            <button type="button" aria-label="Close" onClick={() => navigate({ to: "/discover" })} className="absolute top-3 right-3 z-20 grid h-9 w-9 place-items-center rounded-full bg-black/70 text-lg text-white">×</button>
-            <div className="relative z-10 max-w-xl px-5 pt-8 pb-6 md:px-8 md:pt-10">
-              {titlesAsText ? <h1 className="text-4xl font-semibold text-white md:text-5xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={detail.logo} />}
-              <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-white">
-                {detail.year ? <span>{String(detail.year).slice(0, 4)}</span> : null}
-                <ImdbMark rating={detail.imdbRating} />
-                {detail.runtime ? <span className="text-zinc-300">{detail.runtime}</span> : null}
-                {detail.guide ? <span className="rounded border border-white/30 px-1.5 py-0.5 text-[11px]">{detail.guide}</span> : null}
-              </p>
-              {detail.genres?.length ? (
-                <>
-                  <p className="mt-4 text-[11px] font-semibold tracking-[0.16em] text-white/60">GENRES</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {detail.genres.slice(0, 4).map((genre) => (
-                      <span key={genre} className="rounded-full border border-white/30 bg-black/35 px-3 py-1 text-sm">{genre}</span>
-                    ))}
-                  </div>
-                </>
-              ) : null}
-              {detail.description ? (
-                <>
-                  <p className="mt-4 text-[11px] font-semibold tracking-[0.16em] text-white/60">SUMMARY</p>
-                  <p className="mt-2 max-w-lg text-sm leading-relaxed text-zinc-100">{detail.description}</p>
-                </>
-              ) : null}
-              <div className="mt-5 flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => void playBest()} onContextMenu={(e) => { e.preventDefault(); setOpen(true); void sources(); }} className="inline-flex h-11 items-center gap-2 rounded-md bg-white px-5 text-sm font-semibold text-black">
-                  <Play size={16} fill="currentColor" />
-                  {progress && progress.position > 8 ? "Resume" : "Play"}
+            {(detail.people.length || detail.cast.length) ? (
+              <div className="mt-4">
+                <p className="text-[11px] font-semibold tracking-[0.16em] text-white/55">CAST</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(detail.people.length ? detail.people.map((person) => person.name) : detail.cast).slice(0, 8).map((name) => (
+                    <Link key={name} to="/person/$name" params={{ name }} className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-sm">{name}</Link>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {detail.director ? (
+              <div className="mt-4">
+                <p className="text-[11px] font-semibold tracking-[0.16em] text-white/55">DIRECTORS</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {detail.director.split(",").slice(0, 4).map((name) => (
+                    <span key={name} className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-sm">{name.trim()}</span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {detail.description ? <p className="mt-4 max-w-lg text-sm leading-relaxed text-zinc-100">{detail.description}</p> : null}
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <button type="button" onClick={() => void playBest()} onContextMenu={(e) => { e.preventDefault(); setOpen(true); void sources(); }} className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-black">
+                <Play size={16} fill="currentColor" />
+                {progress && progress.position > 8 ? "Resume" : "Play"}
+              </button>
+              <button type="button" onClick={() => setTrailerId(detail.trailer || detail.trailers[0]?.id || null)} className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-black">
+                Trailer
+              </button>
+              <button type="button" onClick={() => setReviews(true)} className="inline-flex h-11 items-center gap-2 rounded-full border border-white/20 bg-black/50 px-4 text-sm font-semibold text-white">
+                Reviews
+              </button>
+              {detail.type !== "movie" ? <Round icon={<Download size={18} />} label="Download season" onClick={() => void downloadSeason()} /> : <Round icon={<Download size={18} />} label="Download" onClick={() => void saveFile(streamId, detail.name)} />}
+              <Round icon={<Plus size={18} />} label={saved ? "In my list" : "My list"} onClick={() => toggleLibrary(detail)} />
+              <Round icon={<Check size={18} />} label="Mark watched" onClick={() => saveProgress({ ...detail, position: 100, duration: 100, updatedAt: Date.now() })} />
+              <Round icon={<Menu size={18} />} label="Sources" onClick={() => { setOpen(true); void sources(); }} />
+              {detail.type !== "movie" ? <Round icon={<Eye size={18} />} label="Spoilers" onClick={() => setHideSpoilers(!hideSpoilers)} /> : null}
+            </div>
+            {playNote ? <p className="mt-3 max-w-md text-sm text-zinc-200">{playNote}</p> : null}
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+              {(["love", "like", "no"] as const).map((value) => (
+                <button key={value} type="button" onClick={() => setTaste(detail, value)} className={`h-9 rounded-full px-3 ${taste === value ? "bg-white text-black" : "bg-white/10 text-white"}`}>
+                  {value === "no" ? "Not for me" : value === "love" ? "Love" : "Like"}
                 </button>
-                {detail.trailer ? <Round icon={<Youtube size={18} />} label="Trailer" onClick={() => setTrailerId(detail.trailer || null)} /> : null}
-                {detail.type !== "movie" ? <Round icon={<Download size={18} />} label="Download season" onClick={() => void downloadSeason()} /> : <Round icon={<Download size={18} />} label="Download" onClick={() => void saveFile(streamId, detail.name)} />}
-                <Round icon={<Plus size={18} />} label={saved ? "In my list" : "My list"} onClick={() => toggleLibrary(detail)} />
-                <Round icon={<Check size={18} />} label="Mark watched" onClick={() => saveProgress({ ...detail, position: 100, duration: 100, updatedAt: Date.now() })} />
-                <Round icon={<Menu size={18} />} label="Sources" onClick={() => { setOpen(true); void sources(); }} />
-                {detail.type !== "movie" ? <Round icon={<Eye size={18} />} label="Spoilers" onClick={() => setHideSpoilers(!hideSpoilers)} /> : null}
-              </div>
-              {playNote ? <p className="mt-3 max-w-md text-sm text-zinc-200">{playNote}</p> : null}
-              <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-                {(["love", "like", "no"] as const).map((value) => (
-                  <button key={value} type="button" onClick={() => setTaste(detail, value)} className={`h-9 rounded-full px-3 ${taste === value ? "bg-white text-black" : "bg-white/10 text-white"}`}>
-                    {value === "no" ? "Not for me" : value === "love" ? "Love" : "Like"}
-                  </button>
-                ))}
-                {detail.id.startsWith("tt") ? <a className="inline-flex h-9 items-center text-xs text-zinc-300" href={`https://www.imdb.com/title/${detail.id}/parentalguide`} target="_blank" rel="noreferrer">Parental guide{detail.guide ? ` · ${detail.guide}` : ""}</a> : null}
-              </div>
+              ))}
+              {detail.id.startsWith("tt") ? <a className="inline-flex h-9 items-center text-xs text-zinc-300" href={`https://www.imdb.com/title/${detail.id}/parentalguide`} target="_blank" rel="noreferrer">Parental guide{detail.guide ? ` · ${detail.guide}` : ""}</a> : null}
             </div>
           </div>
           {detail.videos.length ? (
-            <div className="px-5 pb-6 md:px-8">
-              <div className="mb-3 flex flex-wrap items-center gap-3">
-                <h2 className="text-lg font-semibold">Episodes</h2>
-                {seasons.length > 1 ? (
-                  <select value={season} onChange={(event) => setSeason(Number(event.target.value))} className="h-9 rounded-full border border-white/15 bg-black/40 px-3 text-sm text-white">
-                    {seasons.map((n) => (
-                      <option key={n} value={n}>{n === 0 ? "Specials" : `Season ${n}`}</option>
-                    ))}
-                  </select>
-                ) : null}
-                <input value={epQuery} onChange={(event) => setEpQuery(event.target.value)} placeholder="Search episodes" className="h-9 min-w-0 flex-1 rounded-full border border-white/15 bg-black/40 px-3 text-sm outline-none" />
+            <aside className="max-h-[34rem] overflow-hidden rounded-2xl border border-white/10 bg-black/75 backdrop-blur-md md:max-h-[72vh]">
+              <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
+                <button type="button" className="text-sm text-zinc-300" onClick={() => {
+                  const index = seasons.indexOf(season);
+                  if (index > 0) setSeason(seasons[index - 1] || season);
+                }}>Prev</button>
+                <select value={season} onChange={(event) => setSeason(Number(event.target.value))} className="mx-auto h-9 rounded-full border border-white/15 bg-black/50 px-3 text-sm text-white">
+                  {seasons.map((n) => (
+                    <option key={n} value={n}>{n === 0 ? "Specials" : `Season ${n}`}</option>
+                  ))}
+                </select>
+                <button type="button" className="text-sm text-zinc-300" onClick={() => {
+                  const index = seasons.indexOf(season);
+                  if (index >= 0 && index < seasons.length - 1) setSeason(seasons[index + 1] || season);
+                }}>Next</button>
               </div>
-              <div className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+              <label className="block px-3 py-2">
+                <input value={epQuery} onChange={(event) => setEpQuery(event.target.value)} placeholder="Search videos" className="h-9 w-full rounded-lg border border-white/10 bg-white/5 px-3 text-sm outline-none" />
+              </label>
+              <div className="no-scrollbar max-h-[26rem] overflow-y-auto px-2 pb-3 md:max-h-[calc(72vh-7rem)]">
                 {listed.map((video) => {
                   const order = video.season * 1000 + video.episode;
                   const hidden = hideSpoilers && order > reached + 1;
@@ -376,36 +436,39 @@ function TitlePage() {
                       type="button"
                       onClick={() => { setEpisodeId(video.id); setStreams(null); void playEpisode(video.id, video); }}
                       onContextMenu={(event) => { event.preventDefault(); setEpisodeId(video.id); setOpen(true); void sources(video.id); }}
-                      className={`w-52 shrink-0 text-left ${episodeId === video.id ? "rounded-lg outline outline-white" : ""}`}
+                      className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left ${episodeId === video.id ? "bg-white/10" : ""}`}
                     >
-                      <span className="block aspect-video overflow-hidden rounded-lg bg-[#222]">
+                      <span className="block h-12 w-20 shrink-0 overflow-hidden rounded bg-[#222]">
                         {video.thumbnail ? <img src={video.thumbnail} alt="" className={`h-full w-full object-cover ${hidden ? "spoiler-img" : ""}`} /> : null}
                       </span>
-                      <span className="mt-2 block text-sm font-semibold text-white">{label}{!hidden && video.rating ? ` · ${video.rating}` : ""}</span>
-                      {video.overview ? <span className={`mt-1 line-clamp-2 block text-xs text-white/70 ${hidden ? "blur-[6px] select-none" : ""}`}>{video.overview}</span> : null}
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-white">{label}</span>
+                        <span className={`block truncate text-xs text-zinc-400 ${hidden ? "blur-[6px] select-none" : ""}`}>{hidden ? "Hidden" : video.released || video.overview || ""}</span>
+                      </span>
                     </button>
                   );
                 })}
               </div>
-            </div>
+            </aside>
           ) : null}
-        </article>
-
-        <CastStrip people={detail.people} />
-        <TrailerStrip clips={detail.trailers} onOpen={setTrailerId} />
-        <FactList
-          title={detail.type === "movie" ? "Movie details" : "Show details"}
-          rows={[
-            ["Status", detail.type === "movie" ? "Released" : detail.status || ""],
-            ["Released", detail.released || detail.year || ""],
-            ["Runtime", detail.runtime || ""],
-            ["Certification", detail.guide || ""],
-            ["Director", detail.director || ""],
-            ["Country", detail.country || ""],
-            ["IMDb", detail.imdbRating || ""],
-            ["Awards", detail.awards || ""],
-          ]}
-        />
+        </div>
+        <div className="relative z-10 bg-gradient-to-b from-transparent to-black">
+          <CastStrip people={detail.people} />
+          <TrailerStrip clips={detail.trailers} onOpen={setTrailerId} />
+          <FactList
+            title={detail.type === "movie" ? "Movie details" : "Show details"}
+            rows={[
+              ["Status", detail.type === "movie" ? "Released" : detail.status || ""],
+              ["Released", detail.released || detail.year || ""],
+              ["Runtime", detail.runtime || ""],
+              ["Certification", detail.guide || ""],
+              ["Director", detail.director || ""],
+              ["Country", detail.country || ""],
+              ["IMDb", detail.imdbRating || ""],
+              ["Awards", detail.awards || ""],
+            ]}
+          />
+        </div>
       </main>
       {open ? (
         <div className="fixed inset-0 z-40 grid place-items-end bg-bg/70">
@@ -442,6 +505,52 @@ function TitlePage() {
           </div>
         </div>
       ) : null}
+      {reviews ? (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4">
+          <div className="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-2xl border border-white/10 bg-[#141414] p-5 text-white">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold">Reviews</h2>
+              <button type="button" onClick={() => setReviews(false)} className="text-sm text-zinc-300">Close</button>
+            </div>
+            <ul className="mt-4 divide-y divide-white/10">
+              <ScoreRow label="IMDb" value={scores.imdb || (detail.imdbRating ? `${detail.imdbRating} / 10` : "")} />
+              <ScoreRow label="Rotten Tomatoes" value={scores.tomatoes} />
+              <ScoreRow label="Metacritic" value={scores.metacritic} />
+              <ScoreRow label="Letterboxd" value="" />
+              <ScoreRow label="Trakt" value={scores.trakt} />
+            </ul>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {detail.id.startsWith("tt") ? <a className="rounded-md bg-white/10 px-3 py-2 text-xs" href={`https://www.imdb.com/title/${detail.id}/`} target="_blank" rel="noreferrer">IMDb</a> : null}
+              <a className="rounded-md bg-white/10 px-3 py-2 text-xs" href={`https://www.rottentomatoes.com/search?search=${encodeURIComponent(detail.name)}`} target="_blank" rel="noreferrer">Rotten Tomatoes</a>
+              <a className="rounded-md bg-white/10 px-3 py-2 text-xs" href={`https://www.metacritic.com/search/${encodeURIComponent(detail.name)}/`} target="_blank" rel="noreferrer">Metacritic</a>
+              <a className="rounded-md bg-white/10 px-3 py-2 text-xs" href={`https://letterboxd.com/search/${encodeURIComponent(detail.name)}/`} target="_blank" rel="noreferrer">Letterboxd</a>
+              {detail.id.startsWith("tt") ? <a className="rounded-md bg-white/10 px-3 py-2 text-xs" href={`https://trakt.tv/search/imdb?query=${detail.id}`} target="_blank" rel="noreferrer">Trakt</a> : null}
+            </div>
+            {!scores.tomatoes ? (
+              <form
+                className="mt-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const key = omdbKey.trim();
+                  try {
+                    if (key) localStorage.setItem("pv:omdb", key);
+                    else localStorage.removeItem("pv:omdb");
+                  } catch {
+                    /* ignore */
+                  }
+                  void loadScores({
+                    data: { imdb: detail.id.startsWith("tt") ? detail.id : detail.playId, type: detail.type, omdbKey: key, trakt },
+                  }).then(setScores).catch(() => undefined);
+                }}
+              >
+                <p className="text-xs leading-relaxed text-zinc-500">Rotten Tomatoes and Metacritic need a free OMDb key. Letterboxd has no public score. Trakt fills in when that account is connected.</p>
+                <input value={omdbKey} onChange={(event) => setOmdbKey(event.target.value)} placeholder="OMDb key" className="mt-2 h-10 w-full rounded-lg border border-white/15 bg-black px-3 text-sm outline-none" />
+                <button className="mt-2 h-10 w-full rounded-md bg-white text-sm font-semibold text-black">Save key</button>
+              </form>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       {trailerId ? (
         <div className="fixed inset-0 z-50 grid place-items-center bg-bg/80 p-4">
           <div className="w-full max-w-3xl">
@@ -457,6 +566,15 @@ function TitlePage() {
         </div>
       ) : null}
     </Shell>
+  );
+}
+
+function ScoreRow({ label, value }: { label: string; value?: string }) {
+  return (
+    <li className="flex items-center justify-between py-3 text-sm">
+      <span>{label}</span>
+      <span className="font-semibold tabular-nums">{value || "—"}</span>
+    </li>
   );
 }
 

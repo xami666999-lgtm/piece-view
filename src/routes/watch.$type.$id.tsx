@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Captions, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, SlidersHorizontal, Users, Volume2 } from "lucide-react";
+import { Captions, Maximize2, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, Settings, SlidersHorizontal, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
 import { loadSegments, loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
@@ -45,7 +45,7 @@ function WatchPage() {
   const [line, setLine] = useState("");
   const [line2, setLine2] = useState("");
   const [failNote, setFailNote] = useState("");
-  const [panel, setPanel] = useState<"subs" | "style" | "picture" | "party" | null>(null);
+  const [panel, setPanel] = useState<"subs" | "style" | "picture" | "party" | "gear" | null>(null);
   const [fit, setFit] = useState(100);
   const [soundMode, setSoundMode] = useState<"normal" | "dialogue" | "night">("normal");
   const [partyName, setPartyName] = useState("");
@@ -657,35 +657,12 @@ function WatchPage() {
                       className="w-16 accent-[#e50914]"
                     />
                   </label>
-                  <button
-                    type="button"
-                    aria-label="Playback speed"
-                    onClick={() => {
-                      const steps = [0.75, 1, 1.25, 1.5, 2];
-                      const next = steps[(steps.indexOf(rate) + 1) % steps.length] || 1;
-                      setRate(next);
-                      const video = videoRef.current;
-                      if (video) video.playbackRate = next;
-                      try {
-                        const prev = JSON.parse(localStorage.getItem("pv:tune") || "{}") as { volume?: number };
-                        localStorage.setItem("pv:tune", JSON.stringify({ ...prev, rate: next }));
-                      } catch {
-                        /* ignore */
-                      }
-                    }}
-                    className="h-10 min-w-10 rounded-md px-1 text-sm text-white"
-                  >
-                    {rate}x
-                  </button>
                   <span className="min-w-0 flex-1 truncate text-center text-sm text-white">{payload.name}{payload.episodeTitle ? ` · S${payload.season} E${payload.episode}` : ""}</span>
-                  <button type="button" aria-label="Picture and sound" onClick={() => setPanel(panel === "picture" ? null : "picture")} className="grid h-10 w-10 place-items-center text-white">
-                    <SlidersHorizontal size={18} />
-                  </button>
-                  <button type="button" aria-label="Watch party" onClick={() => setPanel(panel === "party" ? null : "party")} className="grid h-10 w-10 place-items-center text-white">
-                    <Users size={18} />
-                  </button>
                   <button type="button" aria-label="Subtitles" onClick={() => setPanel(panel === "subs" ? null : "subs")} className="grid h-10 w-10 place-items-center text-white">
                     <Captions size={18} />
+                  </button>
+                  <button type="button" aria-label="Picture and sound" onClick={() => setPanel(panel === "picture" ? null : "picture")} className="grid h-10 w-10 place-items-center text-white">
+                    <SlidersHorizontal size={18} />
                   </button>
                   <button type="button" aria-label="Picture in picture" onClick={() => {
                     const video = videoRef.current;
@@ -695,7 +672,17 @@ function WatchPage() {
                   }} className="grid h-10 w-10 place-items-center text-white">
                     <PictureInPicture2 size={18} />
                   </button>
-                  <button type="button" onClick={() => setPanel(panel === "style" ? null : "style")} className="hidden h-10 rounded-full bg-white/15 px-3 text-sm text-white sm:inline-flex">Style</button>
+                  <button type="button" aria-label="Settings" onClick={() => setPanel(panel === "gear" ? null : "gear")} className="grid h-10 w-10 place-items-center text-white">
+                    <Settings size={18} />
+                  </button>
+                  <button type="button" aria-label="Fullscreen" onClick={() => {
+                    const node = videoRef.current?.parentElement;
+                    if (!node) return;
+                    if (document.fullscreenElement) void document.exitFullscreen();
+                    else void node.requestFullscreen?.();
+                  }} className="grid h-10 w-10 place-items-center text-white">
+                    <Maximize2 size={18} />
+                  </button>
                 </div>
                 {payload.chapters?.length ? (
                   <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">
@@ -746,6 +733,35 @@ function WatchPage() {
                     {arabicFonts.map((font) => <option key={font}>{font}</option>)}
                   </select>
                 </label>
+              </div>
+            ) : null}
+            {panel === "gear" ? (
+              <div className="fixed inset-x-4 bottom-36 z-50 rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-white md:inset-x-auto md:right-6 md:w-72">
+                <p className="text-xs font-semibold tracking-wide text-[#e50914]">PLAYBACK</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {[0.75, 1, 1.25, 1.5, 2].map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => {
+                        setRate(value);
+                        const video = videoRef.current;
+                        if (video) video.playbackRate = value;
+                        try {
+                          const prev = JSON.parse(localStorage.getItem("pv:tune") || "{}") as { volume?: number };
+                          localStorage.setItem("pv:tune", JSON.stringify({ ...prev, rate: value }));
+                        } catch {
+                          /* ignore */
+                        }
+                      }}
+                      className={`h-9 rounded-full px-3 ${rate === value ? "bg-white text-black" : "bg-white/10"}`}
+                    >
+                      {value}x
+                    </button>
+                  ))}
+                </div>
+                <button type="button" onClick={() => setPanel("style")} className="mt-3 h-10 w-full rounded-md bg-white/10 text-left px-3">Subtitle style</button>
+                <button type="button" onClick={() => setPanel("party")} className="mt-2 h-10 w-full rounded-md bg-white/10 text-left px-3">Watch party</button>
               </div>
             ) : null}
             {panel === "picture" ? (

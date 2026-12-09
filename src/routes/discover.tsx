@@ -223,7 +223,7 @@ function Home() {
   const order = rowOrder.length ? rowOrder : defaultRows;
   const watching = progress.filter(isWatching);
   const sections = [
-    filter !== "series" ? { id: "popular-movies", title: "Popular - Movies", items: pool.popularMovies } : null,
+    filter !== "series" ? { id: "popular-movies", title: "Popular - Movie", items: pool.popularMovies } : null,
     filter !== "movies" ? { id: "popular-series", title: "Popular - Series", items: pool.popularSeries } : null,
     filter !== "series" ? { id: "top-movies", title: "Top Rated - Movies", items: pool.topMovies } : null,
     filter !== "movies" ? { id: "top-series", title: "Top Rated - Series", items: pool.topSeries } : null,
@@ -339,11 +339,11 @@ function Home() {
             </div>
           ) : null}
           {shown ? (
-            <HeroSlide item={shown} active>
+            <HeroSlide item={shown} active kicker={shown.type === "movie" ? "POPULAR - MOVIE" : shown.type === "anime" ? "POPULAR - ANIME" : "POPULAR - SERIES"}>
               <div className="mt-4 flex items-center gap-2">
                 <button
                   type="button"
-                  className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-black"
+                  className="inline-flex h-11 items-center gap-2 rounded-md bg-white px-5 text-sm font-semibold text-black"
                   onClick={() => {
                     sessionStorage.setItem("pv:card", JSON.stringify(shown));
                     sessionStorage.setItem("pv:autoplay", `${shown.type}:${shown.id}`);
@@ -357,7 +357,7 @@ function Home() {
                   to="/title/$type/$id"
                   params={{ type: shown.type, id: shown.id }}
                   onClick={() => sessionStorage.setItem("pv:card", JSON.stringify(shown))}
-                  className="inline-flex h-11 items-center gap-2 rounded-full bg-white/15 px-5 text-sm font-semibold text-white"
+                  className="inline-flex h-11 items-center gap-2 rounded-md bg-white/20 px-5 text-sm font-semibold text-white"
                 >
                   More info
                 </Link>
