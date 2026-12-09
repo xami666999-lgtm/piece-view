@@ -268,7 +268,7 @@ function Home() {
   return (
     <Shell>
       <main className="pb-24 md:pb-10">
-        <section className={`hero bg-[#111] ${layout === "unfold" ? "hero-short" : ""}`}>
+        <section className="hero relative overflow-hidden bg-[#111]" style={{ height: "68vh", minHeight: "28rem" }}>
           {shown ? (
             <HeroSlide item={shown} active kicker={shown.type === "movie" ? "POPULAR - MOVIE" : shown.type === "anime" ? "POPULAR - ANIME" : "POPULAR - SERIES"}>
               <div className="mt-4 flex items-center gap-2">
@@ -469,8 +469,11 @@ function Home() {
 
 function freshAddonRows(rows: { title: string; addon: string; items: Title[] }[]) {
   const seen = new Set<string>();
+  const titles = new Set<string>();
   const next: { title: string; addon: string; items: Title[] }[] = [];
   for (const row of rows) {
+    const rowKey = `${row.addon}:${row.title}`.toLowerCase();
+    if (titles.has(rowKey)) continue;
     const items = row.items.filter((item) => {
       const key = `${item.type}:${item.id}`;
       if (seen.has(key)) return false;
@@ -478,8 +481,9 @@ function freshAddonRows(rows: { title: string; addon: string; items: Title[] }[]
       return true;
     });
     if (items.length < 4) continue;
-    next.push({ ...row, items });
-    if (next.length >= 14) break;
+    titles.add(rowKey);
+    next.push({ ...row, items: items.slice(0, 24) });
+    if (next.length >= 12) break;
   }
   return next;
 }

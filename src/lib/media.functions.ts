@@ -566,7 +566,8 @@ export const readManifest = createServerFn({ method: "POST" })
       : [];
     const catalogs = Array.isArray(json.catalogs);
     if (!resources.length && !catalogs) throw new Error("That page is not a Stremio addon. It needs a resources or catalogs list.");
-    return { id: id.slice(0, 200), name: name.slice(0, 120), base: addonBase(data.url), manifestUrl: data.url, resources };
+    const logo = typeof json.logo === "string" && /^https:\/\//.test(json.logo) ? String(json.logo).slice(0, 500) : "";
+    return { id: id.slice(0, 200), name: name.slice(0, 120), base: addonBase(data.url), manifestUrl: data.url, resources, logo };
   });
 
 export type ScoreCard = {

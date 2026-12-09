@@ -18,7 +18,7 @@ function LibraryPage() {
         {ready && library.length ? (
           <div className="poster-grid mt-6">
             {library.map((item) => (
-              <PosterLink key={`${item.type}-${item.id}`} item={item} />
+              <PosterLink key={`${item.type}-${item.id}`} item={item} plain />
             ))}
           </div>
         ) : (

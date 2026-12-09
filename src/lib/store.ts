@@ -61,6 +61,8 @@ type Profile = {
   discord?: string;
 };
 
+export type Watcher = { id: string; name: string; avatar?: string };
+
 type DownloadItem = { id: string; name: string; url: string; at: number };
 
 type PieceState = {
@@ -131,6 +133,11 @@ type PieceState = {
   setStremio: (v: PieceState["stremio"]) => void;
   xperience: { manifestUrl: string } | null;
   setXperience: (v: PieceState["xperience"]) => void;
+  watchers: Watcher[];
+  watcherId: string | null;
+  addWatcher: (name: string, avatar?: string) => void;
+  setWatcher: (id: string) => void;
+  paintWatcher: (id: string, avatar: string) => void;
   importStremio: (pull: { library: Title[]; progress: Progress[]; addons?: AddonInfo[] }, mode?: "replace" | "sync") => void;
   seanime: { url: string; token: string } | null;
   setSeanime: (v: PieceState["seanime"]) => void;
@@ -257,15 +264,28 @@ export const usePiece = create<PieceState>()(
       },
       xperience: null,
       setXperience: (xperience) => set({ xperience }),
+      watchers: [],
+      watcherId: null,
+      addWatcher: (name, avatar) =>
+        set((s) => {
+          const row = { id: Math.random().toString(36).slice(2, 10), name: name.slice(0, 24) || "Profile", avatar };
+          return { watchers: [...s.watchers, row].slice(0, 5), watcherId: s.watcherId || row.id };
+        }),
+      setWatcher: (watcherId) => set({ watcherId }),
+      paintWatcher: (id, avatar) =>
+        set((s) => ({
+          watchers: s.watchers.map((row) => (row.id === id && !row.avatar ? { ...row, avatar } : row)),
+        })),
       importStremio: ({ library, progress, addons = [] }, mode = "sync") =>
         set((s) => {
           const keepLocal = mode !== "replace" && library.length === 0 && progress.length === 0;
+          const real = progress.filter(isWatching);
           if (mode === "replace") {
-            return { library: library.slice(0, 400), progress: progress.slice(0, 60), addons: addons.slice(0, 40) };
+            return { library: library.slice(0, 400), progress: real.slice(0, 40), addons: addons.slice(0, 40) };
           }
-          const prog = keepLocal ? [...s.progress] : [...progress];
+          const prog = keepLocal ? s.progress.filter(isWatching) : [...real];
           if (!keepLocal) {
-            for (const item of s.progress) {
+            for (const item of s.progress.filter(isWatching)) {
               const index = prog.findIndex((row) => row.id === item.id && row.type === item.type);
               if (index < 0) prog.push(item);
               else if (item.updatedAt > prog[index].updatedAt) prog[index] = item;
@@ -276,7 +296,7 @@ export const usePiece = create<PieceState>()(
           if (!incoming.length) {
             return {
               library: keepLocal ? s.library : library.slice(0, 400),
-              progress: prog.slice(0, 60),
+              progress: prog.slice(0, 40),
               addons: s.addons,
             };
           }
@@ -385,6 +405,8 @@ export const usePiece = create<PieceState>()(
         trakt: s.trakt,
         stremio: s.stremio,
         xperience: s.xperience,
+        watchers: s.watchers,
+        watcherId: s.watcherId,
         seanime: s.seanime,
         anilistClient: s.anilistClient,
         rowOrder: s.rowOrder,
@@ -399,10 +421,10 @@ export const usePiece = create<PieceState>()(
 );
 
 export function isWatching(item: { position: number; duration: number }) {
-  if (item.position === 30 && item.duration === 1000) return false;
-  if (!(item.position > 1)) return false;
-  if (!(item.duration > 30)) return true;
-  return item.position / item.duration < 0.92;
+  if (!(item.duration > 60)) return false;
+  if (!(item.position > 20)) return false;
+  const ratio = item.position / item.duration;
+  return ratio > 0.01 && ratio < 0.9;
 }
 
 function sameAddon(a: AddonInfo, b: AddonInfo) {

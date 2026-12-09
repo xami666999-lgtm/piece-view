@@ -50,7 +50,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [updateStatus, setUpdateStatus] = useState("");
   const [railQuery, setRailQuery] = useState("");
   const [pasteNote, setPasteNote] = useState("");
+  const [who, setWho] = useState("");
+  const watchers = usePiece((s) => s.watchers);
+  const watcherId = usePiece((s) => s.watcherId);
   const watching = path.startsWith("/watch/");
+  const activeWatcher = watchers.find((row) => row.id === watcherId) || watchers[0] || null;
 
   useEffect(() => {
     let live = true;
@@ -87,6 +91,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
       usePiece.getState().dropFakeProgress();
       setReady(true);
       if (usePiece.getState().profile?.pin) setUnlocked(false);
+      try {
+        setWho(sessionStorage.getItem("pv:who") || "");
+      } catch {
+        setWho("");
+      }
     });
     const bridge = desktop();
     if (!bridge?.updateStatus) return () => { live = false; };
@@ -119,12 +128,30 @@ export function Shell({ children }: { children: React.ReactNode }) {
     if (!ready || !stremio?.authKey) return;
     let cancel = false;
     void importStremioLibrary({ data: { authKey: stremio.authKey, email: stremio.email } })
-      .then((pull) => {
+      .then(async (pull) => {
         if (cancel) return;
         usePiece.getState().importStremio(pull, "sync");
         const found = pull.addons.find((addon) => addon.base.includes("xperience-app.com") || addon.manifestUrl.includes("xperience-app.com"));
         if (found && !usePiece.getState().xperience?.manifestUrl) {
           usePiece.getState().setXperience({ manifestUrl: found.manifestUrl });
+        }
+        let avatar = pull.avatar || "";
+        if (found) {
+          try {
+            const info = await readManifest({ data: { url: found.manifestUrl } });
+            if (info.logo) avatar = info.logo;
+          } catch {
+            /* keep the Stremio picture */
+          }
+        }
+        if (cancel) return;
+        const name = pull.name || usePiece.getState().profile?.name || stremio.email.split("@")[0] || "You";
+        const current = usePiece.getState().profile;
+        usePiece.getState().setProfile({ ...(current || { name }), name, avatar: avatar || current?.avatar });
+        if (!usePiece.getState().watchers.length) usePiece.getState().addWatcher(name, avatar);
+        else if (avatar) {
+          const first = usePiece.getState().watchers[0];
+          if (first) usePiece.getState().paintWatcher(first.id, avatar);
         }
       })
       .catch(() => undefined);
@@ -226,7 +253,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </form>
         )}
         <Link to="/settings/profile" aria-label="Profile" className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-white/15 text-xs text-white">
-          <Avatar profile={profile} />
+          <Avatar profile={activeWatcher || profile} />
         </Link>
         <button type="button" aria-label="Exit" onClick={() => void desktop()?.quit?.()} className="hidden h-8 w-8 shrink-0 place-items-center text-zinc-400 md:grid">
           <Power size={16} />
@@ -273,6 +300,19 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </nav>
 
       {pin && !unlocked ? <PinGate pin={pin} onUnlock={() => setUnlocked(true)} /> : null}
+      {!watching && watchers.length && who !== watcherId ? (
+        <WhoIsWatching
+          onPick={(id) => {
+            usePiece.getState().setWatcher(id);
+            try {
+              sessionStorage.setItem("pv:who", id);
+            } catch {
+              /* private mode */
+            }
+            setWho(id);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -286,6 +326,51 @@ function nativeAnilist() {
   } catch {
     return null;
   }
+}
+
+function WhoIsWatching({ onPick }: { onPick: (id: string) => void }) {
+  const watchers = usePiece((s) => s.watchers);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  return (
+    <div className="fixed inset-0 z-[70] grid place-items-center bg-black px-6 text-white">
+      <div className="w-full max-w-3xl">
+        <h1 className="text-center text-[2.6rem] font-medium tracking-tight">Who's watching?</h1>
+        <div className="mt-10 flex flex-wrap items-start justify-center gap-8">
+          {watchers.map((row) => (
+            <button key={row.id} type="button" onClick={() => onPick(row.id)} className="group w-28 text-center">
+              <span className="mx-auto grid h-28 w-28 overflow-hidden rounded-md bg-[#1c1c1c] text-4xl font-medium outline outline-transparent group-hover:outline-white">
+                {row.avatar ? <img src={row.avatar} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : row.name.slice(0, 1).toUpperCase()}
+              </span>
+              <span className="mt-3 block truncate text-sm text-zinc-400 group-hover:text-white">{row.name}</span>
+            </button>
+          ))}
+          {watchers.length < 5 ? (
+            <button type="button" onClick={() => setAdding((open) => !open)} className="w-28 text-center">
+              <span className="mx-auto grid h-28 w-28 place-items-center rounded-md border border-dashed border-white/25 text-4xl text-zinc-400">+</span>
+              <span className="mt-3 block text-sm text-zinc-400">Add profile</span>
+            </button>
+          ) : null}
+        </div>
+        {adding ? (
+          <form
+            className="mx-auto mt-8 flex max-w-sm gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const next = name.trim();
+              if (!next) return;
+              usePiece.getState().addWatcher(next);
+              setName("");
+              setAdding(false);
+            }}
+          >
+            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Name" className="h-11 min-w-0 flex-1 rounded-md bg-[#1c1c1c] px-3 text-sm outline-none" />
+            <button className="h-11 rounded-md bg-white px-4 text-sm font-semibold text-black">Add</button>
+          </form>
+        ) : null}
+      </div>
+    </div>
+  );
 }
 
 function Avatar({ profile }: { profile: { name: string; avatar?: string } | null }) {

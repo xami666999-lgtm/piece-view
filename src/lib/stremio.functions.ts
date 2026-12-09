@@ -18,6 +18,8 @@ export type StremioPull = {
   progress: StremioProgress[];
   addons: AddonInfo[];
   partial?: boolean;
+  avatar?: string;
+  name?: string;
 };
 
 function kindOf(type: string): Kind | null {
@@ -158,8 +160,11 @@ function mapLibrary(raw: unknown) {
     const millis = rawLength > 10000 || rawOffset > 10000;
     const position = millis ? rawOffset / 1000 : rawOffset;
     const duration = millis ? rawLength / 1000 : rawLength;
-    if (position < 1 || progress.length >= 60) continue;
-    if (duration > 30 && position / duration > 0.92) continue;
+    if (state.flaggedWatched) continue;
+    if (!state.lastWatched) continue;
+    if (!(duration > 60) || !(position > 20)) continue;
+    if (position / duration > 0.9) continue;
+    if (progress.length >= 40) continue;
     const parts = String(state.video_id || "").split(":");
     const episode = Number(parts.at(-1));
     const season = Number(parts.at(-2));
@@ -224,5 +229,15 @@ export const importStremioLibrary = createServerFn({ method: "POST" })
       partial = true;
       addons = [];
     }
-    return { email: account, authKey, addons, partial, ...mapped };
+    let avatar = "";
+    let name = account.split("@")[0] || "You";
+    try {
+      const user = (await stremioPost("getUser", { authKey })) as { email?: string; avatar?: string; fullname?: string } | null;
+      if (user?.email) account = user.email;
+      if (user?.fullname) name = String(user.fullname).slice(0, 40);
+      if (typeof user?.avatar === "string" && user.avatar.startsWith("http")) avatar = user.avatar.slice(0, 500);
+    } catch {
+      /* the library still loads without a picture */
+    }
+    return { email: account, authKey, addons, partial, avatar, name, ...mapped };
   });

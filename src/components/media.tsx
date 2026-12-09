@@ -1,7 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Play, Plus } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from "react";
-import { createPortal } from "react-dom";
+import { useState, type ReactNode, type WheelEvent } from "react";
 import type { Title } from "@/lib/types";
 import { kindLabel, usePiece } from "@/lib/store";
 
@@ -40,146 +38,41 @@ export function ImdbMark({ rating }: { rating?: string }) {
   );
 }
 
-let hoverTicket = 0;
-const hoverListeners = new Set<() => void>();
-
-function claimHover() {
-  hoverTicket += 1;
-  const mine = hoverTicket;
-  for (const fn of hoverListeners) fn();
-  return mine;
-}
-
-function hoverStill(mine: number) {
-  return mine > 0 && hoverTicket === mine;
-}
-
-function watchHover(fn: () => void) {
-  hoverListeners.add(fn);
-  return () => {
-    hoverListeners.delete(fn);
-  };
-}
-
-export function PosterLink({ item, onPreview, plain = false }: { item: Title; onPreview?: (item: Title) => void; plain?: boolean }) {
+export function PosterLink({ item, plain = false }: { item: Title; onPreview?: (item: Title) => void; plain?: boolean }) {
   const watchedMode = usePiece((s) => s.watchedMode);
   const done = usePiece((s) => s.progress.some((p) => p.id === item.id && p.duration > 60 && p.position / p.duration > 0.9));
-  const saved = usePiece((s) => s.library.some((row) => row.id === item.id && row.type === item.type));
-  const toggleLibrary = usePiece((s) => s.toggleLibrary);
   const [broken, setBroken] = useState(false);
-  const [box, setBox] = useState<DOMRect | null>(null);
-  const closeTimer = useRef<number | null>(null);
-  const openTimer = useRef<number | null>(null);
-  const ticket = useRef(0);
-  const [, redraw] = useState(0);
-  useEffect(() => watchHover(() => redraw((n) => n + 1)), []);
   if (watchedMode === "hide" && done) return null;
 
-  function remember() {
-    try {
-      sessionStorage.setItem("pv:card", JSON.stringify(item));
-    } catch {
-      /* ignore quota */
-    }
-  }
-
-  function armOpen(target: HTMLElement) {
-    if (openTimer.current) window.clearTimeout(openTimer.current);
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    const rect = target.getBoundingClientRect();
-    openTimer.current = window.setTimeout(() => {
-      ticket.current = claimHover();
-      setBox(rect);
-    }, 160);
-    onPreview?.(item);
-  }
-
-  function armClose() {
-    if (openTimer.current) window.clearTimeout(openTimer.current);
-    if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    closeTimer.current = window.setTimeout(() => {
-      setBox(null);
-    }, 160);
-  }
-
   return (
-    <div className={`${plain ? "tile w-full min-w-0" : "w-fit shrink-0"} ${watchedMode === "dim" && done ? "opacity-40" : ""}`} onMouseEnter={(event) => { if (!plain) armOpen(event.currentTarget); }} onMouseLeave={() => { if (!plain) armClose(); }} onFocus={() => { if (!plain) onPreview?.(item); }}>
+    <div className={plain ? "tile w-full min-w-0" : "w-[10.6rem] shrink-0"}>
       <Link
         to="/title/$type/$id"
         params={{ type: item.type, id: item.id }}
         className="block"
         aria-label={item.name}
-        onClick={remember}
+        onClick={() => {
+          try {
+            sessionStorage.setItem("pv:card", JSON.stringify(item));
+          } catch {
+            /* ignore quota */
+          }
+        }}
       >
-        <span className="poster relative block bg-[#111]">
+        <span className="poster relative block overflow-hidden bg-[#111]" style={{ width: "100%", aspectRatio: "2 / 3" }}>
           {item.poster && !broken ? (
-            <img src={item.poster} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" onError={() => setBroken(true)} />
+            <img src={item.poster} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="block h-full w-full object-cover" onError={() => setBroken(true)} />
           ) : (
             <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
           )}
         </span>
-        <span className="mt-1.5 block truncate text-[13px] font-medium leading-tight text-white">{item.name}</span>
-        <span className="mt-0.5 block truncate text-[12px] leading-tight text-zinc-500">
+        <span className="mt-1.5 block max-w-full truncate text-[13px] font-medium leading-4 text-white">{item.name}</span>
+        <span className="mt-0.5 block max-w-full truncate text-[12px] leading-4 text-zinc-500">
           {plain
             ? item.year ? String(item.year).slice(0, 4) : "\u00a0"
-            : [item.year ? String(item.year).slice(0, 4) : "", item.genres?.[0], item.imdbRating].filter(Boolean).join(" · ") || "\u00a0"}
+            : [item.year ? String(item.year).slice(0, 4) : "", item.genres?.[0]].filter(Boolean).join(" · ") || "\u00a0"}
         </span>
       </Link>
-      {box && !plain && hoverStill(ticket.current) && typeof document !== "undefined"
-        ? createPortal(
-            <div
-              className="fixed z-50 w-[22rem] overflow-hidden rounded-xl bg-[#181818] text-white shadow-2xl"
-              style={{
-                top: Math.min(window.innerHeight - 280, Math.max(72, box.top - 36)),
-                left: Math.min(window.innerWidth - 364, Math.max(12, box.left - 28)),
-              }}
-              onMouseEnter={() => {
-                if (closeTimer.current) window.clearTimeout(closeTimer.current);
-              }}
-              onMouseLeave={armClose}
-            >
-              <div className="relative aspect-video bg-black">
-                {item.background || item.poster ? (
-                  <img src={item.background && item.background !== item.poster ? item.background : item.poster} alt="" className="h-full w-full object-cover" />
-                ) : null}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#181818] to-transparent px-3 pt-8 pb-2">
-                  <p className="truncate text-sm font-semibold">{item.name}</p>
-                </div>
-              </div>
-              <div className="px-3 pt-2 pb-3">
-                <div className="flex items-center gap-2">
-                  <Link
-                    to="/title/$type/$id"
-                    params={{ type: item.type, id: item.id }}
-                    aria-label={`Play ${item.name}`}
-                    onClick={() => {
-                      remember();
-                      sessionStorage.setItem("pv:autoplay", `${item.type}:${item.id}`);
-                    }}
-                    className="grid h-9 w-9 place-items-center rounded-full bg-white text-black"
-                  >
-                    <Play size={16} fill="currentColor" />
-                  </Link>
-                  <button
-                    type="button"
-                    aria-label={saved ? "Remove from list" : "Add to list"}
-                    onClick={() => toggleLibrary(item)}
-                    className="grid h-9 w-9 place-items-center rounded-full border border-white/30 text-white"
-                  >
-                    <Plus size={16} className={saved ? "rotate-45" : ""} />
-                  </button>
-                  <span className="ml-auto text-xs text-zinc-300">{item.imdbRating ? `${item.imdbRating} IMDb` : kindLabel(item.type)}</span>
-                </div>
-                <p className="mt-2 truncate text-xs font-semibold tracking-wide text-zinc-300">
-                  {item.type === "movie" ? "MOVIE" : item.type === "anime" ? "ANIME" : "TV SERIES"}
-                  {item.episodes ? ` · ${item.episodes} Episodes` : ""}
-                </p>
-                {item.genres?.length ? <p className="mt-1 truncate text-xs text-zinc-400">{item.genres.slice(0, 3).join(" · ")}</p> : null}
-              </div>
-            </div>,
-            document.body,
-          )
-        : null}
     </div>
   );
 }
@@ -205,13 +98,13 @@ export function Row({
 }) {
   if (!items.length) return null;
   return (
-    <section id={id} className="mt-8 [content-visibility:auto]">
+    <section id={id} className="mt-8">
       {title ? (
         <div className="flex items-center justify-between px-4 md:px-8">
           <h2 className="text-[1.15rem] font-semibold tracking-tight text-white">{title}</h2>
         </div>
       ) : null}
-      <div className="no-scrollbar mt-2 flex items-start gap-3 overflow-x-auto px-4 pt-1 pb-4 md:px-8" onWheel={scrollRow}>
+      <div className="no-scrollbar mt-3 flex items-start gap-3 overflow-x-auto px-4 pt-1 pb-6 md:px-8" onWheel={scrollRow}>
         {items.map((item) => (
           <PosterLink key={`${item.type}-${item.id}`} item={item} onPreview={onPreview} />
         ))}
@@ -264,11 +157,11 @@ export function ContinueCard({
   const badge = show ? "Next Up" : hours > 0 ? `${hours}h ${mins}m left` : `${left}m left`;
   const meta = [itemGenre(genres), year ? String(year).slice(0, 4) : "", imdbRating].filter(Boolean).join(" · ");
   return (
-    <div className="w-[18.5rem] shrink-0 md:w-[22rem]">
-      <Link to="/title/$type/$id" params={{ type, id }} className={`relative block overflow-hidden rounded-[4px] bg-[#141414] ${active ? "outline outline-2 outline-[#a050f8]" : ""}`}>
-        <span className="relative block aspect-video">
-          {art ? <img src={art} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" onError={() => setArt("")} /> : <span className="flex h-full items-end p-3 text-sm text-white">{name}</span>}
-          <span className="absolute top-2 right-2 rounded bg-black/80 px-2 py-0.5 text-[12px] font-medium text-white">{badge}</span>
+    <div className="w-[19rem] shrink-0 md:w-[22rem]">
+      <Link to="/title/$type/$id" params={{ type, id }} className="block overflow-hidden rounded-[4px] bg-[#141414]">
+        <span className="relative block overflow-hidden" style={{ aspectRatio: "16 / 9" }}>
+          {art ? <img src={art} alt="" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" onError={() => setArt("")} /> : <span className="flex h-full items-end p-3 text-sm text-white">{name}</span>}
+          <span className="absolute top-2 right-2 z-[1] rounded bg-black/80 px-2 py-0.5 text-[12px] font-medium text-white">{badge}</span>
           {onRemove ? (
             <button
               type="button"
@@ -278,26 +171,25 @@ export function ContinueCard({
                 event.stopPropagation();
                 onRemove();
               }}
-              className="absolute top-2 left-2 grid h-6 w-6 place-items-center rounded bg-black/70 text-xs text-white opacity-0 transition-opacity hover:opacity-100 focus:opacity-100"
+              className="absolute top-2 left-2 z-[1] grid h-6 w-6 place-items-center rounded bg-black/70 text-xs text-white"
             >
               ×
             </button>
           ) : null}
-          <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/80 to-transparent px-3 pt-10 pb-2.5">
+          <span className="absolute inset-x-0 bottom-0 z-[1] bg-gradient-to-t from-black via-black/70 to-transparent px-3 pt-8 pb-2">
             {show ? (
               <>
-                <p className="text-[12px] leading-tight text-zinc-300">{season && episode ? `S${season} E${episode}` : "Next"}</p>
-                <p className="truncate text-[15px] font-semibold leading-tight text-white">{name}</p>
-                {episodeTitle ? <p className="truncate text-[12px] text-zinc-300">{episodeTitle}</p> : null}
+                <p className="text-[12px] leading-4 text-zinc-300">{season && episode ? `S${season} E${episode}` : "Continue"}</p>
+                <p className="truncate text-[15px] font-semibold leading-5 text-white">{name}</p>
               </>
             ) : (
               <span className="flex items-end justify-between gap-3">
                 <span className="truncate text-[15px] font-semibold text-white">{name}</span>
-                {meta ? <span className="shrink-0 text-[12px] text-zinc-300">{meta}</span> : null}
+                {meta ? <span className="shrink-0 truncate text-[12px] text-zinc-300">{meta}</span> : null}
               </span>
             )}
           </span>
-          <span className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
+          <span className="absolute inset-x-0 bottom-0 z-[2] h-[3px] bg-white/25">
             <span className="block h-full bg-white" style={{ width: `${pct}%` }} />
           </span>
         </span>
@@ -345,7 +237,7 @@ export function HeroSlide({
       ) : null}
       <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/35 to-transparent" />
       <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/25" />
-      <div className="absolute inset-x-0 top-0 z-[2] px-5 pt-6 md:px-12 md:pt-8">
+      <div className="absolute inset-x-0 bottom-0 z-[2] px-5 pb-16 md:px-12 md:pb-20">
         <div className="max-w-xl text-left">
           {kicker ? <p className="mb-2 text-xs font-semibold tracking-[0.16em] text-[#a050f8]">{kicker}</p> : null}
           {titlesAsText ? (
