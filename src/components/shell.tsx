@@ -1,5 +1,5 @@
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { Bookmark, Cast, ChevronLeft, Download, House, Power, Search, Settings } from "lucide-react";
+import { Bookmark, Calendar, Cast, ChevronLeft, Download, House, Power, Puzzle, Search, Settings, Trophy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BootIntro } from "@/components/boot-intro";
 import { desktop } from "@/lib/desktop";
@@ -7,14 +7,14 @@ import { anilistViewer, readManifest } from "@/lib/media.functions";
 import { importStremioLibrary, stremioLogin } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
-const nav = [
-  { to: "/discover", label: "Home" },
-  { to: "/search", label: "Discover" },
-  { to: "/library", label: "Library" },
-  { to: "/calendar", label: "Calendar" },
-  { to: "/sports", label: "Sports" },
-  { to: "/settings/addons", label: "Addons" },
-  { to: "/settings", label: "Settings" },
+const rail = [
+  { to: "/discover", label: "Home", icon: House },
+  { to: "/search", label: "Discover", icon: Search },
+  { to: "/library", label: "Library", icon: Bookmark },
+  { to: "/calendar", label: "Calendar", icon: Calendar },
+  { to: "/sports", label: "Sports", icon: Trophy },
+  { to: "/settings/addons", label: "Addons", icon: Puzzle },
+  { to: "/settings", label: "Settings", icon: Settings },
 ] as const;
 
 const dock = [
@@ -56,6 +56,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
     let live = true;
     void Promise.resolve(usePiece.persist.rehydrate()).finally(() => {
       if (!live) return;
+      try {
+        if (localStorage.getItem("pv:session") !== "18") {
+          localStorage.removeItem("pv:auth");
+          localStorage.setItem("pv:session", "18");
+          const profile = usePiece.getState().profile;
+          usePiece.setState({
+            stremio: null,
+            trakt: null,
+            addons: [],
+            profile: profile ? { name: profile.name, avatar: profile.avatar, discord: profile.discord } : null,
+          });
+        }
+      } catch {
+        /* ignore a locked store */
+      }
       const state = usePiece.getState();
       if (!state.stremio?.authKey) {
         try {
@@ -145,17 +160,31 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-bg text-fg" style={{ ["--poster-scale" as string]: String(posterScale) }}>
       <BootIntro disabled={watching} />
-      <header className={`fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 bg-gradient-to-b from-black via-black/80 to-transparent px-3 md:px-6 ${watching ? "hidden" : ""}`}>
-        <Link to="/discover" className="brand shrink-0 text-[1.35rem] leading-none text-[#e50914]">
-          PIECE VIEW
+      <aside className={`fixed inset-y-0 left-0 z-40 hidden w-16 flex-col items-center gap-1 border-r border-white/10 bg-black py-3 md:flex ${watching ? "!hidden" : ""}`}>
+        <Link to="/discover" aria-label="Piece View" className="mb-2 grid h-10 w-10 place-items-center">
+          <img src="/app-icon.png" alt="" className="h-9 w-9 rounded-lg object-cover" />
         </Link>
-        <nav className="no-scrollbar hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto md:flex">
-          {nav.map((item) => (
-            <TopLink key={item.to} to={item.to} label={item.label} active={path === item.to || (item.to !== "/settings" && path.startsWith(item.to))} />
-          ))}
-        </nav>
+        {rail.map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            aria-label={item.label}
+            title={item.label}
+            className={`grid h-10 w-10 place-items-center rounded-xl ${path === item.to || (item.to !== "/settings" && path.startsWith(item.to)) ? "bg-[#e50914] text-white" : "text-zinc-300"}`}
+          >
+            <item.icon size={18} strokeWidth={1.75} />
+          </Link>
+        ))}
+        <button type="button" aria-label="Exit" onClick={() => void desktop()?.quit?.()} className="mt-auto grid h-10 w-10 place-items-center text-zinc-400">
+          <Power size={18} />
+        </button>
+      </aside>
+      <header className={`fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 bg-black/80 px-3 md:left-16 md:px-5 ${watching ? "hidden" : ""}`}>
+        <Link to="/discover" aria-label="Piece View" className="grid h-9 w-9 shrink-0 place-items-center md:hidden">
+          <img src="/app-icon.png" alt="" className="h-8 w-8 rounded-lg object-cover" />
+        </Link>
         <form
-          className="ml-auto flex min-w-0 flex-1 items-center md:max-w-xs md:flex-none"
+          className="flex min-w-0 flex-1 items-center md:max-w-xl"
           onSubmit={(event) => {
             event.preventDefault();
             const next = railQuery.trim();
@@ -202,7 +231,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </header>
       {pasteNote && !watching ? <p className="fixed bottom-40 left-3 z-40 max-w-xs rounded-lg bg-black/90 px-3 py-2 text-xs text-white md:bottom-24 md:left-6">{pasteNote}</p> : null}
 
-      <div className={watching ? "" : "pt-14"}>{children}</div>
+      <div className={watching ? "" : "pt-14 md:pl-16"}>{children}</div>
       {update ? (
         <div className="fixed bottom-24 left-3 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl md:bottom-6 md:left-6">
           <span className="font-semibold">{updateStatus === "downloading" ? `Downloading ${update}…` : updateStatus === "installing" ? `Installing ${update}…` : `Update ${update} ready`}</span>
@@ -261,26 +290,6 @@ function Avatar({ profile }: { profile: { name: string; avatar?: string } | null
     return <img src={profile.avatar} alt="" className="h-full w-full object-cover" />;
   }
   return <span>{profile?.name?.slice(0, 1).toUpperCase() || "P"}</span>;
-}
-
-function TopLink({
-  to,
-  label,
-  active,
-}: {
-  to: (typeof nav)[number]["to"];
-  label: string;
-  active: boolean;
-}) {
-  return (
-    <Link
-      to={to}
-      aria-current={active ? "page" : undefined}
-      className={`shrink-0 px-2.5 py-1 text-sm ${active ? "border-b-2 border-[#e50914] font-semibold text-white" : "text-zinc-300"}`}
-    >
-      {label}
-    </Link>
-  );
 }
 
 function DockLink({
@@ -407,7 +416,7 @@ function AnilistGate() {
         <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in</h1>
         <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-          Sign in with the Stremio email and password. That opens the app immediately. Library, continue watching, and addons sync after. Xperience is not a login — paste its install link later.
+          Sign in again with your Stremio email and password. That refreshes the addons from the account so old copies do not stack on top of the new ones.
         </p>
         <form onSubmit={(event) => void connectStremio(event)} className="mt-6">
           <p className="text-sm font-semibold">Stremio</p>

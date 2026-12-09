@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Check, Download, Eye, Menu, Play, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
-import { ImdbMark, TitleMark } from "@/components/media";
+import { TitleMark } from "@/components/media";
 import { loadAddonMeta, loadDetail, loadScores, loadStreams, resolveDebrid, searchTitles, type ScoreCard } from "@/lib/media.functions";
 import { fileLike, playAddons, usePiece } from "@/lib/store";
 import { seanimeEpisodeSources } from "@/lib/seanime";
@@ -69,7 +69,6 @@ function TitlePage() {
   const reached = (progress?.season || 1) * 1000 + (progress?.episode || 1);
 
   useEffect(() => {
-    if (!reviews) return;
     let stored = "";
     try {
       stored = localStorage.getItem("pv:omdb") || "";
@@ -95,7 +94,7 @@ function TitlePage() {
     return () => {
       cancel = true;
     };
-  }, [reviews, detail.id, detail.playId, detail.type, trakt]);
+  }, [detail.id, detail.playId, detail.type, trakt]);
 
   useEffect(() => {
     const pending = sessionStorage.getItem("pv:pending-episode");
@@ -149,6 +148,7 @@ function TitlePage() {
         data: {
           type: streamResource(detail),
           id: forId,
+          altId: streamAlt(detail, forId),
           timeout: Math.max(20, state.addonTimeout),
           slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
           addons: playAddons(state.addons),
@@ -175,12 +175,40 @@ function TitlePage() {
           data: {
             type: streamResource(detail),
             id: alt,
+            altId: streamAlt(detail, alt),
             timeout: Math.max(20, state.addonTimeout),
             slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
             addons: playAddons(state.addons),
           },
         });
         if (again.streams.length) hits = again.streams;
+      }
+      if (!hits.length && detail.name && detail.name !== detail.id) {
+        const found = await searchTitles({
+          data: { q: detail.name.replace(/\s+\(\d{4}\)$/, "").slice(0, 80), addons: [] },
+        }).catch(() => []);
+        const match =
+          found.find((row) => row.id.startsWith("tt") && row.name.toLowerCase() === detail.name.toLowerCase()) ||
+          found.find((row) => row.id.startsWith("tt"));
+        if (match && !forId.startsWith(match.id)) {
+          const parts = forId.split(":");
+          const seasonNo = parts.at(-2) || "";
+          const episodeNo = parts.at(-1) || "";
+          const altId =
+            parts.length >= 3 && /^\d+$/.test(seasonNo) && /^\d+$/.test(episodeNo)
+              ? `${match.id}:${seasonNo}:${episodeNo}`
+              : match.id;
+          const again = await loadStreams({
+            data: {
+              type: match.type === "movie" ? "movie" : "series",
+              id: altId,
+              timeout: Math.max(20, state.addonTimeout),
+              slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
+              addons: playAddons(state.addons),
+            },
+          });
+          if (again.streams.length) hits = again.streams;
+        }
       }
       setStreams(hits);
       return hits;
@@ -241,7 +269,7 @@ function TitlePage() {
     const ranked = hits
       .filter((hit) => hit.url.startsWith("http"))
       .sort((a, b) => browserRank(b.url) - browserRank(a.url));
-    for (const hit of ranked.slice(0, 4)) {
+    for (const hit of ranked.slice(0, 8)) {
       const unlocked = await unlock(hit);
       if (unlocked.url.startsWith("http") && browserRank(unlocked.url) > 0) return unlocked;
     }
@@ -266,7 +294,7 @@ function TitlePage() {
     if (!chosen) {
       setStreams(hits);
       setOpen(true);
-      setPlayNote(hits.length ? "That source has no link to play. Pick another one." : "No addon returned a stream.");
+      setPlayNote(whyNot(hits));
       return;
     }
     go(chosen, selected, hits);
@@ -279,7 +307,7 @@ function TitlePage() {
     if (!chosen) {
       setStreams(hits);
       setOpen(true);
-      setPlayNote(hits.length ? "That source has no link to play. Pick another one." : "No addon returned a stream.");
+      setPlayNote(whyNot(hits));
       return;
     }
     go(chosen, video, hits);
@@ -290,6 +318,7 @@ function TitlePage() {
       data: {
         type: streamResource(detail),
         id: forId,
+        altId: streamAlt(detail, forId),
         timeout: Math.max(20, usePiece.getState().addonTimeout),
         slow: usePiece.getState().addons.filter((addon) => usePiece.getState().addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
         addons: playAddons(usePiece.getState().addons),
@@ -344,7 +373,10 @@ function TitlePage() {
             <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-white">
               {detail.runtime ? <span>{detail.runtime}</span> : null}
               {detail.year ? <span>{String(detail.year).slice(0, 4)}</span> : null}
-              <ImdbMark rating={detail.imdbRating} />
+              {detail.imdbRating ? <ScoreBadge value={detail.imdbRating} label="IMDb" tone="imdb" /> : null}
+              {scores.tomatoes ? <ScoreBadge value={scores.tomatoes} label="RT" tone="rt" /> : null}
+              {scores.metacritic ? <ScoreBadge value={scores.metacritic} label="MC" tone="mc" /> : null}
+              {scores.trakt ? <ScoreBadge value={scores.trakt} label="Trakt" tone="trakt" /> : null}
               {detail.guide ? <span className="rounded border border-white/30 px-1.5 py-0.5 text-[11px]">{detail.guide}</span> : null}
             </p>
             {detail.genres?.length ? (
@@ -377,7 +409,7 @@ function TitlePage() {
                 </div>
               </div>
             ) : null}
-            {detail.description ? <p className="mt-4 max-w-lg text-sm leading-relaxed text-zinc-100">{detail.description}</p> : null}
+            {detail.description ? <p className="mt-4 line-clamp-4 max-w-lg text-sm leading-relaxed text-zinc-100">{detail.description}</p> : null}
             <div className="mt-5 flex flex-wrap items-center gap-2">
               <button type="button" onClick={() => void playBest()} onContextMenu={(e) => { e.preventDefault(); setOpen(true); void sources(); }} className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-black">
                 <Play size={16} fill="currentColor" />
@@ -406,7 +438,7 @@ function TitlePage() {
             </div>
           </div>
           {detail.videos.length ? (
-            <aside className="max-h-[34rem] overflow-hidden rounded-2xl border border-white/10 bg-black/75 backdrop-blur-md md:max-h-[72vh]">
+            <aside className="max-h-[34rem] overflow-hidden rounded-2xl border border-white/10 bg-black/80 md:max-h-[72vh]">
               <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
                 <button type="button" className="text-sm text-zinc-300" onClick={() => {
                   const index = seasons.indexOf(season);
@@ -428,7 +460,8 @@ function TitlePage() {
               <div className="no-scrollbar max-h-[26rem] overflow-y-auto px-2 pb-3 md:max-h-[calc(72vh-7rem)]">
                 {listed.map((video) => {
                   const order = video.season * 1000 + video.episode;
-                  const hidden = hideSpoilers && order > reached + 1;
+                  const hidden = hideSpoilers;
+                  const later = order > reached + 1;
                   const label = hidden ? `Ep ${video.episode}` : `${video.episode}. ${video.title}`;
                   return (
                     <button
@@ -438,12 +471,13 @@ function TitlePage() {
                       onContextMenu={(event) => { event.preventDefault(); setEpisodeId(video.id); setOpen(true); void sources(video.id); }}
                       className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left ${episodeId === video.id ? "bg-white/10" : ""}`}
                     >
-                      <span className="block h-12 w-20 shrink-0 overflow-hidden rounded bg-[#222]">
-                        {video.thumbnail ? <img src={video.thumbnail} alt="" className={`h-full w-full object-cover ${hidden ? "spoiler-img" : ""}`} /> : null}
+                      <span className="relative block h-14 w-24 shrink-0 overflow-hidden rounded bg-zinc-900">
+                        {video.thumbnail ? <img src={video.thumbnail} alt="" className={`h-full w-full object-cover ${hidden ? "scale-110 blur-md" : ""}`} /> : null}
+                        <span className="absolute inset-0 grid place-items-center text-sm font-semibold text-white drop-shadow">{video.episode}</span>
                       </span>
                       <span className="min-w-0">
                         <span className="block truncate text-sm font-semibold text-white">{label}</span>
-                        <span className={`block truncate text-xs text-zinc-400 ${hidden ? "blur-[6px] select-none" : ""}`}>{hidden ? "Hidden" : video.released || video.overview || ""}</span>
+                        <span className={`block truncate text-xs text-zinc-400 ${hidden && later ? "blur-[6px] select-none" : ""}`}>{hidden ? "Spoiler hidden" : shortWhen(video.released) || video.overview || ""}</span>
                       </span>
                     </button>
                   );
@@ -482,11 +516,11 @@ function TitlePage() {
               <p className="mt-4 text-sm text-muted">No playable links. Paste a stream addon in Settings.</p>
             ) : null}
             <ul className="mt-3">
-              {(streams || []).map((stream) => (
-                <li key={stream.url} className="flex items-center border-t border-line">
+              {(streams || []).map((stream, index) => (
+                <li key={`${stream.addon}-${stream.infoHash || stream.url}-${index}`} className="flex items-center border-t border-line">
                   <button onClick={() => void unlock(stream).then((hit) => go(hit))} className="flex-1 py-3 text-left">
                     <p className="text-sm text-fg">{stream.name}</p>
-                    <p className="text-xs text-faint">{stream.addon}</p>
+                    <p className="text-xs text-faint">{stream.url.startsWith("http") ? stream.addon : `${stream.addon} · torrent, needs a debrid key`}</p>
                   </button>
                   {fileLike(stream.url) ? (
                     <button
@@ -569,6 +603,16 @@ function TitlePage() {
   );
 }
 
+function ScoreBadge({ value, label, tone }: { value: string; label: string; tone: "imdb" | "rt" | "mc" | "trakt" }) {
+  const toneClass = tone === "imdb" ? "bg-[#f5c518] text-black" : tone === "rt" ? "bg-[#fa320a] text-white" : tone === "mc" ? "bg-[#6c3] text-white" : "bg-[#ed1c24] text-white";
+  return (
+    <span className="inline-flex items-center gap-1 text-sm font-semibold text-white">
+      <span className="tabular-nums">{value}</span>
+      <span className={`rounded-[3px] px-1 py-px text-[10px] leading-none font-black tracking-wide ${toneClass}`}>{label}</span>
+    </span>
+  );
+}
+
 function ScoreRow({ label, value }: { label: string; value?: string }) {
   return (
     <li className="flex items-center justify-between py-3 text-sm">
@@ -640,6 +684,19 @@ function FactList({ title, rows }: { title: string; rows: [string, string][] }) 
       </dl>
     </section>
   );
+}
+
+function whyNot(hits: StreamHit[]) {
+  if (!hits.length) return "No addon returned a stream. Sign in again so Stremio reinstalls them, or paste the addon in Addons.";
+  if (!hits.some((hit) => hit.url.startsWith("http"))) return "These addons sent torrent links only. Add your own debrid key in Settings, then play again.";
+  return "That source has no link this player can open. Pick another one.";
+}
+
+function shortWhen(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 10);
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
 function browserRank(url: string) {

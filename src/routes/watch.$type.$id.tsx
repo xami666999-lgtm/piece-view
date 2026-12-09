@@ -1,11 +1,12 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Captions, Maximize2, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, Settings, SlidersHorizontal, Volume2 } from "lucide-react";
+import { Captions, ChevronLeft, Languages, Maximize2, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, Settings, SlidersHorizontal, Users, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
+import { ensureSubtitleFont, subtitleFonts } from "@/lib/fonts";
 import { loadSegments, loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
 import { langHit, langName } from "@/lib/markers";
 import { joinParty, leaveParty, onParty, partyCode, partyIsHost, sendParty } from "@/lib/party";
-import { arabicFonts, latinFonts, playAddons, usePiece } from "@/lib/store";
+import { arabicFonts, playAddons, usePiece } from "@/lib/store";
 import type { Episode, Kind, SubtitleHit } from "@/lib/types";
 
 type PlayPayload = {
@@ -54,6 +55,8 @@ function WatchPage() {
   const audioRef = useRef<{ filter: BiquadFilterNode; comp: DynamicsCompressorNode; gain: GainNode; ctx: AudioContext } | null>(null);
   const [rate, setRate] = useState(1);
   const [volume, setVolume] = useState(1);
+  const [audios, setAudios] = useState<{ index: number; label: string }[]>([]);
+  const hlsRef = useRef<{ audioTrack: number; audioTracks?: { name?: string; lang?: string }[] } | null>(null);
   const [hover, setHover] = useState<{ time: number; x: number } | null>(null);
   const [played, setPlayed] = useState(0);
   const [showSkip, setShowSkip] = useState(false);
@@ -78,6 +81,8 @@ function WatchPage() {
   const savedAt = useRef(0);
   const applyingRemote = useRef(false);
   const partyRestored = useRef(false);
+  const [fontQuery, setFontQuery] = useState("");
+  const [wall, setWall] = useState("");
   const profileName = usePiece((s) => s.profile?.name || "");
 
   function poke() {
@@ -89,8 +94,18 @@ function WatchPage() {
     }
   }
 
-  useEffect(() => () => {
-    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+  useEffect(() => {
+    ensureSubtitleFont(style.font);
+  }, [style.font]);
+
+  useEffect(() => {
+    const paint = () => setWall(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    paint();
+    const id = window.setInterval(paint, 15000);
+    return () => {
+      window.clearInterval(id);
+      if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    };
   }, []);
 
   useEffect(() => {
@@ -150,15 +165,21 @@ function WatchPage() {
   }, [payload?.id, payload?.season, payload?.episode, payload?.type]);
 
   useEffect(() => {
+    ensureSubtitleFont(style.font);
+    ensureSubtitleFont(style.arabicFont);
+  }, [style.font, style.arabicFont]);
+
+  useEffect(() => {
     if (!payload) return;
     const video = videoRef.current;
     if (!video) return;
     let dead = false;
-    let hls: { destroy: () => void } | null = null;
+    let hls: { destroy: () => void; audioTrack: number; audioTracks?: { name?: string; lang?: string }[] } | null = null;
     const url = payload.url;
     const start = () => {
       const prior = usePiece.getState().progress.find((p) => p.id === payload.id && p.type === payload.type);
       if (prior && prior.streamUrl === url && prior.position > 1) video.currentTime = prior.position;
+      readNativeAudio(video);
       void video.play().catch(() => undefined);
     };
     if (url.includes(".m3u8") && video.canPlayType("application/vnd.apple.mpegurl") === "") {
@@ -168,11 +189,16 @@ function WatchPage() {
           const instance = new Hls();
           instance.loadSource(url);
           instance.attachMedia(video);
-          instance.on(Hls.Events.MANIFEST_PARSED, start);
+          instance.on(Hls.Events.MANIFEST_PARSED, () => {
+            const tracks = instance.audioTracks || [];
+            setAudios(tracks.map((track, index) => ({ index, label: track.name || track.lang || `Audio ${index + 1}` })));
+            start();
+          });
           instance.on(Hls.Events.ERROR, (_event, data) => {
             if (data?.fatal) failOver();
           });
           hls = instance;
+          hlsRef.current = instance;
         } else {
           video.src = url;
           start();
@@ -186,6 +212,8 @@ function WatchPage() {
     return () => {
       dead = true;
       hls?.destroy();
+      hlsRef.current = null;
+      setAudios([]);
     };
   }, [payload?.url]);
 
@@ -199,7 +227,7 @@ function WatchPage() {
         video.volume = next;
         setVolume(next);
       }
-      if (typeof saved.rate === "number" && saved.rate >= 0.5 && saved.rate <= 2) {
+      if (typeof saved.rate === "number" && saved.rate >= 0.5 && saved.rate <= 3) {
         video.playbackRate = saved.rate;
         setRate(saved.rate);
       }
@@ -214,7 +242,7 @@ function WatchPage() {
       data: {
         type: payload.type === "anime" ? "series" : payload.type,
         id: payload.episodeId || payload.id,
-        addons: playAddons(addons),
+        addons: addons.filter((addon) => addon.base.startsWith("https://")).slice(0, 12).map((addon) => ({ name: addon.name, base: addon.base })),
       },
     })
       .then((rows) => {
@@ -325,6 +353,36 @@ function WatchPage() {
       if (slot === 1) setCues([]);
       else setCues2([]);
     }
+  }
+
+  function applyRate(value: number) {
+    const next = Math.min(3, Math.max(0.5, Math.round(value * 100) / 100));
+    setRate(next);
+    const video = videoRef.current;
+    if (video) video.playbackRate = next;
+    try {
+      const prev = JSON.parse(localStorage.getItem("pv:tune") || "{}") as { volume?: number };
+      localStorage.setItem("pv:tune", JSON.stringify({ ...prev, rate: next }));
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function pickAudio(index: number) {
+    const hls = hlsRef.current;
+    if (hls?.audioTracks && index < hls.audioTracks.length) {
+      hls.audioTrack = index;
+      return;
+    }
+    const list = (videoRef.current as (HTMLVideoElement & { audioTracks?: { length: number; [n: number]: { enabled: boolean } } }) | null)?.audioTracks;
+    if (!list) return;
+    for (let i = 0; i < list.length; i += 1) list[i].enabled = i === index;
+  }
+
+  function readNativeAudio(video: HTMLVideoElement) {
+    const list = (video as HTMLVideoElement & { audioTracks?: { length: number; [n: number]: { label?: string; language?: string } } }).audioTracks;
+    if (!list || list.length < 2) return;
+    setAudios(Array.from({ length: list.length }, (_, index) => ({ index, label: list[index]?.label || list[index]?.language || `Audio ${index + 1}` })));
   }
 
   async function translateNow() {
@@ -613,25 +671,37 @@ function WatchPage() {
               }} onError={failOver} onTimeUpdate={tick} onEnded={() => { persist(true); if (autoNext) nextEpisode(); }} />
               <video ref={previewRef} muted playsInline preload="metadata" className={`pointer-events-none absolute bottom-28 w-40 rounded-xl border border-line bg-bg ${hover == null || !chrome ? "hidden" : ""}`} style={{ left: `clamp(0.5rem, calc(${hover?.x ?? 0}% - 5rem), calc(100% - 10.5rem))` }} />
               {line2 ? (
-                <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${style.position + 8}%`, fontSize: `${style.size / 110}rem`, color: "#f5d76e", fontFamily: style.font, textShadow: "0 0 4px #000" }}>
+                <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${style.position + 8}%`, fontSize: `${style.size / 110}rem`, color: "#f5d76e", fontFamily: `"${style.font}", "Segoe UI", sans-serif`, textShadow: "0 0 4px #000" }}>
                   {line2}
                 </p>
               ) : null}
               {line ? (
-                <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${style.position}%`, fontSize: `${style.size / 90}rem`, color: style.color, fontFamily: arabic ? style.arabicFont : style.font, opacity: style.brightness / 100, textShadow: style.outline ? "0 0 4px #000, 0 0 4px #000" : "none", background: style.background === "none" ? "transparent" : style.background }}>
+                <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${style.position}%`, fontSize: `${style.size / 90}rem`, color: style.color, fontFamily: `"${arabic ? style.arabicFont : style.font}", "Segoe UI", sans-serif`, opacity: style.brightness / 100, textShadow: style.outline ? "0 0 4px #000, 0 0 4px #000" : "none", background: style.background === "none" ? "transparent" : style.background }}>
                   {line}
                 </p>
               ) : null}
-              <button type="button" onClick={() => navigate({ to: "/title/$type/$id", params: { type: type as Kind, id } })} className="absolute top-4 left-4 z-30 inline-flex h-10 items-center gap-2 rounded-lg bg-black/80 px-3 text-sm font-semibold text-white">
-                ← Exit
+              <button type="button" aria-label="Back" onClick={() => navigate({ to: "/title/$type/$id", params: { type: type as Kind, id } })} className={`absolute top-3 left-3 z-30 grid h-10 w-10 place-items-center text-white ${chrome || panel ? "opacity-100" : "opacity-0"}`}>
+                <ChevronLeft size={28} />
               </button>
+              <div className={`absolute top-3 right-3 z-30 flex items-center gap-2 text-white ${chrome || panel ? "opacity-100" : "opacity-0"}`}>
+                <span className="text-sm tabular-nums">{wall}</span>
+                <button
+                  type="button"
+                  aria-label="Fullscreen"
+                  onClick={() => {
+                    const node = videoRef.current?.parentElement;
+                    if (!node) return;
+                    if (document.fullscreenElement) void document.exitFullscreen();
+                    else void node.requestFullscreen?.();
+                  }}
+                  className="grid h-10 w-10 place-items-center"
+                >
+                  <Maximize2 size={18} />
+                </button>
+              </div>
               {failNote ? <p className="absolute top-4 left-1/2 z-30 max-w-md -translate-x-1/2 rounded-lg bg-black/80 px-3 py-2 text-sm text-white">{failNote}</p> : null}
-              {(showSkip || showCredits) ? (
-                <div className="absolute bottom-28 left-4 z-30 flex gap-2">
-                  {showSkip ? <button type="button" onClick={skipIntro} className="h-10 rounded-lg border border-white/40 bg-black/75 px-4 text-sm font-semibold text-white">Skip intro</button> : null}
-                  {showCredits ? <button type="button" onClick={skipCredits} className="h-10 rounded-lg border border-white/40 bg-black/75 px-4 text-sm font-semibold text-white">Skip credits</button> : null}
-                </div>
-              ) : null}
+              {showSkip ? <button type="button" onClick={skipIntro} className="absolute right-6 bottom-28 z-30 h-11 rounded-md bg-white px-5 text-sm font-semibold text-black">Skip intro</button> : null}
+              {showCredits ? <button type="button" onClick={skipCredits} className="absolute right-6 bottom-28 z-30 h-11 rounded-md bg-white/90 px-5 text-sm font-semibold text-black">Skip credits</button> : null}
               {nearEnd && !dismissNext && payload.episode != null ? (
                 <div className="absolute right-4 bottom-28 z-30 w-[22rem] max-w-[calc(100%-2rem)] rounded-xl bg-black/85 p-3 text-white shadow-2xl">
                   <p className="text-[11px] font-semibold tracking-wide text-red-400">NEXT EPISODE</p>
@@ -703,27 +773,28 @@ function WatchPage() {
                   <button type="button" aria-label="Subtitles" onClick={() => setPanel(panel === "subs" ? null : "subs")} className="grid h-10 w-10 place-items-center text-white">
                     <Captions size={18} />
                   </button>
+                  <button type="button" aria-label="Audio language" onClick={() => setPanel(panel === "subs" ? null : "subs")} className="grid h-10 w-10 place-items-center text-white">
+                    <Languages size={18} />
+                  </button>
+                  <button type="button" aria-label="Playback speed" onClick={() => setPanel(panel === "gear" ? null : "gear")} className="h-10 min-w-10 px-1 text-sm font-semibold text-white">
+                    {rate}×
+                  </button>
                   <button type="button" aria-label="Picture and sound" onClick={() => setPanel(panel === "picture" ? null : "picture")} className="grid h-10 w-10 place-items-center text-white">
                     <SlidersHorizontal size={18} />
+                  </button>
+                  <button type="button" aria-label="Watch party" onClick={() => setPanel(panel === "party" ? null : "party")} className="grid h-10 w-10 place-items-center text-white">
+                    <Users size={18} />
                   </button>
                   <button type="button" aria-label="Picture in picture" onClick={() => {
                     const video = videoRef.current;
                     if (!video) return;
                     if (document.pictureInPictureElement) void document.exitPictureInPicture();
                     else void video.requestPictureInPicture?.();
-                  }} className="grid h-10 w-10 place-items-center text-white">
+                  }} className="hidden h-10 w-10 place-items-center text-white sm:grid">
                     <PictureInPicture2 size={18} />
                   </button>
-                  <button type="button" aria-label="Settings" onClick={() => setPanel(panel === "gear" ? null : "gear")} className="grid h-10 w-10 place-items-center text-white">
+                  <button type="button" aria-label="Settings" onClick={() => setPanel(panel === "style" ? null : "style")} className="grid h-10 w-10 place-items-center text-white">
                     <Settings size={18} />
-                  </button>
-                  <button type="button" aria-label="Fullscreen" onClick={() => {
-                    const node = videoRef.current?.parentElement;
-                    if (!node) return;
-                    if (document.fullscreenElement) void document.exitFullscreen();
-                    else void node.requestFullscreen?.();
-                  }} className="grid h-10 w-10 place-items-center text-white">
-                    <Maximize2 size={18} />
                   </button>
                 </div>
                 {payload.chapters?.length ? (
@@ -738,16 +809,53 @@ function WatchPage() {
               </div>
             </div>
             {panel === "subs" ? (
-              <ul className="fixed inset-x-4 bottom-36 z-50 max-h-64 overflow-auto rounded-xl border border-white/10 bg-black/95 md:inset-x-auto md:right-6 md:w-80">
-                {subs.length ? subs.map((sub) => (
-                  <li key={sub.url}>
-                    <span className="flex gap-2">
-                      <button onClick={() => void loadCues(sub.url, 1)} className="flex-1 border-t border-line px-4 py-3 text-left text-sm text-fg first:border-t-0">{sub.label}</button>
-                      <button onClick={() => void loadCues(sub.url, 2)} className="border-t border-line px-3 text-xs text-muted">2</button>
-                    </span>
-                  </li>
-                )) : <li className="px-4 py-3 text-sm text-muted">No subtitles from your addons for this title. The choice is remembered for the next episode.</li>}
-              </ul>
+              <div className="fixed inset-x-4 bottom-36 z-50 max-h-80 overflow-auto rounded-xl border border-white/10 bg-black/95 p-3 md:inset-x-auto md:right-6 md:w-80">
+                <p className="px-1 text-xs font-semibold tracking-wide text-[#e50914]">AUDIO</p>
+                {audios.length > 1 ? (
+                  <div className="mt-2 flex flex-col">
+                    {audios.map((track) => (
+                      <button key={track.index} type="button" onClick={() => pickAudio(track.index)} className="border-t border-white/10 py-2 text-left text-sm text-white">
+                        {track.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs text-zinc-400">This file has one audio track, or the browser cannot list them.</p>
+                )}
+                <p className="mt-3 px-1 text-xs font-semibold tracking-wide text-[#e50914]">SUBTITLES</p>
+                <label className="mt-2 block cursor-pointer rounded-md bg-white/10 px-3 py-2 text-sm text-white">
+                  Import SRT, VTT, or ASS
+                  <input
+                    type="file"
+                    accept=".srt,.vtt,.ass,.ssa,text/vtt,application/x-subrip"
+                    className="hidden"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (!file) return;
+                      void file.text().then((text) => {
+                        const parsed = cuesFromFile(file.name, text);
+                        if (!parsed.length) {
+                          setFailNote("That subtitle file had no lines.");
+                          return;
+                        }
+                        setCues(parsed);
+                        setPanel(null);
+                      });
+                    }}
+                  />
+                </label>
+                <ul className="mt-2">
+                  {subs.length ? subs.map((sub) => (
+                    <li key={sub.url}>
+                      <span className="flex gap-2">
+                        <button onClick={() => void loadCues(sub.url, 1)} className="flex-1 border-t border-white/10 px-2 py-3 text-left text-sm text-white">{sub.label}</button>
+                        <button onClick={() => void loadCues(sub.url, 2)} className="border-t border-white/10 px-3 text-xs text-zinc-400">2</button>
+                      </span>
+                    </li>
+                  )) : <li className="px-1 py-2 text-sm text-zinc-400">No addon subtitles for this title. Import a file, or pick a language above.</li>}
+                </ul>
+              </div>
             ) : null}
             {panel === "style" ? (
               <div className="fixed inset-x-4 bottom-36 z-50 grid max-h-72 gap-3 overflow-auto rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-zinc-300 md:inset-x-auto md:right-6 md:w-96 md:grid-cols-2">
@@ -763,11 +871,43 @@ function WatchPage() {
                 </div>
                 <button type="button" onClick={() => setSubStyle({ outline: !style.outline })} className="text-left">Outline {style.outline ? "on" : "off"}</button>
                 <button type="button" onClick={() => setSubStyle({ background: style.background === "none" ? "#000000aa" : "none" })} className="text-left">Background {style.background === "none" ? "none" : "dark"}</button>
-                <label>
-                  Latin font
-                  <select value={style.font} onChange={(e) => setSubStyle({ font: e.target.value })} className="mt-1 w-full bg-transparent text-fg">
-                    {latinFonts.map((font) => <option key={font}>{font}</option>)}
+                <label className="md:col-span-2">
+                  Font · {subtitleFonts.length} faces
+                  <input value={fontQuery} onChange={(event) => setFontQuery(event.target.value)} placeholder="Search fonts" className="mt-1 h-9 w-full rounded border border-white/15 bg-black px-2 text-white" />
+                  <select
+                    value={style.font}
+                    onChange={(event) => {
+                      setSubStyle({ font: event.target.value });
+                      ensureSubtitleFont(event.target.value);
+                    }}
+                    className="mt-1 w-full bg-transparent text-white"
+                  >
+                    {subtitleFonts
+                      .filter((font) => font.toLowerCase().includes(fontQuery.trim().toLowerCase()))
+                      .slice(0, 80)
+                      .map((font) => (
+                        <option key={font}>{font}</option>
+                      ))}
                   </select>
+                </label>
+                <label className="md:col-span-2 cursor-pointer">
+                  Import a font file
+                  <input
+                    type="file"
+                    accept=".ttf,.otf,.woff,.woff2"
+                    className="mt-1 block w-full text-xs"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (!file) return;
+                      void file.arrayBuffer().then(async (buffer) => {
+                        const face = new FontFace("Piece Import", buffer);
+                        await face.load();
+                        document.fonts.add(face);
+                        setSubStyle({ font: "Piece Import" });
+                      }).catch(() => setFailNote("That font file could not be used."));
+                    }}
+                  />
                 </label>
                 <label>
                   Arabic font
@@ -780,29 +920,31 @@ function WatchPage() {
             {panel === "gear" ? (
               <div className="fixed inset-x-4 bottom-36 z-50 rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-white md:inset-x-auto md:right-6 md:w-72">
                 <p className="text-xs font-semibold tracking-wide text-[#e50914]">PLAYBACK</p>
+                <label className="mt-2 block text-xs text-zinc-300">
+                  Speed {rate}×
+                  <input
+                    className="mt-1 w-full"
+                    type="range"
+                    min={0.5}
+                    max={3}
+                    step={0.05}
+                    value={rate}
+                    onChange={(event) => applyRate(Number(event.target.value))}
+                  />
+                </label>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {[0.75, 1, 1.25, 1.5, 2].map((value) => (
                     <button
                       key={value}
                       type="button"
-                      onClick={() => {
-                        setRate(value);
-                        const video = videoRef.current;
-                        if (video) video.playbackRate = value;
-                        try {
-                          const prev = JSON.parse(localStorage.getItem("pv:tune") || "{}") as { volume?: number };
-                          localStorage.setItem("pv:tune", JSON.stringify({ ...prev, rate: value }));
-                        } catch {
-                          /* ignore */
-                        }
-                      }}
+                      onClick={() => applyRate(value)}
                       className={`h-9 rounded-full px-3 ${rate === value ? "bg-white text-black" : "bg-white/10"}`}
                     >
-                      {value}x
+                      {value}×
                     </button>
                   ))}
                 </div>
-                <button type="button" onClick={() => setPanel("style")} className="mt-3 h-10 w-full rounded-md bg-white/10 text-left px-3">Subtitle style</button>
+                <button type="button" onClick={() => setPanel("style")} className="mt-3 h-10 w-full rounded-md bg-white/10 px-3 text-left">Subtitle style · {subtitleFonts.length} fonts</button>
                 <button type="button" onClick={() => setPanel("party")} className="mt-2 h-10 w-full rounded-md bg-white/10 text-left px-3">Watch party</button>
               </div>
             ) : null}
@@ -879,6 +1021,24 @@ function WatchPage() {
       </main>
     </Shell>
   );
+}
+
+function cuesFromFile(name: string, text: string): Cue[] {
+  if (/\.ass$|\.ssa$/i.test(name) || text.includes("[Events]")) {
+    const cues: Cue[] = [];
+    for (const line of text.replace(/\r/g, "").split("\n")) {
+      if (!line.startsWith("Dialogue:")) continue;
+      const parts = line.split(",");
+      if (parts.length < 10) continue;
+      const start = stamp(parts[1] || "");
+      const end = stamp(parts[2] || "");
+      const body = parts.slice(9).join(",").replace(/\{[^}]*\}/g, "").replace(/\\N/gi, "\n").trim();
+      if (body && end > start) cues.push({ start, end, text: body });
+    }
+    return cues;
+  }
+  const normalised = text.replace(/\r/g, "").replace(/(\d\d:\d\d:\d\d),(\d+)/g, "$1.$2");
+  return parseVtt(normalised.includes("WEBVTT") ? normalised : `WEBVTT\n\n${normalised}`);
 }
 
 function rankSub(sub: SubtitleHit, langs: string[], preferSdh: boolean) {

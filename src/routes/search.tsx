@@ -1,9 +1,9 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Search as SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PosterLink } from "@/components/media";
 import { Shell } from "@/components/shell";
-import { searchTitles } from "@/lib/media.functions";
+import { loadHome, searchTitles } from "@/lib/media.functions";
 import { usePiece } from "@/lib/store";
 import type { Title } from "@/lib/types";
 
@@ -11,9 +11,13 @@ export const Route = createFileRoute("/search")({
   component: SearchPage,
 });
 
+type KindFilter = "all" | "movie" | "series" | "anime";
+
 function SearchPage() {
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<Title[]>([]);
+  const [hits, setHits] = useState<Title[] | null>(null);
+  const [grid, setGrid] = useState<Title[]>([]);
+  const [kind, setKind] = useState<KindFilter>("all");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const addons = usePiece((s) => s.addons);
@@ -22,13 +26,8 @@ function SearchPage() {
 
   async function run(value: string) {
     const query = value.trim();
-    if (!addons.length) {
-      setHits([]);
-      setNote("Add an addon before search can show titles.");
-      return;
-    }
     if (query.length < 1) {
-      setHits([]);
+      setHits(null);
       setNote("");
       return;
     }
@@ -43,13 +42,36 @@ function SearchPage() {
         },
       });
       setHits(found);
-      if (!found.length) setNote("Nothing matched. Try a title, or a sentence if a translation key is saved in Playback.");
+      if (!found.length) setNote("Nothing matched that search.");
     } catch {
       setNote("Search failed. Try again.");
     } finally {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!ready) return;
+    let cancel = false;
+    void loadHome()
+      .then((data) => {
+        if (cancel) return;
+        const rows = [...data.anime, ...data.popularMovies, ...data.popularSeries, ...data.topMovies, ...data.topSeries];
+        const seen = new Set<string>();
+        setGrid(
+          rows.filter((item) => {
+            const key = `${item.type}:${item.id}`;
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          }),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, [ready]);
 
   useEffect(() => {
     if (!ready) return;
@@ -62,45 +84,58 @@ function SearchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
+  const source = hits ?? grid;
+  const shown = source.filter((item) => {
+    if (kind === "all") return true;
+    if (kind === "anime") return item.type === "anime" || (item.genres || []).some((genre) => /anime|animation/i.test(genre));
+    return item.type === kind;
+  });
+
   return (
     <Shell>
-      <main className="px-4 pt-6 pb-28 md:px-8">
-        <h1 className="text-2xl font-semibold text-white">Search</h1>
+      <main className="px-4 pt-4 pb-28 md:px-8">
+        <h1 className="text-3xl font-semibold tracking-tight text-white">Search</h1>
         <form
-          className="mt-4 flex max-w-2xl items-center gap-2"
+          className="mt-4"
           onSubmit={(event) => {
             event.preventDefault();
             void run(q);
           }}
         >
-          <label className="flex h-11 flex-1 items-center gap-2 rounded-md border border-white/15 bg-[#141414] px-3">
+          <label className="flex h-12 w-full items-center gap-2 rounded-xl border border-white/10 bg-[#141414] px-4">
             <SearchIcon size={16} className="text-zinc-400" />
             <input
               value={q}
               onChange={(event) => setQ(event.target.value)}
-              placeholder="Title, actor, or a sentence"
+              placeholder="Search movies, shows, anime"
               className="w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-500"
             />
           </label>
-          <button type="submit" className="h-11 rounded-md bg-white px-4 text-sm font-semibold text-black">
-            Search
-          </button>
         </form>
-        <p className="mt-2 max-w-xl text-xs text-zinc-500">
-          Looks through Cinemeta and the search catalogs on your addons. A sentence uses the key in Playback.
-        </p>
-        {!addons.length && ready ? (
-          <div className="mt-8 max-w-sm">
-            <p className="text-sm text-zinc-400">No movies or shows until an addon is installed.</p>
-            <Link to="/settings/addons" className="mt-4 inline-flex h-11 items-center rounded-md bg-white px-5 text-sm font-semibold text-black">
-              Open addons
-            </Link>
-          </div>
-        ) : null}
-        {busy ? <p className="mt-8 text-sm text-zinc-400">Searching…</p> : null}
-        {note ? <p className="mt-8 text-sm text-zinc-400">{note}</p> : null}
-        <div className="poster-grid mt-6">
-          {hits.map((item) => (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {(
+            [
+              ["all", "All"],
+              ["movie", "Movies"],
+              ["series", "Series"],
+              ["anime", "Anime"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setKind(id)}
+              className={`h-9 rounded-full px-3 text-sm ${kind === id ? "bg-white font-semibold text-black" : "bg-white/10 text-white"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 text-sm text-zinc-400">{hits ? "Results" : "Discover"}</p>
+        {busy ? <p className="mt-4 text-sm text-zinc-400">Searching…</p> : null}
+        {note ? <p className="mt-4 text-sm text-zinc-400">{note}</p> : null}
+        <div className="poster-grid mt-4">
+          {shown.map((item) => (
             <PosterLink key={`${item.type}-${item.id}`} item={item} />
           ))}
         </div>

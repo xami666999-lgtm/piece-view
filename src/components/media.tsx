@@ -68,7 +68,6 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
   const toggleLibrary = usePiece((s) => s.toggleLibrary);
   const [broken, setBroken] = useState(false);
   const [box, setBox] = useState<DOMRect | null>(null);
-  const [showTrailer, setShowTrailer] = useState(false);
   const closeTimer = useRef<number | null>(null);
   const openTimer = useRef<number | null>(null);
   const ticket = useRef(0);
@@ -91,8 +90,6 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
     openTimer.current = window.setTimeout(() => {
       ticket.current = claimHover();
       setBox(rect);
-      setShowTrailer(false);
-      if (item.trailer) window.setTimeout(() => setShowTrailer(true), 700);
     }, 420);
     onPreview?.(item);
   }
@@ -102,7 +99,6 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
     closeTimer.current = window.setTimeout(() => {
       setBox(null);
-      setShowTrailer(false);
     }, 160);
   }
 
@@ -117,17 +113,15 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
       >
         <span className="poster relative block bg-[#111]">
           {item.poster && !broken ? (
-            <img src={item.poster} alt="" className="h-full w-full object-cover" onError={() => setBroken(true)} />
+            <img src={item.poster} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" onError={() => setBroken(true)} />
           ) : (
             <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
           )}
         </span>
-        <span className="mt-1 block max-w-[8.6rem] truncate text-xs text-zinc-200">{item.name}</span>
-        {[item.year, item.genres?.[0], item.imdbRating].filter(Boolean).length ? (
-          <span className="block max-w-[8.6rem] truncate text-[11px] text-zinc-500">
-            {[item.year, item.genres?.[0], item.imdbRating].filter(Boolean).join(" | ")}
-          </span>
-        ) : null}
+        <span className="mt-1.5 block h-4 w-[7.4rem] truncate text-[13px] font-medium text-white md:w-[8.6rem]">{item.name}</span>
+        <span className="block h-4 w-[7.4rem] truncate text-[11px] text-zinc-400 md:w-[8.6rem]">
+          {[item.year, item.genres?.[0], item.imdbRating].filter(Boolean).join(" · ") || " "}
+        </span>
       </Link>
       {box && hoverStill(ticket.current) && typeof document !== "undefined"
         ? createPortal(
@@ -143,9 +137,7 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
               onMouseLeave={armClose}
             >
               <div className="relative aspect-video bg-black">
-                {showTrailer && item.trailer && !item.trailer.startsWith("http") ? (
-                  <iframe title="" src={`https://www.youtube-nocookie.com/embed/${item.trailer}?autoplay=1&mute=1&controls=0&rel=0`} className="h-full w-full" allow="autoplay" />
-                ) : item.background || item.poster ? (
+                {item.background || item.poster ? (
                   <img src={item.background && item.background !== item.poster ? item.background : item.poster} alt="" className="h-full w-full object-cover" />
                 ) : null}
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#181818] to-transparent px-3 pt-8 pb-2">
@@ -211,13 +203,13 @@ export function Row({
 }) {
   if (!items.length) return null;
   return (
-    <section id={id} className="mt-7">
+    <section id={id} className="mt-8 [content-visibility:auto]">
       {title ? (
         <div className="flex items-center justify-between px-4 md:px-8">
           <h2 className="text-base font-semibold text-white">{title}</h2>
         </div>
       ) : null}
-      <div className="no-scrollbar mt-2 flex gap-2.5 overflow-x-auto px-4 pb-1 md:px-8" onWheel={scrollRow}>
+      <div className="no-scrollbar mt-2 flex items-start gap-3 overflow-x-auto px-4 pt-1 pb-4 md:px-8" onWheel={scrollRow}>
         {items.map((item) => (
           <PosterLink key={`${item.type}-${item.id}`} item={item} onPreview={onPreview} />
         ))}
@@ -311,7 +303,7 @@ export function HeroSlide({
         <img src={wide} alt="" className="h-full w-full object-cover object-[center_20%]" onError={() => setWide("")} />
       ) : art ? (
         <>
-          <img src={art} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" />
+          <img src={art} alt="" className="absolute inset-0 h-full w-full object-cover opacity-35" />
           <img src={art} alt="" className="relative z-[1] mx-auto h-full max-w-[16rem] object-contain py-6" onError={() => setArt("")} />
         </>
       ) : (

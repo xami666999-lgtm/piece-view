@@ -121,7 +121,7 @@ async function getJson(url: string, timeoutMs = 12000, label = "Addon"): Promise
   try {
     const res = await fetch(assertSafe(url), {
       signal: ctrl.signal,
-      headers: { accept: "application/json", "user-agent": "PieceView/1.9" },
+      headers: { accept: "application/json", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
     });
     if (!res.ok) {
       const error = new Error(`${label} did not answer (${res.status}).`) as Error & { status?: number };
@@ -166,6 +166,35 @@ function addonBase(manifestUrl: string) {
   const path = q >= 0 ? noHash.slice(0, q) : noHash;
   const query = q >= 0 ? noHash.slice(q) : "";
   return `${path.replace(/\/manifest\.json$/i, "").replace(/\/+$/, "")}${query}`;
+}
+
+function streamUrls(base: string, resource: "stream" | "subtitles", type: string, id: string) {
+  const encoded = encodeURIComponent(id);
+  const colon = encoded.replace(/%3A/gi, ":");
+  const ids = colon === encoded ? [encoded] : [encoded, colon];
+  const types = [type];
+  if (type !== "series" && type !== "movie") types.push("series");
+  if (type !== "movie") types.push("movie");
+  const urls: string[] = [];
+  for (const kind of types) {
+    if (!/^[a-z0-9._-]{1,32}$/.test(kind)) continue;
+    for (const token of ids) urls.push(addonJoin(base, `${resource}/${encodeURIComponent(kind)}/${token}.json`));
+  }
+  return [...new Set(urls)];
+}
+
+async function firstStreamJson(base: string, type: string, id: string, timeoutSec: number) {
+  const urls = streamUrls(base, "stream", type, id);
+  for (let index = 0; index < urls.length; index += 1) {
+    try {
+      const json = await getJson(urls[index] || "", (index === 0 ? timeoutSec : 8) * 1000);
+      const streams = Array.isArray(json.streams) ? json.streams : [];
+      if (streams.length) return json;
+    } catch (err) {
+      if (err instanceof Error && /took too long/i.test(err.message)) break;
+    }
+  }
+  return null;
 }
 
 function addonJoin(base: string, suffix: string) {
@@ -232,19 +261,22 @@ async function anilistTrending(): Promise<Title[]> {
 }
 
 export const loadHome = createServerFn({ method: "GET" }).handler(async (): Promise<HomeData> => {
-  const [movies, series, topM, topS, anime] = await Promise.all([
+  const [movies, series, topM, topS, anime, anim] = await Promise.all([
     getJson(`${CINEMETA}/catalog/movie/top.json`).catch(() => ({})),
     getJson(`${CINEMETA}/catalog/series/top.json`).catch(() => ({})),
     getJson(`${CINEMETA}/catalog/movie/imdbRating.json`).catch(() => ({})),
     getJson(`${CINEMETA}/catalog/series/imdbRating.json`).catch(() => ({})),
-    anilistTrending().catch(() => []),
+    anilistTrending().catch(() => [] as Title[]),
+    getJson(`${CINEMETA}/catalog/series/top/genre=Animation.json`).catch(() => ({})),
   ]);
+  const drawn = take(anim, "anime");
+  const animeRows = anime.length >= 12 ? anime : [...anime, ...drawn].slice(0, 24);
   return {
     popularMovies: take(movies, "movie"),
     popularSeries: take(series, "series"),
     topMovies: take(topM, "movie"),
     topSeries: take(topS, "series"),
-    anime,
+    anime: animeRows,
   };
 });
 
@@ -260,7 +292,7 @@ async function personPhoto(name: string) {
     const slug = encodeURIComponent(name.trim().replace(/\s+/g, "_"));
     const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`, {
       signal: ctrl.signal,
-      headers: { accept: "application/json", "user-agent": "PieceView/1.9" },
+      headers: { accept: "application/json", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
     });
     if (res.ok) {
       const json = (await res.json()) as { thumbnail?: { source?: string }; type?: string };
@@ -645,32 +677,32 @@ export const loadAddonMeta = createServerFn({ method: "POST" })
 
 export const loadHomeCatalogs = createServerFn({ method: "POST" })
   .validator((input: { addons: { name: string; base: string }[] }) => ({
-    addons: (input?.addons ?? []).slice(0, 6).map((a) => ({
+    addons: (input?.addons ?? []).slice(0, 10).map((a) => ({
       name: String(a.name || "Addon"),
       base: String(a.base || ""),
     })),
   }))
-  .handler(async ({ data }): Promise<{ title: string; items: Title[] }[]> => {
-    const jobs = data.addons.slice(0, 8).map(async (addon) => {
-      const rows: { title: string; items: Title[] }[] = [];
+  .handler(async ({ data }): Promise<{ title: string; addon: string; items: Title[] }[]> => {
+    const jobs = data.addons.map(async (addon) => {
+      const rows: { title: string; addon: string; items: Title[] }[] = [];
       const xp = addon.base.includes("xperience-app.com");
       try {
-        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), xp ? 12000 : 3500, "Addon");
+        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), xp ? 12000 : 7000, "Addon");
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
         const allowed = (value: string) => /^[a-z0-9._-]{1,32}$/.test(value);
         const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { name?: string; isRequired?: boolean }[] }[])
           .filter((catalog) => catalog.id && catalog.type && allowed(String(catalog.type)))
           .filter((catalog) => !(catalog.extra || []).some((extra) => extra.isRequired && extra.name !== "skip"))
-          .slice(0, xp ? 24 : 3);
+          .slice(0, xp ? 4 : 2);
         const found = await Promise.all(
           picked.map(async (catalog) => {
             try {
               const catalogType = String(catalog.type || "movie");
-              const json = await catalogJson(addon.base, catalogType, catalog.id || "", undefined, xp ? 8000 : 4000);
+              const json = await catalogJson(addon.base, catalogType, catalog.id || "", undefined, xp ? 8000 : 7000);
               const kind: Kind = catalogType === "series" ? "series" : catalogType === "anime" ? "anime" : "movie";
               const items = take(json, kind, catalogType);
               if (!items.length) return null;
-              return { title: String(catalog.name || catalog.id || addon.name), items };
+              return { title: String(catalog.name || catalog.id || "Catalog"), addon: addon.name, items };
             } catch {
               return null;
             }
@@ -683,50 +715,78 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
       return rows;
     });
     const rows = (await Promise.all(jobs)).flat();
-    return rows.slice(0, 24);
+    return rows.slice(0, 6);
   });
 
 export const loadStreams = createServerFn({ method: "POST" })
-  .validator((input: { type: string; id: string; addons: { name: string; base: string }[]; timeout?: number; slow?: string[] }) => {
+  .validator((input: { type: string; id: string; altId?: string; addons: { name: string; base: string }[]; timeout?: number; slow?: string[] }) => {
     const type = String(input?.type ?? "");
     const id = String(input?.id ?? "");
     const addons = Array.isArray(input?.addons) ? input.addons.slice(0, 40) : [];
     if (!type || !id) throw new Error("Missing title.");
     const timeout = Math.min(30, Math.max(12, Number(input?.timeout) || 20));
     const slow = Array.isArray(input?.slow) ? input.slow.map((name) => String(name)).slice(0, 12) : [];
+    const altId = String(input?.altId || "");
     return {
       type,
       id,
+      altId: altId && altId !== id ? altId.slice(0, 180) : "",
       timeout,
       slow,
       addons: addons.map((a) => ({ name: String(a.name || "Addon"), base: String(a.base || "") })),
     };
   })
   .handler(async ({ data }): Promise<StreamPack> => {
+    const fallback = data.type === "movie" ? "series" : "movie";
+    async function pull(addon: { name: string; base: string }, type: string, id: string, timeout: number) {
+      const started = Date.now();
+      try {
+        const json = await firstStreamJson(addon.base, type, id, timeout);
+        const ms = Date.now() - started;
+        if (!json) return { hits: [] as StreamHit[], health: { name: addon.name, ms, status: "down" as const } };
+        const streams = Array.isArray(json.streams) ? json.streams : [];
+        const hits = streams
+          .map((s) => mapStream(s as Record<string, unknown>, addon.name, addon.base))
+          .filter((s): s is StreamHit => Boolean(s))
+          .slice(0, 24);
+        const health: AddonHealth = { name: addon.name, ms, status: ms > 4000 ? "slow" : "ok" };
+        return { hits, health };
+      } catch {
+        return { hits: [] as StreamHit[], health: { name: addon.name, ms: Date.now() - started, status: "down" as const } };
+      }
+    }
     const rows = await Promise.all(
       data.addons.map(async (addon) => {
-        const started = Date.now();
         const timeout = data.slow.includes(addon.name) ? Math.min(45, data.timeout * 2) : data.timeout;
-        try {
-          const url = addonJoin(addon.base, `stream/${pathPart(data.type)}/${pathPart(data.id)}.json`);
-          const json = await getJson(url, timeout * 1000);
-          const ms = Date.now() - started;
-          const streams = Array.isArray(json.streams) ? json.streams : [];
-          const hits = streams
-            .map((s) => mapStream(s as Record<string, unknown>, addon.name))
-            .filter((s): s is StreamHit => Boolean(s))
-            .slice(0, 16);
-          const health: AddonHealth = { name: addon.name, ms, status: ms > 4000 ? "slow" : "ok" };
-          return { hits, health };
-        } catch {
-          return { hits: [] as StreamHit[], health: { name: addon.name, ms: Date.now() - started, status: "down" as const } };
+        let result = await pull(addon, data.type, data.id, timeout);
+        const playable = (hits: StreamHit[]) => hits.some((hit) => hit.url.startsWith("http"));
+        if (!playable(result.hits) && data.altId) {
+          const again = await pull(addon, data.type, data.altId, timeout);
+          if (again.hits.length) result = again;
         }
+        if (!playable(result.hits) && fallback !== data.type) {
+          const again = await pull(addon, data.type === "anime" ? "series" : fallback, data.altId || data.id, Math.min(timeout, 14));
+          if (again.hits.length) {
+            result = {
+              hits: [...result.hits, ...again.hits],
+              health: result.health.status === "down" ? again.health : result.health,
+            };
+          }
+        }
+        return result;
       }),
     );
-    return {
-      streams: rows.flatMap((row) => row.hits).sort((a, b) => scoreStream(b) - scoreStream(a)),
-      health: rows.map((row) => row.health),
-    };
+    const seen = new Set<string>();
+    const streams = rows
+      .flatMap((row) => row.hits)
+      .filter((hit) => {
+        const key = `${hit.addon}|${hit.url}|${hit.infoHash || ""}|${hit.name}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) => scoreStream(b) - scoreStream(a));
+    return { streams, health: rows.map((row) => row.health) };
   });
 
 export const loadSegments = createServerFn({ method: "GET" })
@@ -775,18 +835,30 @@ function span(value: unknown): { start: number; end: number } | undefined {
   return { start, end };
 }
 
+function absoluteStream(url: string, base: string) {
+  if (!url || url.startsWith("http")) return url;
+  if (url.startsWith("//")) return `https:${url}`;
+  try {
+    return new URL(url, base.endsWith("/") ? base : `${base}/`).toString();
+  } catch {
+    return url;
+  }
+}
+
 function isDirectMedia(value: string) {
   if (!value.startsWith("http")) return false;
   const path = value.split("?")[0].split("#")[0];
   return /\.(m3u8|mp4|mkv|webm|m4v)$/i.test(path);
 }
 
-function mapStream(raw: Record<string, unknown>, addon: string): StreamHit | null {
+function mapStream(raw: Record<string, unknown>, addon: string, base = ""): StreamHit | null {
   const hints = (raw.behaviorHints || {}) as Record<string, unknown>;
   const rawUrl = typeof raw.url === "string" ? raw.url : "";
   const external = typeof raw.externalUrl === "string" ? raw.externalUrl : "";
-  const url = rawUrl.startsWith("http") ? rawUrl : isDirectMedia(external) ? external : rawUrl;
-  const infoHash = raw.infoHash ? String(raw.infoHash) : hints.infoHash ? String(hints.infoHash) : undefined;
+  const picked = rawUrl.startsWith("http") ? rawUrl : isDirectMedia(external) ? external : "";
+  const url = absoluteStream(picked, base);
+  const magnet = `${rawUrl} ${external}`.match(/btih:([a-f0-9]{32,40})/i);
+  const infoHash = raw.infoHash ? String(raw.infoHash) : hints.infoHash ? String(hints.infoHash) : magnet?.[1];
   if (!url.startsWith("http") && !infoHash) return null;
   const chaptersRaw = Array.isArray(hints.chapters) ? hints.chapters : Array.isArray(raw.chapters) ? raw.chapters : [];
   const chapters = chaptersRaw
@@ -837,9 +909,20 @@ export const loadSubtitles = createServerFn({ method: "POST" })
     const lists = await Promise.all(
       data.addons.map(async (addon) => {
         try {
-          const url = addonJoin(addon.base, `subtitles/${pathPart(data.type)}/${pathPart(data.id)}.json`);
-          const json = await getJson(url);
-          const subs = Array.isArray(json.subtitles) ? json.subtitles : [];
+          const urls = streamUrls(addon.base, "subtitles", data.type, data.id);
+          let json: Record<string, unknown> | null = null;
+          for (const url of urls) {
+            try {
+              const next = await getJson(url, 8000);
+              if (Array.isArray(next.subtitles) && next.subtitles.length) {
+                json = next;
+                break;
+              }
+            } catch {
+              /* try the next id shape */
+            }
+          }
+          const subs = json && Array.isArray(json.subtitles) ? json.subtitles : [];
           return subs
             .map((s) => s as Record<string, unknown>)
             .filter((s) => typeof s.url === "string")
@@ -1035,7 +1118,7 @@ export const loadSportsSchedule = createServerFn({ method: "GET" })
   })
   .handler(async ({ data }): Promise<SportFixture[]> => {
     const res = await fetch(`https://sportsbite.org/api/schedule?sport=${data.sport}&limit=40`, {
-      headers: { accept: "application/json", "user-agent": "PieceView/1.9" },
+      headers: { accept: "application/json", "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
       signal: AbortSignal.timeout(12000),
     });
     if (!res.ok) throw new Error("The sports schedule did not load.");

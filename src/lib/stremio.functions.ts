@@ -61,6 +61,7 @@ function mapAddons(raw: unknown): AddonInfo[] {
     if (!row || typeof row !== "object") continue;
     const item = row as { transportUrl?: unknown; url?: unknown; manifest?: { id?: unknown; name?: unknown; resources?: unknown } };
     let manifestUrl = String(item.transportUrl || item.url || "").trim();
+    if (manifestUrl.startsWith("stremio://")) manifestUrl = `https://${manifestUrl.slice("stremio://".length)}`;
     if (manifestUrl.startsWith("http://")) manifestUrl = `https://${manifestUrl.slice("http://".length)}`;
     if (!manifestUrl.startsWith("https://")) continue;
     manifestUrl = ensureManifest(manifestUrl);
@@ -70,7 +71,7 @@ function mapAddons(raw: unknown): AddonInfo[] {
     const resources = Array.isArray(item.manifest?.resources)
       ? item.manifest.resources.map((resource) => (typeof resource === "string" ? resource : String((resource as { name?: string }).name || ""))).filter(Boolean)
       : [];
-    if (addons.some((addon) => addon.manifestUrl === manifestUrl || addon.base === base)) continue;
+    if (addons.some((addon) => addon.manifestUrl === manifestUrl)) continue;
     addons.push({ id, name, base, manifestUrl, resources });
   }
   addons.sort((a, b) => Number(b.resources.includes("stream")) - Number(a.resources.includes("stream")));

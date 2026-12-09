@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { subtitleFonts } from "./fonts";
 import type { AddonInfo, Kind, Title } from "./types";
 
 export type Progress = Title & {
@@ -46,8 +47,8 @@ export const defaultSub: SubStyle = {
   delay: 0,
 };
 
-export const defaultRows = ["popular-movies", "popular-series", "top-movies", "top-series", "anime"];
-export const latinFonts = ["Segoe UI", "Literata", "Roboto", "Merriweather", "IBM Plex Sans", "Source Serif 4"];
+export const defaultRows = ["anime", "popular-movies", "popular-series", "top-movies", "top-series"];
+export const latinFonts = subtitleFonts;
 export const arabicFonts = ["Amiri", "Noto Naskh Arabic", "Noto Sans Arabic"];
 
 type Profile = {
@@ -163,9 +164,9 @@ export const usePiece = create<PieceState>()(
       addons: [],
       addAddon: (a) =>
         set((s) => ({
-          addons: [a, ...s.addons.filter((x) => x.manifestUrl !== a.manifestUrl)].slice(0, 24),
+          addons: [a, ...s.addons.filter((x) => x.manifestUrl !== a.manifestUrl)].slice(0, 48),
         })),
-      removeAddon: (id) => set((s) => ({ addons: s.addons.filter((a) => a.id !== id && a.manifestUrl !== id) })),
+      removeAddon: (id) => set((s) => ({ addons: s.addons.filter((a) => a.manifestUrl !== id) })),
       library: [],
       toggleLibrary: (t) =>
         set((s) => {
@@ -271,14 +272,22 @@ export const usePiece = create<PieceState>()(
             }
           }
           prog.sort((a, b) => b.updatedAt - a.updatedAt);
-          const nextAddons = [...addons];
-          for (const item of s.addons) {
-            if (!nextAddons.some((row) => row.manifestUrl === item.manifestUrl)) nextAddons.push(item);
+          const incoming = addons.slice(0, 40);
+          const nextAddons = [...incoming];
+          for (const local of s.addons) {
+            const clash = incoming.some(
+              (row) =>
+                row.manifestUrl === local.manifestUrl ||
+                row.base === local.base ||
+                row.id === local.id ||
+                row.name.trim().toLowerCase() === local.name.trim().toLowerCase(),
+            );
+            if (!incoming.length || !clash) nextAddons.push(local);
           }
           return {
             library: keepLocal ? s.library : library.slice(0, 400),
             progress: prog.slice(0, 60),
-            addons: nextAddons.slice(0, 40),
+            addons: (incoming.length ? nextAddons : s.addons).slice(0, 48),
           };
         }),
       seanime: null,
@@ -321,7 +330,20 @@ export const usePiece = create<PieceState>()(
     }),
     {
       name: "piece-view",
+      version: 18,
       skipHydration: true,
+      migrate: (persisted, version) => {
+        const state = persisted && typeof persisted === "object" ? (persisted as Record<string, unknown>) : {};
+        if (version < 18) {
+          try {
+            localStorage.removeItem("pv:auth");
+          } catch {
+            /* private mode */
+          }
+          return { ...state, stremio: null, addons: [], rowOrder: [...defaultRows] };
+        }
+        return state;
+      },
       partialize: (s) => ({
         profile: s.profile,
         addons: s.addons,
@@ -375,7 +397,10 @@ export function isWatching(item: { position: number; duration: number }) {
 export function playAddons(addons: { name: string; base: string; resources?: string[] }[]) {
   return [...addons]
     .filter((addon) => addon.base.startsWith("https://"))
-    .sort((a, b) => Number((b.resources || []).includes("stream")) - Number((a.resources || []).includes("stream")))
+    .filter((addon) => {
+      const resources = addon.resources || [];
+      return !resources.length || resources.includes("stream");
+    })
     .slice(0, 40)
     .map((addon) => ({ name: addon.name, base: addon.base }));
 }

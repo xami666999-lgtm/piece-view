@@ -23,11 +23,7 @@ export function BootIntro({ disabled }: { disabled?: boolean }) {
   useEffect(() => {
     if (disabled) return;
     try {
-      if (sessionStorage.getItem("pv:boot")) return;
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        sessionStorage.setItem("pv:boot", "1");
-        return;
-      }
+      if (sessionStorage.getItem("pv:boot-118")) return;
     } catch {
       return;
     }
@@ -40,7 +36,7 @@ export function BootIntro({ disabled }: { disabled?: boolean }) {
     let done = 0;
     function finish() {
       try {
-        sessionStorage.setItem("pv:boot", "1");
+        sessionStorage.setItem("pv:boot-118", "1");
       } catch {
         /* private mode */
       }

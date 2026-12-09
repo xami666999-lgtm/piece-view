@@ -13,8 +13,8 @@
   --color-chip-on-fg: #111111;
   --color-badge: #f5c518;
   --color-accent: #e50914;
-  --font-sans: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
-  --font-display: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --radius-card: 1rem;
 }
 
@@ -186,14 +186,15 @@
 
 .hero {
   position: relative;
-  height: 62vh;
-  min-height: 20rem;
-  max-height: 38rem;
+  height: 48vh;
+  min-height: 18rem;
+  max-height: 32rem;
 }
 @media (min-width: 768px) {
   .hero {
-    height: 68vh;
-    min-height: 24rem;
+    height: 54vh;
+    min-height: 22rem;
+    max-height: 36rem;
   }
 }
 

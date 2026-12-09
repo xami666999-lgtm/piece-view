@@ -15,7 +15,7 @@ export const Route = createFileRoute("/discover")({
   component: Home,
 });
 
-type Filter = "all" | "movies" | "series";
+type Filter = "all" | "movies" | "series" | "anime";
 
 function Home() {
   const navigate = useNavigate();
@@ -43,7 +43,7 @@ function Home() {
   const [hero, setHero] = useState(0);
   const [spotlight, setSpotlight] = useState<Title | null>(null);
   const [card, setCard] = useState<Title | null>(null);
-  const [addonRows, setAddonRows] = useState<{ title: string; items: Title[] }[]>([]);
+  const [addonRows, setAddonRows] = useState<{ title: string; addon: string; items: Title[] }[]>([]);
   const [sports, setSports] = useState<BoardItem[]>([]);
   const [playNote, setPlayNote] = useState("");
   const [playingId, setPlayingId] = useState("");
@@ -85,11 +85,12 @@ function Home() {
 
   const slides = useMemo(() => {
     const addonItems = addonRows.flatMap((row) => row.items);
-    const fallback = [...pool.popularMovies, ...pool.popularSeries, ...pool.topMovies, ...pool.topSeries];
-    const source = addonItems.length >= 3 ? addonItems : [...addonItems, ...fallback];
+    const curated = [...pool.anime.slice(0, 4), ...pool.popularSeries.slice(0, 3), ...pool.popularMovies.slice(0, 3)];
+    const source = curated.length >= 3 ? curated : [...curated, ...addonItems];
     const items = source.filter((item) => {
       if (familyNight && (item.genres || []).some((genre) => /horror|thriller/i.test(genre))) return false;
       if (filter === "movies") return item.type === "movie";
+      if (filter === "anime") return item.type === "anime" || (item.genres || []).some((genre) => /anime|animation/i.test(genre));
       if (filter === "series") return item.type !== "movie";
       return true;
     });
@@ -152,7 +153,7 @@ function Home() {
       return score(b) - score(a);
     });
     let cancel = false;
-    void loadHomeCatalogs({ data: { addons: ranked.slice(0, 6).map((addon) => ({ name: addon.name, base: addon.base })) } })
+    void loadHomeCatalogs({ data: { addons: ranked.slice(0, 10).map((addon) => ({ name: addon.name, base: addon.base })) } })
       .then((rows) => {
         if (!cancel) setAddonRows(rows);
       })
@@ -224,11 +225,11 @@ function Home() {
   const order = rowOrder.length ? rowOrder : defaultRows;
   const watching = progress.filter(isWatching);
   const sections = [
-    filter !== "series" ? { id: "popular-movies", title: "Popular - Movie", items: pool.popularMovies } : null,
-    filter !== "movies" ? { id: "popular-series", title: "Popular - Series", items: pool.popularSeries } : null,
-    filter !== "series" ? { id: "top-movies", title: "Top Rated - Movies", items: pool.topMovies } : null,
-    filter !== "movies" ? { id: "top-series", title: "Top Rated - Series", items: pool.topSeries } : null,
-    filter === "all" ? { id: "anime", title: "Trending · Anime", items: pool.anime } : null,
+    filter !== "series" && filter !== "anime" ? { id: "popular-movies", title: "Popular · Movies", items: pool.popularMovies } : null,
+    filter !== "movies" && filter !== "anime" ? { id: "popular-series", title: "Popular · Series", items: pool.popularSeries } : null,
+    filter !== "series" && filter !== "anime" ? { id: "top-movies", title: "Top rated · Movies", items: pool.topMovies } : null,
+    filter !== "movies" && filter !== "anime" ? { id: "top-series", title: "Top rated · Series", items: pool.topSeries } : null,
+    filter === "all" || filter === "anime" ? { id: "anime", title: "Trending · Anime", items: pool.anime } : null,
   ]
     .filter((s): s is { id: string; title: string; items: Title[] } => Boolean(s && s.items.length))
     .sort((a, b) => {
@@ -306,7 +307,7 @@ function Home() {
           </div>
         </section>
 
-        <div className={`relative z-10 ${layout === "unfold" ? "-mt-6" : "-mt-24 md:-mt-32"}`}>
+        <div className="relative z-10">
         {watching.length ? (
           <section className="relative z-10 mt-4">
             <h2 className="px-4 text-base font-semibold text-white md:px-8">Continue Watching</h2>
@@ -338,6 +339,7 @@ function Home() {
               ["all", "All"],
               ["movies", "Movies"],
               ["series", "Series"],
+              ["anime", "Anime"],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -412,9 +414,24 @@ function Home() {
           </div>
         ) : null}
 
-        {addonRows.map((row) => (
-          <Row key={row.title} title={row.title} items={row.items} onPreview={preview} />
-        ))}
+        {addons.length ? (
+          <section className="mt-6">
+            <h2 className="px-4 text-base font-semibold text-white md:px-8">Your addons</h2>
+            <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto px-4 pb-1 md:px-8">
+              {addons.map((addon) => (
+                <span key={addon.manifestUrl} className="grid h-16 min-w-36 place-items-center rounded-xl bg-[#161616] px-4 text-center text-sm font-semibold text-white">
+                  {addon.name}
+                </span>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {addonRows.slice(0, 6).map((row, index) => {
+          const twins = addonRows.filter((other) => other.title === row.title).length;
+          const label = twins > 1 ? `${row.title} · ${row.addon}` : row.title;
+          return <Row key={`${row.addon}-${row.title}-${index}`} title={label} items={row.items} onPreview={preview} />;
+        })}
         <Row title="Coming up" items={dedupe(coming)} onPreview={preview} />
         {sports.length ? (
           <section className="mt-7">
