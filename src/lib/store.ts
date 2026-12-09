@@ -41,13 +41,13 @@ export const defaultSub: SubStyle = {
   outline: true,
   background: "none",
   brightness: 100,
-  font: "Manrope",
+  font: "Segoe UI",
   arabicFont: "Amiri",
   delay: 0,
 };
 
 export const defaultRows = ["popular-movies", "popular-series", "top-movies", "top-series", "anime"];
-export const latinFonts = ["Manrope", "Sora", "Segoe UI", "Literata", "Roboto", "Merriweather", "IBM Plex Sans", "Source Serif 4"];
+export const latinFonts = ["Segoe UI", "Literata", "Roboto", "Merriweather", "IBM Plex Sans", "Source Serif 4"];
 export const arabicFonts = ["Amiri", "Noto Naskh Arabic", "Noto Sans Arabic"];
 
 type Profile = {
@@ -128,7 +128,9 @@ type PieceState = {
   setTrakt: (v: PieceState["trakt"]) => void;
   stremio: { email: string; authKey: string } | null;
   setStremio: (v: PieceState["stremio"]) => void;
-  importStremio: (pull: { library: Title[]; progress: Progress[]; addons?: AddonInfo[] }) => void;
+  xperience: { manifestUrl: string } | null;
+  setXperience: (v: PieceState["xperience"]) => void;
+  importStremio: (pull: { library: Title[]; progress: Progress[]; addons?: AddonInfo[] }, mode?: "replace" | "sync") => void;
   seanime: { url: string; token: string } | null;
   setSeanime: (v: PieceState["seanime"]) => void;
   anilistClient: { id: string; secret: string };
@@ -176,7 +178,7 @@ export const usePiece = create<PieceState>()(
       progress: [],
       saveProgress: (p) =>
         set((s) => {
-          if (p.position < 8) return s;
+          if (p.position < 1) return s;
           const rest = s.progress.filter((x) => !(x.id === p.id && x.type === p.type));
           return { progress: [{ ...p, updatedAt: Date.now() }, ...rest].slice(0, 40) };
         }),
@@ -243,22 +245,25 @@ export const usePiece = create<PieceState>()(
       setTrakt: (trakt) => set({ trakt }),
       stremio: null,
       setStremio: (stremio) => set({ stremio }),
-      importStremio: ({ library, progress, addons = [] }) =>
+      xperience: null,
+      setXperience: (xperience) => set({ xperience }),
+      importStremio: ({ library, progress, addons = [] }, mode = "sync") =>
         set((s) => {
-          const lib = [...library];
-          for (const item of s.library) {
-            if (!lib.some((row) => row.id === item.id && row.type === item.type)) lib.push(item);
+          if (mode === "replace") {
+            return { library: library.slice(0, 400), progress: progress.slice(0, 60), addons: addons.slice(0, 40) };
           }
           const prog = [...progress];
           for (const item of s.progress) {
-            if (!prog.some((row) => row.id === item.id && row.type === item.type)) prog.push(item);
+            const index = prog.findIndex((row) => row.id === item.id && row.type === item.type);
+            if (index < 0) prog.push(item);
+            else if (item.updatedAt > prog[index].updatedAt) prog[index] = item;
           }
           prog.sort((a, b) => b.updatedAt - a.updatedAt);
           const nextAddons = [...addons];
           for (const item of s.addons) {
             if (!nextAddons.some((row) => row.manifestUrl === item.manifestUrl)) nextAddons.push(item);
           }
-          return { library: lib.slice(0, 400), progress: prog.slice(0, 40), addons: nextAddons.slice(0, 24) };
+          return { library: library.slice(0, 400), progress: prog.slice(0, 60), addons: nextAddons.slice(0, 40) };
         }),
       seanime: null,
       setSeanime: (seanime) => set({ seanime }),
@@ -330,6 +335,7 @@ export const usePiece = create<PieceState>()(
         downloads: s.downloads,
         trakt: s.trakt,
         stremio: s.stremio,
+        xperience: s.xperience,
         seanime: s.seanime,
         anilistClient: s.anilistClient,
         rowOrder: s.rowOrder,
@@ -345,8 +351,17 @@ export const usePiece = create<PieceState>()(
 
 export function isWatching(item: { position: number; duration: number }) {
   if (item.position === 30 && item.duration === 1000) return false;
-  if (!(item.duration > 60) || !(item.position > 8)) return false;
+  if (!(item.position > 1)) return false;
+  if (!(item.duration > 30)) return true;
   return item.position / item.duration < 0.92;
+}
+
+export function playAddons(addons: { name: string; base: string; resources?: string[] }[]) {
+  return [...addons]
+    .filter((addon) => addon.base.startsWith("https://"))
+    .sort((a, b) => Number((b.resources || []).includes("stream")) - Number((a.resources || []).includes("stream")))
+    .slice(0, 40)
+    .map((addon) => ({ name: addon.name, base: addon.base }));
 }
 
 export function kindLabel(type: Kind) {

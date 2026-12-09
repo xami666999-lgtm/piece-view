@@ -16,6 +16,7 @@ type DesktopBridge = {
   seanime?: (request: SeanimeRequest) => Promise<unknown>;
   quit?: () => Promise<void>;
   anilistOAuth?: () => Promise<{ token: string }>;
+  xperienceSignIn?: () => Promise<{ manifestUrl?: string }>;
   stremioBrowser?: () => Promise<{ authKey?: string; closed?: boolean }>;
 };
 

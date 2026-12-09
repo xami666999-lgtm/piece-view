@@ -248,6 +248,85 @@ ipcMain.handle("stremio-browser", async () => {
   throw new Error("Stremio connects with email and password inside Piece View.");
 });
 
+const XPERIENCE_PROFILE = "7cf7ba69-15c0-421a-a889-89410fe38a3c";
+
+ipcMain.handle("xperience-signin", async () => {
+  const oauth = new BrowserWindow({
+    width: 980,
+    height: 820,
+    title: "Sign in with Xperience",
+    autoHideMenuBar: true,
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
+  });
+  oauth.webContents.setUserAgent(
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  );
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (manifestUrl, error) => {
+      if (done) return;
+      done = true;
+      try {
+        if (oauth.webContents.debugger.isAttached()) oauth.webContents.debugger.detach();
+      } catch {
+        // already detached
+      }
+      if (!oauth.isDestroyed()) oauth.close();
+      if (error) reject(new Error(error));
+      else resolve({ manifestUrl });
+    };
+    const acceptKey = (key) => {
+      const clean = String(key || "").trim();
+      if (!/^[A-Za-z0-9_-]{6,200}$/.test(clean)) return false;
+      finish(`https://xperience-app.com/manifest/${XPERIENCE_PROFILE}/${clean}/manifest.json`);
+      return true;
+    };
+    const acceptUrl = (url) => {
+      const match = String(url || "").match(/\/manifest\/([0-9a-f-]{36})\/([^/?#]+)\/manifest\.json/i);
+      if (!match || match[1].toLowerCase() !== XPERIENCE_PROFILE) return false;
+      return acceptKey(match[2]);
+    };
+    const waiting = new Set();
+    try {
+      oauth.webContents.debugger.attach("1.3");
+      oauth.webContents.debugger.on("message", (_event, method, params) => {
+        if (method === "Network.responseReceived") {
+          const url = params?.response?.url || "";
+          if (url.includes(`/api/profile/${XPERIENCE_PROFILE}/manifest-key`) && params.response.status === 200) {
+            waiting.add(params.requestId);
+          }
+          acceptUrl(url);
+        }
+        if (method === "Network.loadingFinished" && waiting.has(params.requestId)) {
+          waiting.delete(params.requestId);
+          oauth.webContents.debugger
+            .sendCommand("Network.getResponseBody", { requestId: params.requestId })
+            .then((body) => {
+              const json = JSON.parse(body?.body || "{}");
+              acceptKey(json.key);
+            })
+            .catch(() => undefined);
+        }
+      });
+      void oauth.webContents.debugger.sendCommand("Network.enable");
+    } catch {
+      // the address bar is still watched below
+    }
+    const catchUrl = (event, url) => {
+      if (acceptUrl(url)) event.preventDefault();
+    };
+    oauth.webContents.on("will-redirect", catchUrl);
+    oauth.webContents.on("will-navigate", catchUrl);
+    oauth.webContents.on("did-navigate", (_event, url) => acceptUrl(url));
+    oauth.webContents.on("did-navigate-in-page", (_event, url) => acceptUrl(url));
+    oauth.on("closed", () => {
+      if (!done) reject(new Error("Xperience window closed."));
+    });
+    void oauth.loadURL(`https://xperience-app.com/sign-in?redirect=/profile/${XPERIENCE_PROFILE}`);
+    setTimeout(() => finish(null, "Xperience sign-in timed out."), 180000);
+  });
+});
+
 
 
 function ensureDesktopShortcut() {

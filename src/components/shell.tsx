@@ -2,8 +2,8 @@ import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-ro
 import { Blocks, Bookmark, Cast, ChevronLeft, Dices, Download, House, PanelLeft, Power, Search, Settings, Trophy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { desktop } from "@/lib/desktop";
-import { anilistViewer } from "@/lib/media.functions";
-import { importStremioLibrary } from "@/lib/stremio.functions";
+import { anilistViewer, readManifest } from "@/lib/media.functions";
+import { importStremioLibrary, XPERIENCE_PROFILE_ID } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
 const rail = [
@@ -31,6 +31,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const profile = usePiece((s) => s.profile);
   const stremio = usePiece((s) => s.stremio);
+  const xperience = usePiece((s) => s.xperience);
   const addons = usePiece((s) => s.addons);
   const ready = usePiece((s) => s.ready);
   const posterScale = usePiece((s) => s.posterScale);
@@ -80,8 +81,29 @@ export function Shell({ children }: { children: React.ReactNode }) {
     usePiece.getState().setProfile({ ...(profile || { name }), name });
   }, [ready, profile, stremio?.email]);
 
+  useEffect(() => {
+    if (!ready || !stremio?.authKey) return;
+    let cancel = false;
+    void importStremioLibrary({ data: { authKey: stremio.authKey, email: stremio.email } })
+      .then((pull) => {
+        if (cancel) return;
+        usePiece.getState().importStremio(pull, "sync");
+        const saved = usePiece.getState().xperience;
+        if (!saved?.manifestUrl) return;
+        const have = usePiece.getState().addons.some((addon) => addon.manifestUrl === saved.manifestUrl);
+        if (have) return;
+        void readManifest({ data: { url: saved.manifestUrl } })
+          .then((info) => usePiece.getState().addAddon(info))
+          .catch(() => undefined);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, [ready, stremio?.authKey, stremio?.email]);
+
   if (!ready) return <div className="min-h-screen bg-black" />;
-  if (!profile?.anilistName && !stremio?.authKey) {
+  if (!stremio?.authKey || !xperience?.manifestUrl) {
     return (
       <>
         <AnilistGate />
@@ -236,7 +258,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
 function nativeAnilist() {
   if (typeof window === "undefined") return null;
-  const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean; registerPlugin?: (name: string) => { signIn: () => Promise<{ token?: string }> } } }).Capacitor;
+  const cap = (window as { Capacitor?: { isNativePlatform?: () => boolean; registerPlugin?: (name: string) => { signIn: () => Promise<{ token?: string }>; connectXperience?: () => Promise<{ manifestUrl?: string }> } } }).Capacitor;
   if (!cap?.isNativePlatform?.()) return null;
   try {
     return cap.registerPlugin?.("AnilistAuth") ?? null;
@@ -367,17 +389,28 @@ function AnilistGate() {
     setNote("");
     try {
       const pull = await importStremioLibrary({ data: { email, password } });
+      setNote("Stremio is in. Opening Xperience…");
+      const desk = desktop();
+      const native = nativeAnilist();
+      const opened = desk?.xperienceSignIn
+        ? await desk.xperienceSignIn()
+        : native?.connectXperience
+          ? await native.connectXperience()
+          : null;
+      if (!opened) throw new Error("Open the Windows or iPhone app to connect Xperience.");
+      const manifestUrl = opened.manifestUrl || "";
+      if (!manifestUrl.includes(XPERIENCE_PROFILE_ID)) throw new Error("Xperience did not open the saved profile.");
+      const info = await readManifest({ data: { url: manifestUrl } });
       const name = (pull.email.split("@")[0] || "Stremio").slice(0, 40);
+      usePiece.getState().importStremio(pull, "replace");
+      usePiece.getState().addAddon(info);
+      usePiece.getState().setXperience({ manifestUrl: info.manifestUrl });
       setStremio({ email: pull.email, authKey: pull.authKey });
-      importStremio(pull);
-      const current = usePiece.getState().profile;
-      if (!current?.anilistName) {
-        setProfile({ ...(current || { name }), name: current?.name || name });
-      }
+      setProfile({ name });
       setPassword("");
-      setNote(`Signed in as ${pull.email}. ${pull.library.length} in the library, ${pull.progress.length} continue watching, ${pull.addons.length} addons.`);
+      setNote("");
     } catch (err) {
-      setNote(err instanceof Error ? err.message : "Stremio sign-in failed.");
+      setNote(err instanceof Error ? err.message : "Sign-in failed.");
     } finally {
       setStremioBusy(false);
     }
@@ -402,11 +435,11 @@ function AnilistGate() {
         <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in</h1>
         <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-          Stremio opens the app. AniList is optional.
+          Stremio brings your addons and continue watching. Xperience fills the home, posters, and AniList rows. Nothing shows until both are connected.
         </p>
         <form onSubmit={(event) => void connectStremio(event)} className="mt-6">
-          <p className="text-sm font-semibold">Stremio</p>
-          <p className="mt-1 text-sm text-zinc-400">Email and password. This stays inside Piece View and opens the app.</p>
+          <p className="text-sm font-semibold">Stremio, then Xperience</p>
+          <p className="mt-1 text-sm text-zinc-400">Email and password stay inside Piece View. After that, a window opens on the saved Xperience profile.</p>
           <input
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -423,7 +456,7 @@ function AnilistGate() {
             className="mt-2 h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
           />
           <button disabled={stremioBusy} className="mt-3 h-11 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60">
-            {stremioBusy ? "Connecting…" : "Sign in with Stremio"}
+            {stremioBusy ? "Connecting…" : "Sign in"}
           </button>
         </form>
         <form onSubmit={(event) => void (inApp || phone ? connectOAuth(event) : connectToken(event))} className="mt-8 border-t border-white/10 pt-6">

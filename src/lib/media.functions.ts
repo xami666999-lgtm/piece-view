@@ -126,7 +126,7 @@ async function getJson(url: string, timeoutMs = 12000, label = "Addon"): Promise
       throw error;
     }
     const text = await res.text();
-    if (text.length > 2_000_000) throw new Error("Addon response was too large.");
+    if (text.length > 4_000_000) throw new Error("Addon response was too large.");
     try {
       const parsed = JSON.parse(text) as unknown;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not-object");
@@ -174,15 +174,15 @@ function addonJoin(base: string, suffix: string) {
   return `${path}/${suffix.replace(/^\/+/, "")}${query}`;
 }
 
-async function catalogJson(base: string, type: string, id: string, extra?: string) {
+async function catalogJson(base: string, type: string, id: string, extra?: string, timeoutMs = 4000) {
   const tail = extra ? `/${extra}` : "";
   const plain = addonJoin(base, `catalog/${pathPart(type)}/${pathPart(id)}${tail}.json`);
   try {
-    return await getJson(plain, 4000, "Catalog");
+    return await getJson(plain, timeoutMs, "Catalog");
   } catch (err) {
     const status = (err as { status?: number }).status;
     if (extra || status === 400 || status === 404 || status === 401) throw err;
-    return await getJson(addonJoin(base, `catalog/${pathPart(type)}/${pathPart(id)}/skip=0.json`), 4000, "Catalog");
+    return await getJson(addonJoin(base, `catalog/${pathPart(type)}/${pathPart(id)}/skip=0.json`), timeoutMs, "Catalog");
   }
 }
 
@@ -539,6 +539,46 @@ export const loadCard = createServerFn({ method: "GET" })
     }
   });
 
+export const loadAddonMeta = createServerFn({ method: "POST" })
+  .validator((input: { base: string; type: string; id: string }) => {
+    const base = String(input?.base || "");
+    const type = String(input?.type || "movie").toLowerCase();
+    const id = String(input?.id || "");
+    if (!base.startsWith("https://") || !/^[a-z0-9._-]{1,32}$/.test(type) || !id || id.length > 180) {
+      throw new Error("Unknown title.");
+    }
+    return { base, type, id };
+  })
+  .handler(async ({ data }): Promise<Detail | null> => {
+    try {
+      const json = await getJson(addonJoin(data.base, `meta/${pathPart(data.type)}/${pathPart(data.id)}.json`), 8000, "Details");
+      const meta = (json.meta || {}) as Record<string, unknown>;
+      const kind: Kind = data.type === "series" || data.type === "tv" ? "series" : data.type === "anime" ? "anime" : "movie";
+      const base = slim(meta, kind, data.type);
+      if (!base) return null;
+      const videosRaw = Array.isArray(meta.videos) ? meta.videos : [];
+      const videos = videosRaw
+        .slice(0, 200)
+        .map((v) => {
+          const row = v as Record<string, unknown>;
+          return {
+            id: String(row.id ?? ""),
+            title: String(row.title || row.name || "Episode"),
+            season: Number(row.season || 1),
+            episode: Number(row.episode || 0),
+            thumbnail: row.thumbnail ? String(row.thumbnail) : undefined,
+            overview: row.overview || row.description ? String(row.overview || row.description) : undefined,
+            released: row.released ? String(row.released) : undefined,
+            rating: row.rating != null ? String(row.rating) : undefined,
+          };
+        })
+        .filter((v) => v.id);
+      return { ...base, videos, cast: [], people: [], trailers: base.trailer ? [{ id: base.trailer, name: "Trailer" }] : [] };
+    } catch {
+      return null;
+    }
+  });
+
 export const loadHomeCatalogs = createServerFn({ method: "POST" })
   .validator((input: { addons: { name: string; base: string }[] }) => ({
     addons: (input?.addons ?? []).slice(0, 6).map((a) => ({
@@ -549,19 +589,20 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ title: string; items: Title[] }[]> => {
     const jobs = data.addons.slice(0, 8).map(async (addon) => {
       const rows: { title: string; items: Title[] }[] = [];
+      const xp = addon.base.includes("xperience-app.com");
       try {
-        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 3500, "Addon");
+        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), xp ? 12000 : 3500, "Addon");
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
-        const allowed = new Set(["movie", "series", "anime", "tv", "channel"]);
+        const allowed = (value: string) => /^[a-z0-9._-]{1,32}$/.test(value);
         const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { name?: string; isRequired?: boolean }[] }[])
-          .filter((catalog) => catalog.id && catalog.type && allowed.has(String(catalog.type)))
+          .filter((catalog) => catalog.id && catalog.type && allowed(String(catalog.type)))
           .filter((catalog) => !(catalog.extra || []).some((extra) => extra.isRequired && extra.name !== "skip"))
-          .slice(0, 3);
+          .slice(0, xp ? 24 : 3);
         const found = await Promise.all(
           picked.map(async (catalog) => {
             try {
               const catalogType = String(catalog.type || "movie");
-              const json = await catalogJson(addon.base, catalogType, catalog.id || "");
+              const json = await catalogJson(addon.base, catalogType, catalog.id || "", undefined, xp ? 8000 : 4000);
               const kind: Kind = catalogType === "series" ? "series" : catalogType === "anime" ? "anime" : "movie";
               const items = take(json, kind, catalogType);
               if (!items.length) return null;
@@ -578,16 +619,16 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
       return rows;
     });
     const rows = (await Promise.all(jobs)).flat();
-    return rows.slice(0, 8);
+    return rows.slice(0, 24);
   });
 
 export const loadStreams = createServerFn({ method: "POST" })
   .validator((input: { type: string; id: string; addons: { name: string; base: string }[]; timeout?: number; slow?: string[] }) => {
     const type = String(input?.type ?? "");
     const id = String(input?.id ?? "");
-    const addons = Array.isArray(input?.addons) ? input.addons.slice(0, 12) : [];
+    const addons = Array.isArray(input?.addons) ? input.addons.slice(0, 40) : [];
     if (!type || !id) throw new Error("Missing title.");
-    const timeout = Math.min(30, Math.max(8, Number(input?.timeout) || 12));
+    const timeout = Math.min(30, Math.max(12, Number(input?.timeout) || 20));
     const slow = Array.isArray(input?.slow) ? input.slow.map((name) => String(name)).slice(0, 12) : [];
     return {
       type,
@@ -700,11 +741,13 @@ function scoreStream(stream: StreamHit) {
   const text = `${stream.name} ${stream.title}`.toLowerCase();
   let score = 0;
   if (!stream.url.startsWith("http")) score -= 80;
+  if (/\.mkv(\?|$)/i.test(stream.url)) score -= 50;
+  if (/\.(mp4|webm|m4v)(\?|$)/i.test(stream.url)) score += 35;
+  if (stream.url.includes(".m3u8")) score += 20;
   if (text.includes("2160") || text.includes("4k")) score += 40;
   if (text.includes("1080")) score += 30;
   if (text.includes("720")) score += 15;
   if (text.includes("cam") || text.includes("ts") || text.includes("hdcam")) score -= 40;
-  if (stream.url.includes(".m3u8")) score -= 5;
   if (stream.url.startsWith("https://")) score += 25;
   return score;
 }

@@ -20,7 +20,7 @@ export const Route = createRootRoute({
       { rel: "apple-touch-icon", href: "/__grok/icon-180.png" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@500;600;700&family=Amiri&family=IBM+Plex+Sans&family=Literata&family=Merriweather&family=Noto+Naskh+Arabic&family=Noto+Sans+Arabic&family=Roboto&family=Source+Serif+4&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Amiri&family=IBM+Plex+Sans&family=Literata&family=Merriweather&family=Noto+Naskh+Arabic&family=Noto+Sans+Arabic&family=Roboto&family=Source+Serif+4&display=swap",
       },
     ],
   }),

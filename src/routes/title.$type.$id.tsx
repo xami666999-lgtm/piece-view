@@ -3,10 +3,10 @@ import { Check, Download, Eye, Menu, Play, Plus, Youtube } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
 import { ImdbMark, TitleMark } from "@/components/media";
-import { loadDetail, loadStreams, resolveDebrid, searchTitles } from "@/lib/media.functions";
-import { fileLike, usePiece } from "@/lib/store";
+import { loadAddonMeta, loadDetail, loadStreams, resolveDebrid, searchTitles } from "@/lib/media.functions";
+import { fileLike, playAddons, usePiece } from "@/lib/store";
 import { seanimeEpisodeSources } from "@/lib/seanime";
-import type { CastMember, Kind, StreamHit, Title, TrailerClip } from "@/lib/types";
+import type { CastMember, Detail, Kind, StreamHit, Title, TrailerClip } from "@/lib/types";
 
 export const Route = createFileRoute("/title/$type/$id")({
   loader: async ({ params }) => {
@@ -25,7 +25,9 @@ export const Route = createFileRoute("/title/$type/$id")({
 });
 
 function TitlePage() {
-  const detail = rememberCard(Route.useLoaderData().detail);
+  const loaded = rememberCard(Route.useLoaderData().detail);
+  const [fromAddon, setFromAddon] = useState<Detail | null>(null);
+  const detail = mergeDetail(loaded, fromAddon);
   const navigate = useNavigate();
   const addons = usePiece((s) => s.addons);
   const saved = usePiece((s) => s.library.some((x) => x.id === detail.id && x.type === detail.type));
@@ -82,6 +84,23 @@ function TitlePage() {
   }, [detail.id, detail.type]);
 
   useEffect(() => {
+    const addons = usePiece.getState().addons;
+    const xp = addons.find((addon) => addon.base.includes("xperience-app.com")) || addons[0];
+    if (!xp) return;
+    let cancel = false;
+    void loadAddonMeta({ data: { base: xp.base, type: streamResource(loaded), id: loaded.id } })
+      .then((meta) => {
+        if (!cancel) setFromAddon(meta);
+      })
+      .catch(() => {
+        if (!cancel) setFromAddon(null);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [loaded.id, loaded.type, loaded.streamType]);
+
+  useEffect(() => {
     const q = detail.name.replace(/\s+\d+$/, "").replace(/:\s+.*/, "");
     if (q.length < 3) return;
     void searchTitles({ data: { q } })
@@ -97,9 +116,9 @@ function TitlePage() {
         data: {
           type: streamResource(detail),
           id: forId,
-          timeout: state.addonTimeout,
+          timeout: Math.max(20, state.addonTimeout),
           slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
-          addons: addons.map((a) => ({ name: a.name, base: a.base })),
+          addons: playAddons(state.addons),
         },
       });
       usePiece.getState().setAddonHealth(pack.health);
@@ -173,9 +192,16 @@ function TitlePage() {
   }
 
   async function firstPlayable(hits: StreamHit[]) {
-    const http = hits.find((hit) => hit.url.startsWith("http"));
-    if (http) {
-      const unlocked = await unlock(http);
+    const ranked = hits
+      .filter((hit) => hit.url.startsWith("http"))
+      .sort((a, b) => browserRank(b.url) - browserRank(a.url));
+    for (const hit of ranked.slice(0, 4)) {
+      const unlocked = await unlock(hit);
+      if (unlocked.url.startsWith("http") && browserRank(unlocked.url) > 0) return unlocked;
+    }
+    const fallback = ranked.find((hit) => hit.url.startsWith("http"));
+    if (fallback) {
+      const unlocked = await unlock(fallback);
       if (unlocked.url.startsWith("http")) return unlocked;
     }
     const keys = usePiece.getState().debrid;
@@ -216,11 +242,11 @@ function TitlePage() {
   async function packFor(forId: string) {
     const pack = await loadStreams({
       data: {
-        type: detail.type === "anime" ? "series" : detail.type,
+        type: streamResource(detail),
         id: forId,
-        timeout: usePiece.getState().addonTimeout,
+        timeout: Math.max(20, usePiece.getState().addonTimeout),
         slow: usePiece.getState().addons.filter((addon) => usePiece.getState().addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
-        addons: addons.map((a) => ({ name: a.name, base: a.base })),
+        addons: playAddons(usePiece.getState().addons),
       },
     });
     usePiece.getState().setAddonHealth(pack.health);
@@ -485,6 +511,33 @@ function FactList({ title, rows }: { title: string; rows: [string, string][] }) 
   );
 }
 
+function browserRank(url: string) {
+  if (/\.mkv(\?|$)/i.test(url)) return 0;
+  if (/\.(mp4|webm|m4v)(\?|$)/i.test(url)) return 3;
+  if (url.includes(".m3u8")) return 2;
+  return 1;
+}
+
+function mergeDetail(base: Detail, extra: Detail | null): Detail {
+  if (!extra) return base;
+  return {
+    ...base,
+    name: extra.name && extra.name !== extra.id && extra.name !== base.id ? extra.name : base.name,
+    poster: extra.poster || base.poster,
+    background: extra.background || base.background,
+    logo: extra.logo || base.logo,
+    description: extra.description || base.description,
+    genres: extra.genres?.length ? extra.genres : base.genres,
+    videos: extra.videos.length ? extra.videos : base.videos,
+    type: extra.videos.length > 0 || extra.type === "series" || extra.type === "anime" ? (extra.type === "anime" ? "anime" : "series") : base.type,
+    imdbRating: base.imdbRating || extra.imdbRating,
+    year: base.year || extra.year,
+    runtime: base.runtime || extra.runtime,
+    trailer: extra.trailer || base.trailer,
+    streamType: base.streamType || extra.streamType,
+  };
+}
+
 function streamResource(detail: { type: string; streamType?: string }) {
   const raw = String(detail.streamType || (detail.type === "anime" ? "series" : detail.type)).toLowerCase();
   return /^[a-z0-9._-]{1,32}$/.test(raw) ? raw : "movie";
@@ -496,11 +549,11 @@ function rememberCard<T extends { id: string; type: string; name: string; poster
     const raw = sessionStorage.getItem("pv:card");
     if (!raw) return detail;
     const card = JSON.parse(raw) as T;
-    if (card.id !== detail.id || card.type !== detail.type) return detail;
+    if (card.id !== detail.id) return detail;
     const unnamed = !detail.name || detail.name === detail.id;
     return {
       ...detail,
-      name: unnamed ? card.name : detail.name,
+      name: unnamed || !detail.background ? card.name || detail.name : detail.name,
       poster: detail.poster || card.poster,
       background: detail.background || card.background,
       logo: detail.logo || card.logo,
@@ -508,7 +561,7 @@ function rememberCard<T extends { id: string; type: string; name: string; poster
       year: detail.year || card.year,
       imdbRating: detail.imdbRating || card.imdbRating,
       genres: detail.genres?.length ? detail.genres : card.genres,
-      streamType: detail.streamType || card.streamType,
+      streamType: card.streamType || detail.streamType,
       trailer: detail.trailer || card.trailer,
     };
   } catch {

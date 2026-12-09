@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import type { AddonInfo, Kind, Title } from "./types";
 
+export const XPERIENCE_PROFILE_ID = "7cf7ba69-15c0-421a-a889-89410fe38a3c";
+
 export type StremioProgress = Title & {
   position: number;
   duration: number;
@@ -24,6 +26,15 @@ function kindOf(type: string): Kind | null {
   return null;
 }
 
+function addonBaseFromManifest(manifestUrl: string) {
+  const hash = manifestUrl.indexOf("#");
+  const noHash = hash >= 0 ? manifestUrl.slice(0, hash) : manifestUrl;
+  const q = noHash.indexOf("?");
+  const path = q >= 0 ? noHash.slice(0, q) : noHash;
+  const query = q >= 0 ? noHash.slice(q) : "";
+  return `${path.replace(/\/manifest\.json$/i, "").replace(/\/+$/, "")}${query}`;
+}
+
 function posterUrl(value: unknown) {
   if (typeof value !== "string") return undefined;
   const raw = value.startsWith("http://") ? `https://${value.slice("http://".length)}` : value;
@@ -37,20 +48,20 @@ function mapAddons(raw: unknown): AddonInfo[] {
   const addons: AddonInfo[] = [];
   for (const row of rows) {
     if (!row || typeof row !== "object") continue;
-    const item = row as { transportUrl?: unknown; manifest?: { id?: unknown; name?: unknown; resources?: unknown } };
-    let manifestUrl = String(item.transportUrl || "").trim();
+    const item = row as { transportUrl?: unknown; url?: unknown; manifest?: { id?: unknown; name?: unknown; resources?: unknown } };
+    let manifestUrl = String(item.transportUrl || item.url || "").trim();
     if (manifestUrl.startsWith("http://")) manifestUrl = `https://${manifestUrl.slice("http://".length)}`;
     if (!manifestUrl.startsWith("https://")) continue;
     if (!/manifest\.json/i.test(manifestUrl)) manifestUrl = `${manifestUrl.replace(/\/+$/, "")}/manifest.json`;
-    const base = manifestUrl.replace(/\/manifest\.json.*$/i, "");
+    const base = addonBaseFromManifest(manifestUrl);
     const name = String(item.manifest?.name || "Addon").slice(0, 80);
     const id = String(item.manifest?.id || name).slice(0, 200);
     const resources = Array.isArray(item.manifest?.resources)
       ? item.manifest.resources.map((resource) => (typeof resource === "string" ? resource : String((resource as { name?: string }).name || ""))).filter(Boolean)
       : [];
-    if (addons.some((addon) => addon.manifestUrl === manifestUrl)) continue;
+    if (addons.some((addon) => addon.manifestUrl === manifestUrl || addon.base === base)) continue;
     addons.push({ id, name, base, manifestUrl, resources });
-    if (addons.length >= 24) break;
+    if (addons.length >= 40) break;
   }
   return addons;
 }
@@ -101,17 +112,30 @@ function mapLibrary(raw: unknown) {
     };
     if (item.removed) continue;
     const type = kindOf(String(item.type || ""));
-    const id = item._id != null ? String(item._id) : "";
+    let id = item._id != null ? String(item._id) : "";
+    const prefixed = id.match(/^(?:movie|series|anime|tv):(.+)$/i);
+    if (prefixed?.[1]) id = prefixed[1];
     const name = item.name != null ? String(item.name).slice(0, 180) : "";
-    if (!type || !id || !name) continue;
-    const title: Title = { id, type, name, poster: posterUrl(item.poster) };
-    if (!item.temp && library.length < 300) library.push(title);
+    if (!type || !id || !name || id.length > 180) continue;
+    const poster =
+      posterUrl(item.poster) || (id.startsWith("tt") ? `https://images.metahub.space/poster/medium/${id}/img` : undefined);
+    const title: Title = {
+      id,
+      type,
+      name,
+      poster,
+      background: id.startsWith("tt") ? `https://images.metahub.space/background/medium/${id}/img` : poster,
+      logo: id.startsWith("tt") ? `https://images.metahub.space/logo/medium/${id}/img` : undefined,
+    };
+    if (!item.temp && library.length < 400) library.push(title);
     const state = item.state || {};
-    const offset = Number(state.timeOffset) || 0;
-    const length = Number(state.duration) || 0;
-    let position = offset > 0 ? offset / 1000 : 0;
-    let duration = length > 0 ? length / 1000 : 0;
-    if (position <= 8 || duration < 30 || position / duration > 0.92 || progress.length >= 40) continue;
+    const rawOffset = Number(state.timeOffset) || 0;
+    const rawLength = Number(state.duration) || 0;
+    const millis = rawLength >= 100000 || rawOffset >= 100000;
+    const position = millis ? rawOffset / 1000 : rawOffset;
+    const duration = millis ? rawLength / 1000 : rawLength;
+    if (position <= 1 || progress.length >= 60) continue;
+    if (duration > 30 && position / duration > 0.92) continue;
     const parts = String(state.video_id || "").split(":");
     const episode = Number(parts.at(-1));
     const season = Number(parts.at(-2));
@@ -119,7 +143,7 @@ function mapLibrary(raw: unknown) {
     progress.push({
       ...title,
       position,
-      duration: duration || position,
+      duration,
       season: Number.isFinite(season) && season > 0 ? season : undefined,
       episode: Number.isFinite(episode) && episode > 0 ? episode : undefined,
       updatedAt,

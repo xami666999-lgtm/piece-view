@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
 import { loadAddonBoards, loadSportsSchedule, loadStreams } from "@/lib/media.functions";
-import { usePiece } from "@/lib/store";
+import { playAddons, usePiece } from "@/lib/store";
 import type { Board, BoardItem, Kind, SportFixture } from "@/lib/types";
 
 const sports = [
@@ -76,7 +76,7 @@ function SportsPage() {
           type: streamType,
           id: item.playId,
           timeout: usePiece.getState().addonTimeout,
-          addons: addons.map((a) => ({ name: a.name, base: a.base })),
+          addons: playAddons(addons),
         },
       });
       const hit = pack.streams.find((row) => row.url.startsWith("http"));

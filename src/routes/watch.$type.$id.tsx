@@ -5,7 +5,7 @@ import { Shell } from "@/components/shell";
 import { loadSegments, loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
 import { langHit, langName } from "@/lib/markers";
 import { onParty, partyCode, partyPeers, sendParty } from "@/lib/party";
-import { arabicFonts, latinFonts, usePiece } from "@/lib/store";
+import { arabicFonts, latinFonts, playAddons, usePiece } from "@/lib/store";
 import type { Episode, Kind, SubtitleHit } from "@/lib/types";
 
 type PlayPayload = {
@@ -184,7 +184,7 @@ function WatchPage() {
       data: {
         type: payload.type === "anime" ? "series" : payload.type,
         id: payload.episodeId || payload.id,
-        addons: addons.map((a) => ({ name: a.name, base: a.base })),
+        addons: playAddons(addons),
       },
     })
       .then((rows) => {
@@ -362,7 +362,7 @@ function WatchPage() {
           type: payload.type === "movie" ? "movie" : "series",
           id: next.id,
           timeout: usePiece.getState().addonTimeout,
-          addons: usePiece.getState().addons.map((a) => ({ name: a.name, base: a.base })),
+          addons: playAddons(usePiece.getState().addons),
         },
       });
       const hit = pack.streams.find((row) => row.url.startsWith("http"));

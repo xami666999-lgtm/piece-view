@@ -39,7 +39,6 @@ export function ImdbMark({ rating }: { rating?: string }) {
 }
 
 export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item: Title) => void }) {
-  const titlesAsText = usePiece((s) => s.titlesAsText);
   const watchedMode = usePiece((s) => s.watchedMode);
   const done = usePiece((s) => s.progress.some((p) => p.id === item.id && p.duration > 60 && p.position / p.duration > 0.9));
   const [broken, setBroken] = useState(false);
@@ -66,12 +65,8 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
         ) : (
           <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
         )}
-        <span className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black via-black/80 to-transparent px-2 pt-7 pb-1.5 text-[11px] font-medium text-white">
-          <span className="min-w-0 truncate">{[item.year, item.genres?.[0]].filter(Boolean).join(" · ") || kindLabel(item.type)}</span>
-          {item.imdbRating ? <span className="ml-auto shrink-0 tabular-nums">{item.imdbRating}</span> : null}
-        </span>
       </span>
-      {titlesAsText ? <span className="mt-1 block max-w-36 truncate text-xs text-white">{item.name}</span> : null}
+      <span className="mt-1 block max-w-[7.6rem] truncate text-xs text-zinc-200">{item.name}</span>
     </Link>
   );
 }
@@ -188,26 +183,23 @@ export function HeroSlide({
   children?: ReactNode;
 }) {
   const titlesAsText = usePiece((s) => s.titlesAsText);
-  const [art, setArt] = useState(item.background || item.poster || "");
-  const trailer = item.trailer && /^[\w-]{6,20}$/.test(item.trailer) ? item.trailer : "";
+  const [wide, setWide] = useState(item.background || "");
+  const [art, setArt] = useState(item.poster || "");
   if (!active) return null;
   return (
     <div className="absolute inset-0">
-      {art ? (
-        <img src={art} alt="" className="h-full w-full object-cover object-center" onError={() => setArt("")} />
+      {wide ? (
+        <img src={wide} alt="" className="h-full w-full object-cover object-[center_20%]" onError={() => setWide("")} />
+      ) : art ? (
+        <>
+          <img src={art} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-40 blur-2xl" />
+          <img src={art} alt="" className="relative z-[1] mx-auto h-full max-w-[16rem] object-contain py-6" onError={() => setArt("")} />
+        </>
       ) : (
         <div className="h-full w-full bg-[#111]" />
       )}
-      {trailer ? (
-        <iframe
-          title=""
-          src={`https://www.youtube-nocookie.com/embed/${trailer}?autoplay=1&mute=1&controls=0&rel=0&playsinline=1&modestbranding=1&loop=1&playlist=${trailer}`}
-          className="pointer-events-none absolute top-1/2 left-1/2 h-[145%] w-[145%] -translate-x-1/2 -translate-y-1/2"
-          allow="autoplay; encrypted-media"
-        />
-      ) : null}
-      <div className="absolute inset-0 bg-gradient-to-r from-black via-black/55 to-transparent" />
-      <div className="absolute inset-0 bg-gradient-to-t from-black via-black/10 to-black/25" />
+      <div className="absolute inset-0 bg-gradient-to-r from-black via-black/55 to-black/10" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent" />
       <div className="absolute inset-x-0 bottom-0 px-5 pb-8 md:px-12 md:pb-10">
         <div className="max-w-xl text-left">
           {titlesAsText ? (

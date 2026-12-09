@@ -13,8 +13,8 @@
   --color-chip-on-fg: #111111;
   --color-badge: #f5c518;
   --color-accent: #2fde8a;
-  --font-sans: Manrope, ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --font-display: Sora, Manrope, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --radius-card: 1rem;
 }
 
@@ -45,7 +45,7 @@
   h2,
   h3 {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.01em;
   }
   img {
     image-rendering: auto;

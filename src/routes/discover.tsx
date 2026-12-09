@@ -2,8 +2,8 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { ContinueCard, HeroSlide, Row } from "@/components/media";
 import { Shell } from "@/components/shell";
-import { loadAddonBoards, loadCalendar, loadCard, loadHome, loadHomeCatalogs, loadStreams, traktListRows } from "@/lib/media.functions";
-import { defaultRows, isWatching, usePiece, type LayoutMode } from "@/lib/store";
+import { loadAddonBoards, loadCalendar, loadCard, loadHomeCatalogs, loadStreams, traktListRows } from "@/lib/media.functions";
+import { defaultRows, isWatching, playAddons, usePiece, type LayoutMode } from "@/lib/store";
 import type { BoardItem, HomeData, Title } from "@/lib/types";
 
 export const Route = createFileRoute("/discover")({
@@ -48,20 +48,8 @@ function Home() {
 
   useEffect(() => {
     if (!ready) return;
-    let cancel = false;
-    void loadHome()
-      .then((next) => {
-        if (cancel) return;
-        const empty = !next.popularMovies.length && !next.popularSeries.length;
-        setHome(next);
-        setError(empty ? "New releases did not load. The art stays up once they do." : null);
-      })
-      .catch(() => {
-        if (!cancel) setError("New releases did not load. The art stays up once they do.");
-      });
-    return () => {
-      cancel = true;
-    };
+    setHome({ popularMovies: [], popularSeries: [], topMovies: [], topSeries: [], anime: [] });
+    setError(null);
   }, [ready]);
 
   function preview(item: Title) {
@@ -85,29 +73,40 @@ function Home() {
   }, [home, familyNight]);
 
   const slides = useMemo(() => {
-    const mixed: Title[] = [];
-    const m = filter === "series" ? [] : pool.popularMovies;
-    const s = filter === "movies" ? [] : pool.popularSeries;
-    const n = Math.max(m.length, s.length);
-    for (let i = 0; i < n && mixed.length < 8; i++) {
-      if (m[i]) mixed.push(m[i]);
-      if (s[i] && mixed.length < 8) mixed.push(s[i]);
-    }
-    return mixed.length ? mixed : [...home.popularMovies, ...home.popularSeries].slice(0, 8);
-  }, [pool, filter, home]);
+    const items = addonRows.flatMap((row) => row.items).filter((item) => {
+      if (familyNight && (item.genres || []).some((genre) => /horror|thriller/i.test(genre))) return false;
+      if (filter === "movies") return item.type === "movie";
+      if (filter === "series") return item.type !== "movie";
+      return true;
+    });
+    return dedupe(items).slice(0, 8);
+  }, [addonRows, filter, familyNight]);
 
   const featured = spotlight || slides[hero];
-  const shown = card && featured && card.id === featured.id ? { ...featured, ...card, poster: card.poster || featured.poster } : featured;
+  const shown = card && featured && card.id === featured.id ? { ...featured, ...card, poster: featured.poster || card.poster, background: featured.background || card.background } : featured;
 
   useEffect(() => {
-    if (!featured || featured.type === "anime") {
+    if (!featured || !featured.id.startsWith("tt") || featured.type === "anime") {
       setCard(featured || null);
       return;
     }
     let cancel = false;
     void loadCard({ data: { type: featured.type, id: featured.id } })
       .then((row) => {
-        if (!cancel) setCard(row ? { ...featured, ...row } : featured);
+        if (cancel || !row) {
+          if (!cancel) setCard(featured);
+          return;
+        }
+        setCard({
+          ...featured,
+          logo: featured.logo || row.logo,
+          description: featured.description || row.description,
+          imdbRating: featured.imdbRating || row.imdbRating,
+          trailer: row.trailer || featured.trailer,
+          year: featured.year || row.year,
+          runtime: featured.runtime || row.runtime,
+          genres: featured.genres?.length ? featured.genres : row.genres,
+        });
       })
       .catch(() => {
         if (!cancel) setCard(featured);
@@ -118,17 +117,24 @@ function Home() {
   }, [featured]);
 
   useEffect(() => {
-    if (!ready || !addons.length) {
+    const xp = addons.filter((addon) => addon.base.includes("xperience-app.com") || addon.manifestUrl.includes("xperience-app.com"));
+    if (!ready || !xp.length) {
       setAddonRows([]);
       return;
     }
     let cancel = false;
-    void loadHomeCatalogs({ data: { addons: addons.map((addon) => ({ name: addon.name, base: addon.base })) } })
+    void loadHomeCatalogs({ data: { addons: xp.map((addon) => ({ name: addon.name, base: addon.base })) } })
       .then((rows) => {
-        if (!cancel) setAddonRows(rows);
+        if (!cancel) {
+          setAddonRows(rows);
+          setError(rows.length ? null : "Xperience did not return any rows.");
+        }
       })
       .catch(() => {
-        if (!cancel) setAddonRows([]);
+        if (!cancel) {
+          setAddonRows([]);
+          setError("Xperience did not answer.");
+        }
       });
     return () => {
       cancel = true;
@@ -232,7 +238,7 @@ function Home() {
           type: streamType,
           id: item.playId,
           timeout: usePiece.getState().addonTimeout,
-          addons: addons.map((addon) => ({ name: addon.name, base: addon.base })),
+          addons: playAddons(addons),
         },
       });
       const hit = pack.streams.find((row) => row.url.startsWith("http"));
@@ -334,7 +340,11 @@ function Home() {
                 </Link>
               </div>
             </HeroSlide>
-          ) : null}
+          ) : (
+            <div className="absolute inset-0 grid place-items-center px-6 text-center">
+              <p className="max-w-sm text-sm text-zinc-400">Home stays empty until this Xperience profile answers.</p>
+            </div>
+          )}
           <div className="absolute inset-x-0 bottom-3 z-10 flex justify-center gap-1.5">
             {slides.map((slide, i) => (
               <button
