@@ -113,13 +113,13 @@ export function PosterLink({ item, onPreview, plain = false }: { item: Title; on
       >
         <span className="poster relative block bg-[#111]">
           {item.poster && !broken ? (
-            <img src={item.poster} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" onError={() => setBroken(true)} />
+            <img src={item.poster} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" onError={() => setBroken(true)} />
           ) : (
             <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
           )}
         </span>
-        <span className="mt-2 block truncate text-[13px] font-medium text-white">{item.name}</span>
-        <span className="block truncate text-[12px] text-zinc-400">
+        <span className="mt-1.5 block truncate text-[13px] font-medium leading-tight text-white">{item.name}</span>
+        <span className="mt-0.5 block truncate text-[12px] leading-tight text-zinc-500">
           {plain
             ? item.year ? String(item.year).slice(0, 4) : "\u00a0"
             : [item.year ? String(item.year).slice(0, 4) : "", item.genres?.[0], item.imdbRating].filter(Boolean).join(" · ") || "\u00a0"}
@@ -208,7 +208,7 @@ export function Row({
     <section id={id} className="mt-8 [content-visibility:auto]">
       {title ? (
         <div className="flex items-center justify-between px-4 md:px-8">
-          <h2 className="text-base font-semibold text-white">{title}</h2>
+          <h2 className="text-[1.15rem] font-semibold tracking-tight text-white">{title}</h2>
         </div>
       ) : null}
       <div className="no-scrollbar mt-2 flex items-start gap-3 overflow-x-auto px-4 pt-1 pb-4 md:px-8" onWheel={scrollRow}>
@@ -258,16 +258,17 @@ export function ContinueCard({
   const [art, setArt] = useState(background || poster || "");
   const left = Math.max(0, Math.round((duration - position) / 60));
   const hours = Math.floor(Math.max(0, duration - position) / 3600);
+  const mins = left % 60;
   const pct = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
   const show = type !== "movie";
-  const badge = show ? "Next Up" : hours > 0 ? `${hours}h ${left % 60}m left` : `${left}m left`;
+  const badge = show ? "Next Up" : hours > 0 ? `${hours}h ${mins}m left` : `${left}m left`;
   const meta = [itemGenre(genres), year ? String(year).slice(0, 4) : "", imdbRating].filter(Boolean).join(" · ");
   return (
-    <div className="w-[20rem] shrink-0 md:w-[26rem]">
-      <Link to="/title/$type/$id" params={{ type, id }} className="relative block overflow-hidden rounded-md bg-[#141414]">
+    <div className="w-[18.5rem] shrink-0 md:w-[22rem]">
+      <Link to="/title/$type/$id" params={{ type, id }} className={`relative block overflow-hidden rounded-[4px] bg-[#141414] ${active ? "outline outline-2 outline-[#a050f8]" : ""}`}>
         <span className="relative block aspect-video">
-          {art ? <img src={art} alt="" className="h-full w-full object-cover" onError={() => setArt("")} /> : <span className="flex h-full items-end p-3 text-sm text-white">{name}</span>}
-          <span className="absolute top-2 right-2 rounded bg-black/75 px-2 py-1 text-[12px] font-medium text-white">{badge}</span>
+          {art ? <img src={art} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" onError={() => setArt("")} /> : <span className="flex h-full items-end p-3 text-sm text-white">{name}</span>}
+          <span className="absolute top-2 right-2 rounded bg-black/80 px-2 py-0.5 text-[12px] font-medium text-white">{badge}</span>
           {onRemove ? (
             <button
               type="button"
@@ -277,26 +278,26 @@ export function ContinueCard({
                 event.stopPropagation();
                 onRemove();
               }}
-              className="absolute top-2 left-2 grid h-7 w-7 place-items-center rounded-full bg-black/70 text-sm text-white"
+              className="absolute top-2 left-2 grid h-6 w-6 place-items-center rounded bg-black/70 text-xs text-white opacity-0 transition-opacity hover:opacity-100 focus:opacity-100"
             >
               ×
             </button>
           ) : null}
-          <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/75 to-transparent px-3 pt-12 pb-3">
+          <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/80 to-transparent px-3 pt-10 pb-2.5">
             {show ? (
               <>
-                <p className="text-[12px] text-zinc-300">{season && episode ? `S${season} E${episode}` : "Next"}</p>
-                <p className="truncate text-sm font-semibold text-white">{name}</p>
+                <p className="text-[12px] leading-tight text-zinc-300">{season && episode ? `S${season} E${episode}` : "Next"}</p>
+                <p className="truncate text-[15px] font-semibold leading-tight text-white">{name}</p>
                 {episodeTitle ? <p className="truncate text-[12px] text-zinc-300">{episodeTitle}</p> : null}
               </>
             ) : (
               <span className="flex items-end justify-between gap-3">
-                <span className="truncate text-sm font-semibold text-white">{name}</span>
+                <span className="truncate text-[15px] font-semibold text-white">{name}</span>
                 {meta ? <span className="shrink-0 text-[12px] text-zinc-300">{meta}</span> : null}
               </span>
             )}
           </span>
-          <span className="absolute inset-x-0 bottom-0 h-[3px] bg-white/25">
+          <span className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20">
             <span className="block h-full bg-white" style={{ width: `${pct}%` }} />
           </span>
         </span>
@@ -321,26 +322,27 @@ export function HeroSlide({
   children?: ReactNode;
 }) {
   const titlesAsText = usePiece((s) => s.titlesAsText);
-  const banner = item.background || (item.id.startsWith("tt") ? `https://images.metahub.space/background/medium/${item.id}/img` : "");
-  const [wide, setWide] = useState(banner);
+  const wideSrc = item.background || (item.id.startsWith("tt") ? `https://images.metahub.space/background/medium/${item.id}/img` : "");
+  const [wide, setWide] = useState(wideSrc);
   const [art, setArt] = useState(item.poster || "");
   if (!active) return null;
-  const picture = wide || art;
+  const backdrop = wide && wide !== art ? wide : "";
   return (
-    <div className="absolute inset-0">
-      {picture ? (
+    <div className="absolute inset-0 bg-[#111]">
+      {art ? (
+        <img src={art} alt="" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full scale-105 object-cover blur-[2px]" onError={() => setArt("")} />
+      ) : null}
+      {backdrop ? (
         <img
-          src={picture}
+          src={backdrop}
           alt=""
-          className="h-full w-full object-cover object-[center_20%]"
-          onError={() => {
-            if (wide) setWide("");
-            else setArt("");
-          }}
+          referrerPolicy="no-referrer"
+          fetchPriority="high"
+          decoding="async"
+          className="absolute inset-0 h-full w-full object-cover object-[center_20%]"
+          onError={() => setWide("")}
         />
-      ) : (
-        <div className="h-full w-full bg-[#111]" />
-      )}
+      ) : null}
       <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/35 to-transparent" />
       <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/25" />
       <div className="absolute inset-x-0 top-0 z-[2] px-5 pt-6 md:px-12 md:pt-8">

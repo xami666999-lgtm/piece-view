@@ -704,7 +704,7 @@ function catalogExtra(extra: { name?: string; isRequired?: boolean; options?: st
 
 export const loadHomeCatalogs = createServerFn({ method: "POST" })
   .validator((input: { addons: { name: string; base: string }[] }) => ({
-    addons: (input?.addons ?? []).slice(0, 10).map((a) => ({
+    addons: (input?.addons ?? []).slice(0, 18).map((a) => ({
       name: String(a.name || "Addon"),
       base: String(a.base || ""),
     })),
@@ -771,7 +771,7 @@ export const loadStreams = createServerFn({ method: "POST" })
     const id = String(input?.id ?? "");
     const addons = Array.isArray(input?.addons) ? input.addons.slice(0, 40) : [];
     if (!type || !id) throw new Error("Missing title.");
-    const timeout = Math.min(30, Math.max(12, Number(input?.timeout) || 20));
+    const timeout = Math.min(24, Math.max(6, Number(input?.timeout) || 16));
     const slow = Array.isArray(input?.slow) ? input.slow.map((name) => String(name)).slice(0, 12) : [];
     const altId = String(input?.altId || "");
     return {

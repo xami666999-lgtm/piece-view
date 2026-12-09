@@ -100,8 +100,8 @@ function SearchPage() {
 
   return (
     <Shell>
-      <main className="px-4 pt-4 pb-28 md:px-8">
-        <h1 className="text-3xl font-semibold tracking-tight text-white">Search</h1>
+      <main className="relative z-0 px-5 pt-5 pb-28 md:px-8">
+        <h1 className="text-[1.7rem] font-semibold tracking-tight text-white">Search</h1>
         <form
           className="mt-4"
           onSubmit={(event) => {
@@ -109,35 +109,35 @@ function SearchPage() {
             void run(q);
           }}
         >
-          <label className="flex h-12 w-full items-center gap-2 rounded-xl border border-white/10 bg-[#141414] px-4">
-            <SearchIcon size={16} className="text-zinc-400" />
+          <label className="flex h-11 w-full items-center gap-2 rounded-lg border border-white/10 bg-[#141414] px-3">
+            <SearchIcon size={16} className="shrink-0 text-zinc-500" />
             <input
               value={q}
               onChange={(event) => setQ(event.target.value)}
               placeholder="Search movies, shows..."
-              className="w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-500"
+              className="w-full bg-transparent text-[15px] text-white outline-none placeholder:text-zinc-500"
             />
           </label>
         </form>
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          <select value={kind} onChange={(event) => setKind(event.target.value as KindFilter)} className="h-9 rounded-md border border-white/10 bg-[#1a1a1a] px-3 text-sm text-white">
+        <h2 className="mt-8 text-[1.7rem] font-semibold tracking-tight text-white">{hits ? "Results" : "Discover"}</h2>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <select value={kind} onChange={(event) => setKind(event.target.value as KindFilter)} className="h-8 rounded-md border border-white/10 bg-[#1a1a1a] px-2.5 text-sm text-white">
             <option value="movie">Movies</option>
             <option value="series">Series</option>
             <option value="anime">Anime</option>
             <option value="all">All</option>
           </select>
-          <select value={sort} onChange={(event) => setSort(event.target.value)} className="h-9 rounded-md border border-white/10 bg-[#1a1a1a] px-3 text-sm text-white">
+          <select value={sort} onChange={(event) => setSort(event.target.value)} className="h-8 rounded-md border border-white/10 bg-[#1a1a1a] px-2.5 text-sm text-white">
             <option>Popular</option>
             <option>A–Z</option>
           </select>
-          <select value={genre} onChange={(event) => setGenre(event.target.value)} className="h-9 max-w-[12rem] rounded-md border border-white/10 bg-[#1a1a1a] px-3 text-sm text-white">
+          <select value={genre} onChange={(event) => setGenre(event.target.value)} className="h-8 max-w-[11rem] rounded-md border border-white/10 bg-[#1a1a1a] px-2.5 text-sm text-white">
             {genres.map((name) => (
               <option key={name}>{name}</option>
             ))}
           </select>
         </div>
-        <p className="mt-3 text-xs text-zinc-500">{sourceLabel}</p>
-        <h2 className="mt-5 text-[1.7rem] font-semibold tracking-tight text-white">{hits ? "Results" : "Discover"}</h2>
+        <p className="mt-2 text-xs text-zinc-500">{sourceLabel}</p>
         {busy ? <p className="mt-4 text-sm text-zinc-400">Searching…</p> : null}
         {note ? <p className="mt-4 text-sm text-zinc-400">{note}</p> : null}
         <div className="poster-grid mt-4">

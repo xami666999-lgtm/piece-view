@@ -23,7 +23,7 @@ export function BootIntro({ disabled }: { disabled?: boolean }) {
   useEffect(() => {
     if (disabled) return;
     try {
-      if (sessionStorage.getItem("pv:boot-122")) return;
+      if (sessionStorage.getItem("pv:boot-123")) return;
     } catch {
       return;
     }
@@ -34,7 +34,7 @@ export function BootIntro({ disabled }: { disabled?: boolean }) {
     let done = 0;
     function finish() {
       try {
-        sessionStorage.setItem("pv:boot-122", "1");
+        sessionStorage.setItem("pv:boot-123", "1");
       } catch {
         /* private mode */
       }
@@ -92,50 +92,65 @@ export function BootIntro({ disabled }: { disabled?: boolean }) {
   );
 }
 
-/** Original short hit. Not a copy of anyone else's audio logo. */
+/** Original cinematic logo hit: a short double thud, not a copied audio logo. */
 function playSting() {
   const ctx = new AudioContext();
   const now = ctx.currentTime;
   const master = ctx.createGain();
-  master.gain.setValueAtTime(0.85, now);
+  master.gain.setValueAtTime(0.72, now);
   master.connect(ctx.destination);
-  const sub = ctx.createOscillator();
-  sub.type = "sine";
-  sub.frequency.setValueAtTime(98, now);
-  sub.frequency.exponentialRampToValueAtTime(38, now + 0.55);
-  const subGain = ctx.createGain();
-  subGain.gain.setValueAtTime(0.0001, now);
-  subGain.gain.exponentialRampToValueAtTime(0.9, now + 0.02);
-  subGain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
-  sub.connect(subGain);
-  subGain.connect(master);
-  sub.start(now);
-  sub.stop(now + 1.6);
-  const tone = ctx.createOscillator();
-  tone.type = "triangle";
-  tone.frequency.setValueAtTime(174, now + 0.05);
-  tone.frequency.exponentialRampToValueAtTime(220, now + 0.35);
-  const toneGain = ctx.createGain();
-  toneGain.gain.setValueAtTime(0.0001, now);
-  toneGain.gain.exponentialRampToValueAtTime(0.22, now + 0.16);
-  toneGain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
-  tone.connect(toneGain);
-  toneGain.connect(master);
-  tone.start(now + 0.04);
-  tone.stop(now + 1.3);
-  const count = Math.floor(ctx.sampleRate * 0.28);
-  const buffer = ctx.createBuffer(1, count, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < count; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / count);
-  const noise = ctx.createBufferSource();
-  noise.buffer = buffer;
-  const filter = ctx.createBiquadFilter();
-  filter.type = "lowpass";
-  filter.frequency.setValueAtTime(280, now);
-  filter.frequency.exponentialRampToValueAtTime(1400, now + 0.22);
-  noise.connect(filter);
-  filter.connect(master);
-  noise.start(now);
+
+  function thud(at: number, freq: number, body: number) {
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, at);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(28, freq * 0.62), at + 0.42);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(body, at + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + 1.15);
+    osc.connect(gain);
+    gain.connect(master);
+    osc.start(at);
+    osc.stop(at + 1.2);
+  }
+
+  function knock(at: number) {
+    const count = Math.floor(ctx.sampleRate * 0.09);
+    const buffer = ctx.createBuffer(1, count, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < count; i += 1) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / count, 2);
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 180;
+    filter.Q.value = 0.7;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.55, at);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + 0.09);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(master);
+    noise.start(at);
+    noise.stop(at + 0.1);
+  }
+
+  knock(now);
+  thud(now, 52, 0.95);
+  knock(now + 0.16);
+  thud(now + 0.16, 78, 0.55);
+  const bloom = ctx.createOscillator();
+  bloom.type = "triangle";
+  bloom.frequency.setValueAtTime(156, now + 0.08);
+  const bloomGain = ctx.createGain();
+  bloomGain.gain.setValueAtTime(0.0001, now);
+  bloomGain.gain.exponentialRampToValueAtTime(0.08, now + 0.2);
+  bloomGain.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+  bloom.connect(bloomGain);
+  bloomGain.connect(master);
+  bloom.start(now + 0.05);
+  bloom.stop(now + 1.35);
   return {
     pause() {
       void ctx.close();

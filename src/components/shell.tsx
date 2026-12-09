@@ -180,11 +180,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <Power size={18} />
         </button>
       </aside>
-      <header className={`fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 bg-black/80 px-3 md:left-16 md:px-5 ${watching ? "hidden" : ""}`}>
+      <header className={`fixed inset-x-0 top-0 z-20 flex h-14 items-center gap-3 border-b border-white/5 bg-black px-3 md:left-16 md:px-5 ${watching || path === "/search" ? "hidden" : ""}`}>
         <Link to="/discover" aria-label="Piece View" className="grid h-9 w-9 shrink-0 place-items-center md:hidden">
           <img src="/app-icon.png" alt="" className="h-8 w-8 rounded-lg object-cover" />
         </Link>
-        {path === "/search" ? <div className="min-w-0 flex-1" /> : (
+        {path === "/search" ? null : (
         <form
           className="flex min-w-0 flex-1 items-center md:max-w-xl"
           onSubmit={(event) => {
@@ -234,7 +234,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </header>
       {pasteNote && !watching ? <p className="fixed bottom-40 left-3 z-40 max-w-xs rounded-lg bg-black/90 px-3 py-2 text-xs text-white md:bottom-24 md:left-6">{pasteNote}</p> : null}
 
-      <div className={watching ? "" : "pt-14 md:pl-16"}>{children}</div>
+      <div className={watching ? "" : path === "/search" ? "md:pl-16" : "pt-14 md:pl-16"}>{children}</div>
       {update ? (
         <div className="fixed bottom-24 left-3 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl md:bottom-6 md:left-6">
           <span className="font-semibold">{updateStatus === "downloading" ? `Downloading ${update}…` : updateStatus === "installing" ? `Installing ${update}…` : `Update ${update} ready`}</span>

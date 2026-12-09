@@ -69,15 +69,17 @@ function SportsPage() {
   function pickPair(item: BoardItem) {
     setPair((current) => {
       if (current.some((row) => row.id === item.id)) return current.filter((row) => row.id !== item.id);
-      return [...current, item].slice(-2);
+      const next = [...current, item].slice(-2);
+      if (next.length === 2) void watchBoth(next);
+      return next;
     });
   }
 
-  async function watchBoth() {
-    if (pair.length < 2) return;
+  async function watchBoth(chosen = pair) {
+    if (chosen.length < 2) return;
     setBusy("Opening both games…");
     const opened: { name: string; url: string }[] = [];
-    for (const item of pair) {
+    for (const item of chosen) {
       try {
         const next = await openBoardItem(item);
         if (next.url.startsWith("http")) opened.push({ name: item.name, url: next.url });
@@ -86,7 +88,7 @@ function SportsPage() {
       }
     }
     setViews(opened);
-    if (opened.length === 2) setBusy("");
+    setBusy(opened.length === 2 ? "" : "One game did not have a direct stream.");
   }
 
   useEffect(() => {
@@ -108,7 +110,7 @@ function SportsPage() {
     setBusy(item.name);
     try {
       const next = await openBoardItem(item);
-      sessionStorage.setItem("pv:play", JSON.stringify(next));
+      sessionStorage.setItem("pv:play", JSON.stringify({ ...next, sport: true }));
       void navigate({ to: "/watch/$type/$id", params: { type: next.type, id: next.id } });
     } catch (err) {
       setBusy(err instanceof Error ? err.message : "That stream did not load.");
@@ -145,21 +147,19 @@ function SportsPage() {
             </div>
           </section>
           <aside>
-            <h2 className="text-base font-semibold text-white">Stremio sports addons</h2>
-            <p className="mt-1 text-xs text-zinc-500">Pick two streams, then watch them side by side.</p>
+            <h2 className="text-base font-semibold text-white">Live from your sports addons</h2>
+            <p className="mt-1 text-xs text-zinc-500">Tap 2-up on two games. They open side by side. Space pauses both.</p>
             {pair.length ? (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <p className="text-sm text-white">{pair.map((item) => item.name).join(" + ")}</p>
                 <button type="button" disabled={pair.length < 2} onClick={() => void watchBoth()} className="h-9 rounded-full bg-white px-3 text-xs font-semibold text-black disabled:opacity-40">
                   Watch both
                 </button>
-              </div>
-            ) : null}
-            {views.length ? (
-              <div className="mt-3 grid gap-2">
-                {views.map((view) => (
-                  <MultiVideo key={view.url} name={view.name} url={view.url} />
-                ))}
+                {views.length ? (
+                  <button type="button" onClick={() => setViews([])} className="h-9 rounded-full bg-white/10 px-3 text-xs text-white">
+                    Close split
+                  </button>
+                ) : null}
               </div>
             ) : null}
             {!addons.length ? (
@@ -186,6 +186,21 @@ function SportsPage() {
             )}
           </aside>
         </div>
+        {views.length ? (
+          <div className="fixed inset-0 z-50 grid grid-rows-[auto_1fr] bg-black md:left-16">
+            <div className="flex items-center justify-between px-4 py-3">
+              <p className="truncate text-sm font-medium text-white">{views.map((view) => view.name).join("  ·  ")}</p>
+              <button type="button" onClick={() => setViews([])} className="h-9 rounded-full bg-white px-3 text-xs font-semibold text-black">
+                Close
+              </button>
+            </div>
+            <div className={`grid min-h-0 gap-1 px-1 pb-2 ${views.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
+              {views.map((view) => (
+                <MultiVideo key={view.url} name={view.name} url={view.url} />
+              ))}
+            </div>
+          </div>
+        ) : null}
       </main>
     </Shell>
   );
@@ -218,9 +233,19 @@ function MultiVideo({ name, url }: { name: string; url: string }) {
     };
   }, [url]);
   return (
-    <div>
-      <p className="mb-1 truncate text-xs text-zinc-300">{name}</p>
-      <video ref={ref} data-multiview controls playsInline className="aspect-video w-full bg-black" />
+    <div className="flex h-full min-h-0 flex-col">
+      <p className="mb-1 truncate px-1 text-xs text-zinc-300">{name}</p>
+      <video
+        ref={ref}
+        data-multiview
+        playsInline
+        className="min-h-0 w-full flex-1 bg-black object-contain"
+        onClick={(event) => {
+          const video = event.currentTarget;
+          if (video.paused) void video.play();
+          else video.pause();
+        }}
+      />
     </div>
   );
 }

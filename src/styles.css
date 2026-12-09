@@ -88,7 +88,7 @@
   width: 28rem;
   height: 28rem;
   border-radius: 999px;
-  background: radial-gradient(circle, rgba(229, 9, 20, 0.45), transparent 68%);
+  background: radial-gradient(circle, rgba(160, 80, 248, 0.42), transparent 68%);
   filter: blur(8px);
   animation: boot-mark 0.8s ease both;
 }
@@ -96,8 +96,8 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(115deg, transparent 42%, rgba(229, 9, 20, 0.0) 48%, rgba(255, 255, 255, 0.18) 50%, transparent 54%),
-    linear-gradient(65deg, transparent 46%, rgba(229, 9, 20, 0.35) 50%, transparent 54%);
+    linear-gradient(115deg, transparent 42%, rgba(160, 80, 248, 0) 48%, rgba(255, 255, 255, 0.16) 50%, transparent 54%),
+    linear-gradient(65deg, transparent 46%, rgba(160, 80, 248, 0.32) 50%, transparent 54%);
   opacity: 0;
   animation: boot-streaks 2.2s ease 3s both;
 }
@@ -112,7 +112,7 @@
   height: 6.5rem;
   object-fit: contain;
   animation: boot-mark 0.7s cubic-bezier(0.16, 0.84, 0.22, 1) both;
-  filter: drop-shadow(0 0 22px rgba(229, 9, 20, 0.55));
+  filter: drop-shadow(0 0 22px rgba(160, 80, 248, 0.45));
 }
 .boot-word {
   display: flex;
@@ -265,9 +265,15 @@
 
 .poster-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9.2rem, 1fr));
-  gap: 1.35rem 0.8rem;
+  grid-template-columns: repeat(auto-fill, minmax(9.4rem, 1fr));
+  gap: 1.6rem 0.85rem;
   align-items: start;
+  position: relative;
+  z-index: 0;
+}
+.poster-grid > * {
+  min-width: 0;
+  max-width: 100%;
 }
 .poster-grid .tile {
   width: 100%;
@@ -275,7 +281,18 @@
 }
 .poster-grid .poster {
   width: 100%;
+  max-width: 100%;
+  aspect-ratio: 2 / 3;
+  height: auto;
   border-radius: 0.2rem;
+  overflow: hidden;
+}
+.poster-grid .poster img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .poster-grid a span.absolute {
   display: none;

@@ -150,8 +150,12 @@ function Home() {
       };
       return score(b) - score(a);
     });
+    const catalogAddons = ranked.filter((addon) => {
+      const resources = addon.resources || [];
+      return !resources.length || resources.includes("catalog");
+    });
     let cancel = false;
-    void loadHomeCatalogs({ data: { addons: ranked.slice(0, 10).map((addon) => ({ name: addon.name, base: addon.base })) } })
+    void loadHomeCatalogs({ data: { addons: catalogAddons.slice(0, 18).map((addon) => ({ name: addon.name, base: addon.base })) } })
       .then((rows) => {
         if (!cancel) setAddonRows(rows);
       })
@@ -310,7 +314,7 @@ function Home() {
         <div className="relative z-10">
         {watching.some((item) => item.type === "movie") ? (
           <section className="relative z-10 mt-6">
-            <h2 className="px-4 text-lg font-semibold tracking-tight text-white md:px-8">Continue Watching — Movies</h2>
+            <h2 className="px-4 text-[1.35rem] font-semibold tracking-tight text-white md:px-8">Continue Watching — Movies</h2>
             <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
               {watching.filter((item) => item.type === "movie").map((item) => (
                 <ContinueCard key={`${item.type}-${item.id}`} {...item} onRemove={() => removeProgress(item.id, item.type)} />
@@ -320,7 +324,7 @@ function Home() {
         ) : null}
         {watching.some((item) => item.type !== "movie") ? (
           <section className="relative z-10 mt-6">
-            <h2 className="px-4 text-lg font-semibold tracking-tight text-white md:px-8">Continue Watching — TV Shows</h2>
+            <h2 className="px-4 text-[1.35rem] font-semibold tracking-tight text-white md:px-8">Continue Watching — TV Shows</h2>
             <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
               {watching.filter((item) => item.type !== "movie").map((item) => (
                 <ContinueCard key={`${item.type}-${item.id}`} {...item} onRemove={() => removeProgress(item.id, item.type)} />
@@ -415,14 +419,17 @@ function Home() {
         ))}
         {coming.length ? (
           <section className="mt-6">
-            <h2 className="px-4 text-lg font-semibold tracking-tight text-white md:px-8">Upcoming</h2>
+            <h2 className="px-4 text-[1.35rem] font-semibold tracking-tight text-white md:px-8">Upcoming</h2>
             <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
               {dedupe(coming).map((item) => (
-                <Link key={`${item.type}-${item.id}`} to="/title/$type/$id" params={{ type: item.type, id: item.id }} className="relative block w-[20rem] shrink-0 overflow-hidden rounded-md bg-[#141414] md:w-[26rem]">
+                <Link key={`${item.type}-${item.id}`} to="/title/$type/$id" params={{ type: item.type, id: item.id }} className="relative block w-[18.5rem] shrink-0 overflow-hidden rounded-[4px] bg-[#141414] md:w-[22rem]">
                   <span className="relative block aspect-video">
-                    {item.poster ? <img src={item.poster} alt="" className="h-full w-full object-cover" /> : null}
-                    {item.year ? <span className="absolute top-2 right-2 rounded bg-black/75 px-2 py-1 text-[12px] text-white">{item.year}</span> : null}
-                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black to-transparent px-3 pt-10 pb-3 text-sm font-semibold text-white">{item.name}</span>
+                    {item.poster ? <img src={item.poster} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : null}
+                    <span className="absolute top-2 right-2 rounded bg-black/80 px-2 py-0.5 text-[12px] font-medium text-white">{airsIn(item.year) || "Upcoming"}</span>
+                    <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black to-transparent px-3 pt-10 pb-3">
+                      <span className="block truncate text-[15px] font-semibold text-white">{item.name}</span>
+                      {item.description ? <span className="block truncate text-[12px] text-zinc-300">{item.description}</span> : null}
+                    </span>
                   </span>
                 </Link>
               ))}
@@ -472,9 +479,19 @@ function freshAddonRows(rows: { title: string; addon: string; items: Title[] }[]
     });
     if (items.length < 4) continue;
     next.push({ ...row, items });
-    if (next.length >= 8) break;
+    if (next.length >= 14) break;
   }
   return next;
+}
+
+function airsIn(value?: string) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const days = Math.round((date.getTime() - Date.now()) / 86400000);
+  if (days <= 0) return "Airs today";
+  if (days === 1) return "Airs in 1 Day";
+  return `Airs in ${days} Days`;
 }
 
 function dedupe(items: Title[]) {

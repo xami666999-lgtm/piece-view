@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
 import { desktop } from "@/lib/desktop";
 import { ensureSubtitleFont, subtitleFonts } from "@/lib/fonts";
-import { loadSegments, loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
+import { loadAddonBoards, loadSegments, loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
 import { langHit, langName } from "@/lib/markers";
+import { openBoardItem } from "@/lib/open-board";
 import { joinParty, leaveParty, onParty, partyCode, partyIsHost, sendParty } from "@/lib/party";
 import { arabicFonts, playAddons, usePiece } from "@/lib/store";
-import type { Episode, Kind, SubtitleHit } from "@/lib/types";
+import type { BoardItem, Episode, Kind, SubtitleHit } from "@/lib/types";
 
 type PlayPayload = {
   url: string;
@@ -28,6 +29,7 @@ type PlayPayload = {
   intro?: { start: number; end: number };
   outro?: { start: number; end: number };
   chapters?: { start: number; title: string }[];
+  sport?: boolean;
 };
 
 type Cue = { start: number; end: number; text: string };
@@ -50,6 +52,10 @@ function WatchPage() {
   const [failNote, setFailNote] = useState("");
   const [panel, setPanel] = useState<"subs" | "style" | "picture" | "party" | "gear" | null>(null);
   const [fit, setFit] = useState(100);
+  const [mate, setMate] = useState<{ name: string; url: string } | null>(null);
+  const [sportOpen, setSportOpen] = useState(false);
+  const [sportList, setSportList] = useState<BoardItem[]>([]);
+  const flipAt = useRef(0);
   const [soundMode, setSoundMode] = useState<"normal" | "dialogue" | "night">("normal");
   const [partyName, setPartyName] = useState("");
   const [partyInput, setPartyInput] = useState("");
@@ -627,6 +633,21 @@ function WatchPage() {
     if (preview && payload && !payload.url.includes(".m3u8")) preview.currentTime = time;
   }
 
+  function flipPlay() {
+    const now = performance.now();
+    if (now - flipAt.current < 280) return;
+    flipAt.current = now;
+    const video = videoRef.current;
+    if (!video) return;
+    const pausing = !video.paused;
+    if (pausing) video.pause();
+    else void video.play();
+    document.querySelectorAll<HTMLVideoElement>("[data-mate]").forEach((other) => {
+      if (pausing) other.pause();
+      else void other.play();
+    });
+  }
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target;
@@ -642,10 +663,10 @@ function WatchPage() {
         const end = Number.isFinite(video.duration) ? video.duration : video.currentTime + 10;
         video.currentTime = Math.min(end, video.currentTime + 10);
         pushParty();
-      } else if (event.key === " ") {
+      } else if (event.code === "Space" || event.key === " ") {
         event.preventDefault();
-        if (video.paused) void video.play();
-        else video.pause();
+        event.stopPropagation();
+        flipPlay();
       } else if (event.key === "f") {
         if (document.fullscreenElement) void document.exitFullscreen();
         else void video.requestFullscreen?.();
@@ -680,13 +701,11 @@ function WatchPage() {
               onClick={(event) => {
                 const target = event.target as HTMLElement;
                 if (target.closest("button, a, input, label, [data-controls]")) return;
-                const video = videoRef.current;
-                if (!video) return;
-                if (video.paused) void video.play();
-                else video.pause();
+                flipPlay();
               }}
             >
-              <video ref={videoRef} playsInline className="h-full w-full bg-black" style={{ objectFit: fit > 100 ? "cover" : "contain", transform: fit > 100 ? `scale(${fit / 100})` : undefined }} onPlay={() => { setPaused(false); poke(); pushParty(); }} onPause={() => {
+            <div className={mate ? "grid h-full grid-cols-2" : "h-full"}>
+              <video ref={videoRef} playsInline className="h-full w-full bg-black" style={{ objectFit: fit > 100 ? "cover" : "contain", transform: fit > 100 ? `scale(${fit / 100})` : undefined }} onClick={(event) => { event.stopPropagation(); flipPlay(); }} onPlay={() => { setPaused(false); poke(); pushParty(); }} onPause={() => {
                 setPaused(true);
                 setChrome(true);
                 persist(true);
@@ -704,6 +723,8 @@ function WatchPage() {
                 }
                 pushParty();
               }} onError={failOver} onTimeUpdate={tick} onEnded={() => { persist(true); if (autoNext) nextEpisode(); }} />
+              {mate ? <MateVideo name={mate.name} url={mate.url} onClose={() => setMate(null)} /> : null}
+            </div>
               <video ref={previewRef} muted playsInline preload="none" className="hidden" />
               {line2 ? (
                 <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${style.position + 8}%`, fontSize: `${style.size / 110}rem`, color: "#f5d76e", fontFamily: `"${style.font}", "Segoe UI", sans-serif`, textShadow: "0 0 4px #000" }}>
@@ -722,11 +743,39 @@ function WatchPage() {
                 {wall}
               </div>
               {failNote ? <p className="absolute top-4 left-1/2 z-30 max-w-md -translate-x-1/2 rounded-lg bg-black/80 px-3 py-2 text-sm text-white">{failNote}</p> : null}
+              {sportOpen ? (
+                <div className="absolute top-14 right-4 z-40 max-h-[70vh] w-80 overflow-y-auto rounded-xl border border-white/10 bg-black/95 p-3 text-white">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-semibold">Second game</p>
+                    <button type="button" onClick={() => setSportOpen(false)} className="text-xs text-zinc-400">Close</button>
+                  </div>
+                  <div className="mt-2 grid gap-1">
+                    {sportList.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="truncate rounded-md px-2 py-2 text-left text-sm hover:bg-white/10"
+                        onClick={() => {
+                          void openBoardItem(item).then((next) => {
+                            if (next.url.startsWith("http")) {
+                              setMate({ name: item.name, url: next.url });
+                              setSportOpen(false);
+                            }
+                          }).catch(() => undefined);
+                        }}
+                      >
+                        {item.name}
+                      </button>
+                    ))}
+                    {!sportList.length ? <p className="px-2 py-2 text-xs text-zinc-400">No sports addon streams yet.</p> : null}
+                  </div>
+                </div>
+              ) : null}
               {showSkip ? <button type="button" onClick={skipIntro} className="absolute right-6 bottom-24 z-40 h-11 rounded-md bg-white px-5 text-sm font-semibold text-black shadow-lg">Skip intro</button> : null}
               {showCredits ? <button type="button" onClick={skipCredits} className="absolute right-6 bottom-28 z-30 h-11 rounded-md bg-white/90 px-5 text-sm font-semibold text-black">Skip credits</button> : null}
               {nearEnd && !dismissNext && payload.episode != null ? (
                 <div className="absolute right-4 bottom-28 z-30 w-[22rem] max-w-[calc(100%-2rem)] rounded-xl bg-black/85 p-3 text-white shadow-2xl">
-                  <p className="text-[11px] font-semibold tracking-wide text-red-400">NEXT EPISODE</p>
+                  <p className="text-[11px] font-semibold tracking-wide text-white/80">NEXT EPISODE</p>
                   <p className="mt-1 text-base font-semibold">{payload.videos?.find((video) => video.season === payload.season && video.episode === (payload.episode || 0) + 1)?.title || `Episode ${(payload.episode || 0) + 1}`}</p>
                   <p className="text-xs text-zinc-400">S{payload.season} E{(payload.episode || 0) + 1}</p>
                   <div className="mt-3 flex items-center gap-3">
@@ -804,6 +853,24 @@ function WatchPage() {
                   <button type="button" aria-label="Watch party" title="Watch party" onClick={() => setPanel(panel === "party" ? null : "party")} className={`grid h-10 w-10 place-items-center ${partyCode() ? "text-[#a050f8]" : "text-white"}`}>
                     <Users size={18} />
                   </button>
+                  {payload.sport ? (
+                    <button
+                      type="button"
+                      aria-label="Second game"
+                      title="Watch a second game"
+                      onClick={() => {
+                        setSportOpen(true);
+                        if (sportList.length) return;
+                        const addons = usePiece.getState().addons.map((addon) => ({ name: addon.name, base: addon.base }));
+                        void loadAddonBoards({ data: { addons } })
+                          .then((boards) => setSportList(boards.flatMap((board) => board.items).slice(0, 24)))
+                          .catch(() => setSportList([]));
+                      }}
+                      className={`h-10 px-2 text-xs font-semibold ${mate ? "text-[#a050f8]" : "text-white"}`}
+                    >
+                      2-up
+                    </button>
+                  ) : null}
                   <button type="button" aria-label="Picture and sound" onClick={() => setPanel(panel === "picture" ? null : "picture")} className="grid h-10 w-10 place-items-center text-white">
                     <SlidersHorizontal size={18} />
                   </button>
@@ -1112,6 +1179,54 @@ function stampBack(seconds: number) {
   const s = Math.floor((ms % 60000) / 1000);
   const milli = ms % 1000;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${String(milli).padStart(3, "0")}`;
+}
+
+function MateVideo({ name, url, onClose }: { name: string; url: string; onClose: () => void }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    let dead = false;
+    let hls: { destroy: () => void } | null = null;
+    if (url.includes(".m3u8") && video.canPlayType("application/vnd.apple.mpegurl") === "") {
+      void import("hls.js").then(({ default: Hls }) => {
+        if (dead || !Hls.isSupported()) {
+          if (!dead) video.src = url;
+          return;
+        }
+        const instance = new Hls();
+        instance.loadSource(url);
+        instance.attachMedia(video);
+        hls = instance;
+      });
+    } else {
+      video.src = url;
+    }
+    return () => {
+      dead = true;
+      hls?.destroy();
+    };
+  }, [url]);
+  return (
+    <div className="relative min-w-0 bg-black">
+      <video
+        ref={ref}
+        data-mate
+        playsInline
+        className="h-full w-full object-contain"
+        onClick={(event) => {
+          event.stopPropagation();
+          const video = event.currentTarget;
+          if (video.paused) void video.play();
+          else video.pause();
+        }}
+      />
+      <p className="pointer-events-none absolute top-3 left-3 max-w-[70%] truncate text-xs text-white">{name}</p>
+      <button type="button" onClick={onClose} className="absolute top-2 right-2 rounded bg-black/70 px-2 py-1 text-xs text-white">
+        Close
+      </button>
+    </div>
+  );
 }
 
 function safeOrigin(url: string) {

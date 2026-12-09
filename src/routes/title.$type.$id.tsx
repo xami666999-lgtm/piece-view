@@ -46,6 +46,7 @@ function TitlePage() {
   const [trailerId, setTrailerId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [streams, setStreams] = useState<StreamHit[] | null>(null);
+  const [sourceOnly, setSourceOnly] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [season, setSeason] = useState(opener?.season || 1);
   const [episodeId, setEpisodeId] = useState(opener?.id || "");
@@ -139,7 +140,7 @@ function TitlePage() {
       .catch(() => setRelated([]));
   }, [detail.id, detail.name]);
 
-  async function sources(forId = streamId, quick = false) {
+  async function sources(forId = streamId, quick = false, only = sourceOnly) {
     setBusy(true);
     try {
       const state = usePiece.getState();
@@ -162,7 +163,7 @@ function TitlePage() {
           else id = imdbId;
         }
       }
-      const list = playAddons(state.addons);
+      const list = playAddons(state.addons).filter((addon) => !only.length || only.includes(addon.name));
       const slow = state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name);
       let hits: StreamHit[] = [];
       setStreams([]);
@@ -215,7 +216,7 @@ function TitlePage() {
             altId: streamAlt(detail, alt),
             timeout: Math.max(20, state.addonTimeout),
             slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
-            addons: playAddons(state.addons),
+            addons: list,
           },
         });
         if (again.streams.length) hits = again.streams;
@@ -241,7 +242,7 @@ function TitlePage() {
               id: altId,
               timeout: Math.max(20, state.addonTimeout),
               slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
-              addons: playAddons(state.addons),
+              addons: list,
             },
           });
           if (again.streams.length) hits = again.streams;
@@ -546,6 +547,23 @@ function TitlePage() {
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-fg">Sources</h2>
               <button onClick={() => setOpen(false)} className="text-sm text-muted">Close</button>
+            </div>
+            <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1">
+              <button type="button" onClick={() => { setSourceOnly([]); void sources(streamId, false, []); }} className={`h-8 shrink-0 rounded-full px-3 text-xs font-medium ${sourceOnly.length ? "bg-white/10 text-white" : "bg-white text-black"}`}>All</button>
+              {playAddons(addons).map((addon) => (
+                <button
+                  key={addon.base}
+                  type="button"
+                  onClick={() => {
+                    const next = sourceOnly.length === 1 && sourceOnly[0] === addon.name ? [] : [addon.name];
+                    setSourceOnly(next);
+                    void sources(streamId, true, next);
+                  }}
+                  className={`h-8 shrink-0 rounded-full px-3 text-xs font-medium ${sourceOnly.includes(addon.name) ? "bg-white text-black" : "bg-white/10 text-white"}`}
+                >
+                  {addon.name}
+                </button>
+              ))}
             </div>
             {busy ? <p className="mt-4 text-sm text-muted">Checking addons…</p> : null}
             {!busy && streams && !streams.length ? (
