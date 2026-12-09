@@ -41,13 +41,13 @@ export const defaultSub: SubStyle = {
   outline: true,
   background: "none",
   brightness: 100,
-  font: "Segoe UI",
+  font: "Manrope",
   arabicFont: "Amiri",
   delay: 0,
 };
 
 export const defaultRows = ["popular-movies", "popular-series", "top-movies", "top-series", "anime"];
-export const latinFonts = ["Segoe UI", "Literata", "Roboto", "Merriweather", "IBM Plex Sans", "Source Serif 4"];
+export const latinFonts = ["Manrope", "Sora", "Segoe UI", "Literata", "Roboto", "Merriweather", "IBM Plex Sans", "Source Serif 4"];
 export const arabicFonts = ["Amiri", "Noto Naskh Arabic", "Noto Sans Arabic"];
 
 type Profile = {

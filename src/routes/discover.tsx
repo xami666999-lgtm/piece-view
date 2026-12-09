@@ -30,7 +30,6 @@ function Home() {
   const resetHome = usePiece((s) => s.resetHome);
   const moveRow = usePiece((s) => s.moveRow);
   const [filter, setFilter] = useState<Filter>("all");
-  const [query, setQuery] = useState("");
   const [studio, setStudio] = useState(false);
   const familyNight = usePiece((s) => s.familyNight);
   const setFamilyNight = usePiece((s) => s.setFamilyNight);
@@ -236,41 +235,6 @@ function Home() {
     <Shell>
       <main className="pb-24">
         <section className={`hero bg-[#111] ${layout === "unfold" ? "hero-short" : ""}`}>
-          <form
-            className="absolute top-4 right-4 left-4 z-20 flex items-center gap-2 md:right-36 md:left-8"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const next = query.trim();
-              if (!next) return;
-              sessionStorage.setItem("pv:q", next);
-              void navigate({ to: "/search" });
-            }}
-          >
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search movies and shows"
-              className="h-10 min-w-0 flex-1 rounded-md border border-white/15 bg-black/70 px-3 text-sm text-white outline-none placeholder:text-zinc-400"
-            />
-            <div className="hidden h-10 items-center rounded-md border border-white/15 bg-black/70 p-1 md:flex">
-              {(
-                [
-                  ["all", "All"],
-                  ["movies", "Movies"],
-                  ["series", "Series"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setFilter(id)}
-                  className={`h-8 rounded px-3 text-sm ${filter === id ? "bg-white font-semibold text-black" : "text-white"}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </form>
           <button
             type="button"
             onClick={() => setStudio((open) => !open)}
@@ -351,6 +315,25 @@ function Home() {
             ))}
           </div>
         </section>
+
+        <div className="flex gap-1 px-4 pt-4 md:px-8">
+          {(
+            [
+              ["all", "All"],
+              ["movies", "Movies"],
+              ["series", "Series"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilter(id)}
+              className={`h-8 rounded px-3 text-sm ${filter === id ? "bg-white font-semibold text-black" : "text-zinc-300"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
         {error ? <p className="px-4 pt-4 text-sm text-zinc-400 md:px-8">{error}</p> : null}
 

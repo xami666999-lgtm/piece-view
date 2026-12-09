@@ -1,5 +1,5 @@
-import { Link, useRouter, useRouterState } from "@tanstack/react-router";
-import { Blocks, Bookmark, Cast, ChevronLeft, Dices, Download, House, Power, Search, Settings, Trophy } from "lucide-react";
+import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { Blocks, Bookmark, Cast, ChevronLeft, Dices, Download, House, PanelLeft, Power, Search, Settings, Trophy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { desktop } from "@/lib/desktop";
 import { anilistViewer } from "@/lib/media.functions";
@@ -28,6 +28,7 @@ const dock = [
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const router = useRouter();
+  const navigate = useNavigate();
   const profile = usePiece((s) => s.profile);
   const stremio = usePiece((s) => s.stremio);
   const addons = usePiece((s) => s.addons);
@@ -40,6 +41,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [update, setUpdate] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateStatus, setUpdateStatus] = useState("");
+  const [railOpen, setRailOpen] = useState(false);
+  const [railQuery, setRailQuery] = useState("");
+  const watching = path.startsWith("/watch/");
 
   useEffect(() => {
     let live = true;
@@ -124,33 +128,69 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-bg text-fg" style={{ ["--poster-scale" as string]: String(posterScale) }}>
-      <aside className="group fixed inset-y-0 left-0 z-30 hidden w-[4.75rem] flex-col border-r border-white/10 bg-[#0c0c0c] py-4 transition-[width] duration-200 hover:w-52 md:flex">
-        <Link to="/settings/profile" className="mx-3 mb-4 flex items-center gap-3 overflow-hidden">
-          <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-surface text-xs text-fg">
-            <Avatar profile={profile} />
-          </span>
-          <span className="hidden truncate text-sm text-fg group-hover:block">{profile?.name || "Profile"}</span>
-        </Link>
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-white/10 bg-black/80 py-4 backdrop-blur-md md:flex ${watching ? "!hidden" : ""} ${railOpen ? "w-56" : "w-[4.75rem]"}`}>
+        <div className="mx-2 mb-3 flex items-center gap-2 px-1">
+          <Link to="/settings/profile" className="flex min-w-0 flex-1 items-center gap-3 overflow-hidden">
+            <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-full bg-surface text-xs text-fg">
+              <Avatar profile={profile} />
+            </span>
+            {railOpen ? <span className="truncate text-sm text-fg">{profile?.name || "Profile"}</span> : null}
+          </Link>
+        </div>
+        <button
+          type="button"
+          onClick={() => setRailOpen((open) => !open)}
+          aria-label={railOpen ? "Collapse menu" : "Expand menu"}
+          className="mx-2 mb-2 flex h-11 items-center gap-3 overflow-hidden rounded-xl px-3 text-sm text-zinc-300"
+        >
+          <PanelLeft size={18} strokeWidth={1.75} />
+          {railOpen ? <span>Hide</span> : null}
+        </button>
+        {railOpen ? (
+          <form
+            className="mx-3 mb-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const next = railQuery.trim();
+              if (!next) {
+                void navigate({ to: "/search" });
+                return;
+              }
+              sessionStorage.setItem("pv:q", next);
+              void navigate({ to: "/search" });
+            }}
+          >
+            <label className="flex h-10 items-center gap-2 rounded-lg border border-white/10 bg-white/5 px-3">
+              <Search size={15} className="text-zinc-400" />
+              <input
+                value={railQuery}
+                onChange={(event) => setRailQuery(event.target.value)}
+                placeholder="Search"
+                className="w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-500"
+              />
+            </label>
+          </form>
+        ) : null}
         <nav className="flex flex-1 flex-col gap-1 px-2">
           {rail.map((item) => (
-            <RailLink key={item.to} {...item} active={path === item.to} />
+            <RailLink key={item.to} {...item} active={path === item.to} open={railOpen} />
           ))}
         </nav>
         <button
           type="button"
           onClick={() => void desktop()?.quit?.()}
-          className="mx-2 flex items-center gap-3 overflow-hidden rounded-2xl px-3 py-2 text-sm text-zinc-400"
+          className="mx-2 flex items-center gap-3 overflow-hidden rounded-xl px-3 py-2 text-sm text-zinc-400"
         >
           <Power size={18} />
-          <span className="hidden group-hover:inline">Exit</span>
+          {railOpen ? <span>Exit</span> : null}
         </button>
       </aside>
 
-      <Link to="/settings" aria-label="Settings" className="fixed top-3 left-3 z-30 grid h-10 w-10 place-items-center rounded-full bg-bg/70 text-fg md:hidden">
+      <Link to="/settings" aria-label="Settings" className={`fixed top-3 left-3 z-30 grid h-10 w-10 place-items-center rounded-full bg-bg/70 text-fg md:hidden ${watching ? "hidden" : ""}`}>
         <Settings size={18} />
       </Link>
 
-      <div className="md:pl-[4.75rem]">{children}</div>
+      <div className={watching ? "" : railOpen ? "md:pl-56" : "md:pl-[4.75rem]"}>{children}</div>
       {update ? (
         <div className="fixed top-3 right-3 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
           <span className="font-semibold">{updateStatus === "downloading" ? `Downloading ${update}…` : updateStatus === "installing" ? `Installing ${update}…` : `Update ${update} ready`}</span>
@@ -172,7 +212,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </div>
       ) : null}
 
-      <nav className="fixed inset-x-3 bottom-3 z-30 md:hidden">
+      <nav className={`fixed inset-x-3 bottom-3 z-30 md:hidden ${watching ? "hidden" : ""}`}>
         <div className="dock flex h-16 items-center justify-around rounded-full px-1">
           <button
             type="button"
@@ -216,20 +256,23 @@ function RailLink({
   label,
   icon: Icon,
   active,
+  open,
 }: {
   to: "/discover" | "/search" | "/shuffle" | "/library" | "/sports" | "/downloads" | "/settings" | "/settings/addons";
   label: string;
   icon: typeof House;
   active: boolean;
+  open: boolean;
 }) {
   return (
     <Link
       to={to}
+      aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`flex h-11 items-center gap-3 overflow-hidden rounded-2xl px-3 text-sm ${active ? "bg-accent text-[#04150c]" : "text-zinc-100"}`}
+      className={`flex h-11 items-center gap-3 overflow-hidden rounded-xl px-3 text-sm ${active ? "bg-accent text-[#04150c]" : "text-zinc-100"}`}
     >
       <Icon size={18} strokeWidth={1.75} />
-      <span className="hidden truncate group-hover:inline">{label}</span>
+      {open ? <span className="truncate">{label}</span> : null}
     </Link>
   );
 }

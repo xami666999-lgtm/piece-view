@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
 import { ImdbMark, TitleMark } from "@/components/media";
 import { loadDetail, loadStreams, resolveDebrid, searchTitles } from "@/lib/media.functions";
-import { fileLike, kindLabel, usePiece } from "@/lib/store";
+import { fileLike, usePiece } from "@/lib/store";
 import { seanimeEpisodeSources } from "@/lib/seanime";
 import type { CastMember, Kind, StreamHit, Title, TrailerClip } from "@/lib/types";
 
@@ -267,13 +267,11 @@ function TitlePage() {
             <div className="relative z-10 max-w-2xl px-5 pt-16 pb-12 md:px-14 md:pt-20">
               <button type="button" onClick={() => navigate({ to: "/discover" })} className="mb-6 text-sm text-zinc-200">Back</button>
               {titlesAsText ? <h1 className="text-4xl font-semibold text-white md:text-6xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={detail.logo} />}
-              <p className="mt-4 text-sm text-zinc-100">
-                {[kindLabel(detail.type), detail.genres?.[0], detail.runtime, detail.year].filter(Boolean).join(" · ")}
-              </p>
-              <p className="mt-3 flex flex-wrap items-center gap-2">
-                {detail.guide ? <span className="rounded border border-white/40 px-1.5 py-0.5 text-[11px] text-white">{detail.guide}</span> : null}
-                <span className="rounded border border-white/40 px-1.5 py-0.5 text-[11px] tracking-wide text-white">RELEASED</span>
+              <p className="mt-4 flex flex-wrap items-center gap-3 text-sm text-zinc-100">
+                {detail.year ? <span>{detail.year}</span> : null}
+                {detail.runtime ? <span>{detail.runtime}</span> : null}
                 <ImdbMark rating={detail.imdbRating} />
+                {detail.guide ? <span className="rounded border border-white/30 px-1.5 py-0.5 text-[11px] text-white">{detail.guide}</span> : null}
               </p>
               {detail.genres?.length ? (
                 <div className="mt-4 flex flex-wrap gap-2">

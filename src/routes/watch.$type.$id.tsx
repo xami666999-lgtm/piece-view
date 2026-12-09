@@ -48,6 +48,8 @@ function WatchPage() {
   const [played, setPlayed] = useState(0);
   const [showSkip, setShowSkip] = useState(false);
   const [nearEnd, setNearEnd] = useState(false);
+  const [chrome, setChrome] = useState(true);
+  const hideTimer = useRef<number | null>(null);
   const saveProgress = usePiece((s) => s.saveProgress);
   const addons = usePiece((s) => s.addons);
   const autoNext = usePiece((s) => s.autoNext);
@@ -59,6 +61,19 @@ function WatchPage() {
   const savedSub = usePiece((s) => s.showSubs[id]);
   const trakt = usePiece((s) => s.trakt);
   const savedAt = useRef(0);
+
+  function poke() {
+    setChrome(true);
+    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+    const video = videoRef.current;
+    if (video && !video.paused) {
+      hideTimer.current = window.setTimeout(() => setChrome(false), 2800);
+    }
+  }
+
+  useEffect(() => () => {
+    if (hideTimer.current) window.clearTimeout(hideTimer.current);
+  }, []);
 
   useEffect(() => {
     const raw = sessionStorage.getItem("pv:play");
@@ -387,7 +402,7 @@ function WatchPage() {
 
   return (
     <Shell>
-      <main className="bg-bg pb-28 md:px-8 md:pt-4">
+      <main className="bg-black">
         {!payload ? (
           <div className="px-4 pt-16 text-sm text-muted">
             <p>Pick a source on the title page first.</p>
@@ -400,8 +415,9 @@ function WatchPage() {
           </div>
         ) : (
           <div>
-            <div className="relative bg-bg">
-              <video ref={videoRef} playsInline className="aspect-video w-full bg-bg" onError={failOver} onTimeUpdate={tick} onPause={() => {
+            <div className="relative h-[100svh] bg-black" onMouseMove={poke} onPointerDown={poke}>
+              <video ref={videoRef} playsInline className="h-full w-full bg-black object-contain" onPlay={poke} onPause={() => {
+                setChrome(true);
                 persist(true);
                 const video = videoRef.current;
                 if (trakt?.token && video?.duration && payload.id.startsWith("tt")) {
@@ -415,8 +431,8 @@ function WatchPage() {
                     },
                   });
                 }
-              }} onEnded={() => { persist(true); if (autoNext) nextEpisode(); }} />
-              <video ref={previewRef} muted playsInline preload="metadata" className={`pointer-events-none absolute bottom-16 w-40 rounded-xl border border-line bg-bg ${hover == null ? "hidden" : ""}`} style={{ left: `clamp(0.5rem, calc(${hover?.x ?? 0}% - 5rem), calc(100% - 10.5rem))` }} />
+              }} onError={failOver} onTimeUpdate={tick} onEnded={() => { persist(true); if (autoNext) nextEpisode(); }} />
+              <video ref={previewRef} muted playsInline preload="metadata" className={`pointer-events-none absolute bottom-28 w-40 rounded-xl border border-line bg-bg ${hover == null || !chrome ? "hidden" : ""}`} style={{ left: `clamp(0.5rem, calc(${hover?.x ?? 0}% - 5rem), calc(100% - 10.5rem))` }} />
               {line2 ? (
                 <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${style.position + 8}%`, fontSize: `${style.size / 110}rem`, color: "#f5d76e", fontFamily: style.font, textShadow: "0 0 4px #000" }}>
                   {line2}
@@ -427,49 +443,47 @@ function WatchPage() {
                   {line}
                 </p>
               ) : null}
-              {hover != null ? <p className="absolute right-3 bottom-20 rounded-full bg-bg px-2 py-1 text-xs text-fg">{format(hover.time)}</p> : null}
-              {showSkip ? (
-                <button onClick={skipIntro} className="absolute bottom-16 left-4 h-10 rounded-full bg-chip-on px-4 text-sm font-semibold text-chip-on-fg">{payload.intro ? "Skip intro" : "Skip intro"}</button>
+              {showSkip && chrome ? (
+                <button onClick={skipIntro} className="absolute bottom-28 left-4 h-10 rounded-md bg-white px-4 text-sm font-semibold text-black">{payload.intro ? "Skip intro" : "Skip intro"}</button>
               ) : null}
-            </div>
-            <div
-              className="mx-4 mt-3 h-2 cursor-pointer rounded-full bg-line"
-              onPointerDown={(e) => onScrub(e.clientX, e.currentTarget)}
-              onPointerMove={(e) => { if (e.buttons) onScrub(e.clientX, e.currentTarget); }}
-              onPointerUp={(e) => {
-                const video = videoRef.current;
-                if (video && hover != null) video.currentTime = hover.time;
-                setHover(null);
-                e.currentTarget.releasePointerCapture?.(e.pointerId);
-              }}
-            >
-              <div className="h-full rounded-full bg-fg" style={{ width: `${played}%` }} />
-            </div>
-            <p className="px-4 pt-1 text-xs text-faint">Drag the bar. On a direct file, a picture shows where you will land.</p>
-            <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-              <button onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) void v.play(); else v.pause(); }} className="h-10 rounded-full bg-chip-on px-4 text-sm font-semibold text-chip-on-fg">Play / pause</button>
-              <button onClick={() => setPanel(panel === "subs" ? null : "subs")} className="h-10 rounded-full bg-chip px-4 text-sm text-fg">Subtitles</button>
-              <button onClick={() => void translateNow()} className="h-10 rounded-full bg-chip px-4 text-sm text-fg">Translate</button>
-              <button onClick={() => setPanel(panel === "style" ? null : "style")} className="h-10 rounded-full bg-chip px-4 text-sm text-fg">Style</button>
-              {nearEnd ? <button onClick={nextEpisode} className="h-10 rounded-full bg-chip-on px-4 text-sm font-semibold text-chip-on-fg">Next episode</button> : null}
-              <a href={payload.url} target="_blank" rel="noreferrer" className="text-sm text-muted">Open outside</a>
-            </div>
-            {failNote ? <p className="px-4 text-sm text-muted">{failNote}</p> : null}
-            {payload.chapters?.length ? (
-              <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-2">
-                {payload.chapters.map((chapter) => (
-                  <button key={`${chapter.start}-${chapter.title}`} type="button" onClick={() => { if (videoRef.current) videoRef.current.currentTime = chapter.start; }} className="h-9 shrink-0 rounded-full bg-chip px-3 text-xs text-fg">
-                    {chapter.title}
-                  </button>
-                ))}
+              <div className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black via-black/80 to-transparent px-4 pt-16 pb-5 transition-opacity ${chrome || panel ? "opacity-100" : "pointer-events-none opacity-0"}`}>
+                <div
+                  className="h-1.5 cursor-pointer rounded-full bg-white/25"
+                  onPointerDown={(e) => onScrub(e.clientX, e.currentTarget)}
+                  onPointerMove={(e) => { if (e.buttons) onScrub(e.clientX, e.currentTarget); }}
+                  onPointerUp={(e) => {
+                    const video = videoRef.current;
+                    if (video && hover != null) video.currentTime = hover.time;
+                    setHover(null);
+                    e.currentTarget.releasePointerCapture?.(e.pointerId);
+                  }}
+                >
+                  <div className="h-full rounded-full bg-accent" style={{ width: `${played}%` }} />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => navigate({ to: "/title/$type/$id", params: { type: type as Kind, id } })} className="h-10 rounded-md bg-white/15 px-4 text-sm text-white">Back</button>
+                  <button onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) void v.play(); else v.pause(); }} className="h-10 rounded-md bg-white px-4 text-sm font-semibold text-black">Play / pause</button>
+                  <button onClick={() => setPanel(panel === "subs" ? null : "subs")} className="h-10 rounded-md bg-white/15 px-4 text-sm text-white">Subtitles</button>
+                  <button onClick={() => void translateNow()} className="h-10 rounded-md bg-white/15 px-4 text-sm text-white">Translate</button>
+                  <button onClick={() => setPanel(panel === "style" ? null : "style")} className="h-10 rounded-md bg-white/15 px-4 text-sm text-white">Style</button>
+                  {nearEnd ? <button onClick={nextEpisode} className="h-10 rounded-md bg-white px-4 text-sm font-semibold text-black">Next episode</button> : null}
+                  <span className="min-w-0 flex-1 truncate text-sm text-white">{payload.name}{payload.episodeTitle ? ` · S${payload.season} E${payload.episode}` : ""}</span>
+                </div>
+                {hover != null ? <p className="mt-2 text-xs text-zinc-300">{format(hover.time)}</p> : null}
+                {failNote ? <p className="mt-2 text-sm text-zinc-300">{failNote}</p> : null}
+                {payload.chapters?.length ? (
+                  <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
+                    {payload.chapters.map((chapter) => (
+                      <button key={`${chapter.start}-${chapter.title}`} type="button" onClick={() => { if (videoRef.current) videoRef.current.currentTime = chapter.start; }} className="h-8 shrink-0 rounded-md bg-white/15 px-3 text-xs text-white">
+                        {chapter.title}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-            <div className="px-4">
-              <p className="text-sm font-semibold text-fg">{payload.name}</p>
-              {payload.episodeTitle ? <p className="text-xs text-muted">S{payload.season} E{payload.episode} · {payload.episodeTitle}</p> : null}
             </div>
             {panel === "subs" ? (
-              <ul className="mx-4 mt-2 overflow-hidden rounded-2xl border border-line bg-surface">
+              <ul className="fixed inset-x-4 bottom-28 z-40 max-h-64 overflow-auto rounded-xl border border-white/10 bg-black/90">
                 {subs.length ? subs.map((sub) => (
                   <li key={sub.url}>
                     <span className="flex gap-2">
@@ -481,7 +495,7 @@ function WatchPage() {
               </ul>
             ) : null}
             {panel === "style" ? (
-              <div className="mx-4 mt-2 grid gap-3 rounded-2xl border border-line bg-surface p-4 text-sm text-muted md:grid-cols-2">
+              <div className="fixed inset-x-4 bottom-28 z-40 grid max-h-72 gap-3 overflow-auto rounded-xl border border-white/10 bg-black/90 p-4 text-sm text-zinc-300 md:grid-cols-2">
                 <label>Size {style.size}% <input className="mt-1 w-full" type="range" min={80} max={180} value={style.size} onChange={(e) => setSubStyle({ size: Number(e.target.value) })} /></label>
                 <label>Position {style.position}% <input className="mt-1 w-full" type="range" min={4} max={40} value={style.position} onChange={(e) => setSubStyle({ position: Number(e.target.value) })} /></label>
                 <label>Brightness {style.brightness}% <input className="mt-1 w-full" type="range" min={40} max={100} value={style.brightness} onChange={(e) => setSubStyle({ brightness: Number(e.target.value) })} /></label>
