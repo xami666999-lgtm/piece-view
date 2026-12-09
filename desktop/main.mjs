@@ -267,16 +267,24 @@ function ensureDesktopShortcut() {
   execFile("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script], { windowsHide: true });
 }
 
-function freePort() {
-  return new Promise((resolve, reject) => {
+const APP_PORT = 47321;
+
+function portFree(port) {
+  return new Promise((resolve) => {
     const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const address = probe.address();
-      const port = address && typeof address === "object" ? address.port : 0;
-      probe.close(() => resolve(port));
+    probe.once("error", () => resolve(false));
+    probe.listen(port, "127.0.0.1", () => {
+      probe.close(() => resolve(true));
     });
   });
+}
+
+async function appPort() {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (await portFree(APP_PORT)) return APP_PORT;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("Piece View is already running.");
 }
 
 async function waitFor(url) {
@@ -349,7 +357,7 @@ if (!gotLock) {
         await openWindow(process.env.PIECE_DESKTOP_URL);
         return;
       }
-      const port = await freePort();
+      const port = await appPort();
       startServer(port);
       ensureDesktopShortcut();
       await openWindow(`http://127.0.0.1:${port}/discover`);

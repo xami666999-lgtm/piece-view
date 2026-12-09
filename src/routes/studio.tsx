@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { Shell } from "@/components/shell";
 import { usePiece, type LayoutMode } from "@/lib/store";
 
@@ -13,6 +13,7 @@ const layouts: { id: LayoutMode; label: string; note: string }[] = [
 ];
 
 function HomeStudio() {
+  const path = useRouterState({ select: (s) => s.location.pathname });
   const layout = usePiece((s) => s.layout);
   const setLayout = usePiece((s) => s.setLayout);
   const posterScale = usePiece((s) => s.posterScale);
@@ -20,6 +21,7 @@ function HomeStudio() {
   const hideSpoilers = usePiece((s) => s.hideSpoilers);
   const setHideSpoilers = usePiece((s) => s.setHideSpoilers);
   const resetHome = usePiece((s) => s.resetHome);
+  if (path.startsWith("/studio/")) return <Outlet />;
   return (
     <Shell>
       <main className="mx-auto max-w-lg px-4 pt-8 pb-32">

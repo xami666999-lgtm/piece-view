@@ -127,7 +127,7 @@ type PieceState = {
   setTrakt: (v: PieceState["trakt"]) => void;
   stremio: { email: string; authKey: string } | null;
   setStremio: (v: PieceState["stremio"]) => void;
-  importStremio: (pull: { library: Title[]; progress: Progress[] }) => void;
+  importStremio: (pull: { library: Title[]; progress: Progress[]; addons?: AddonInfo[] }) => void;
   seanime: { url: string; token: string } | null;
   setSeanime: (v: PieceState["seanime"]) => void;
   anilistClient: { id: string; secret: string };
@@ -160,7 +160,7 @@ export const usePiece = create<PieceState>()(
       addons: [],
       addAddon: (a) =>
         set((s) => ({
-          addons: [a, ...s.addons.filter((x) => x.manifestUrl !== a.manifestUrl)].slice(0, 12),
+          addons: [a, ...s.addons.filter((x) => x.manifestUrl !== a.manifestUrl)].slice(0, 24),
         })),
       removeAddon: (id) => set((s) => ({ addons: s.addons.filter((a) => a.id !== id && a.manifestUrl !== id) })),
       library: [],
@@ -238,7 +238,7 @@ export const usePiece = create<PieceState>()(
       setTrakt: (trakt) => set({ trakt }),
       stremio: null,
       setStremio: (stremio) => set({ stremio }),
-      importStremio: ({ library, progress }) =>
+      importStremio: ({ library, progress, addons = [] }) =>
         set((s) => {
           const lib = [...library];
           for (const item of s.library) {
@@ -249,7 +249,11 @@ export const usePiece = create<PieceState>()(
             if (!prog.some((row) => row.id === item.id && row.type === item.type)) prog.push(item);
           }
           prog.sort((a, b) => b.updatedAt - a.updatedAt);
-          return { library: lib.slice(0, 400), progress: prog.slice(0, 40) };
+          const nextAddons = [...addons];
+          for (const item of s.addons) {
+            if (!nextAddons.some((row) => row.manifestUrl === item.manifestUrl)) nextAddons.push(item);
+          }
+          return { library: lib.slice(0, 400), progress: prog.slice(0, 40), addons: nextAddons.slice(0, 24) };
         }),
       seanime: null,
       setSeanime: (seanime) => set({ seanime }),

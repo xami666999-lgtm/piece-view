@@ -119,7 +119,7 @@ function ProfilePage() {
       importStremio(pull);
       setPassword("");
       setStremioNote(
-        `Imported ${pull.library.length} library titles and ${pull.progress.length} continue-watching spots. The password was not saved.`,
+        `Imported ${pull.library.length} library titles, ${pull.progress.length} continue-watching spots, and ${pull.addons.length} addons. The password was not saved.`,
       );
     } catch (err) {
       setStremioNote(err instanceof Error ? err.message : "Stremio import failed.");

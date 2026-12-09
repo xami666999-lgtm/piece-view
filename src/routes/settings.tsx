@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router";
 import { Blocks, ChevronRight, CirclePlay, Download, Globe, Info, Palette, UserRound } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
@@ -9,7 +9,9 @@ export const Route = createFileRoute("/settings")({
 });
 
 function SettingsPage() {
+  const path = useRouterState({ select: (s) => s.location.pathname });
   const profile = usePiece((s) => s.profile);
+  if (path.startsWith("/settings/")) return <Outlet />;
   return (
     <Shell>
       <main className="px-4 pt-8 pb-32 md:px-8">

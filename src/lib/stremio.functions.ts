@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import type { Kind, Title } from "./types";
+import type { AddonInfo, Kind, Title } from "./types";
 
 export type StremioProgress = Title & {
   position: number;
@@ -14,6 +14,7 @@ export type StremioPull = {
   authKey: string;
   library: Title[];
   progress: StremioProgress[];
+  addons: AddonInfo[];
 };
 
 function kindOf(type: string): Kind | null {
@@ -23,9 +24,35 @@ function kindOf(type: string): Kind | null {
   return null;
 }
 
-function httpsUrl(value: unknown) {
-  if (typeof value !== "string" || !value.startsWith("https://")) return undefined;
-  return value.slice(0, 500);
+function posterUrl(value: unknown) {
+  if (typeof value !== "string") return undefined;
+  const raw = value.startsWith("http://") ? `https://${value.slice("http://".length)}` : value;
+  if (!raw.startsWith("https://")) return undefined;
+  return raw.slice(0, 500);
+}
+
+function mapAddons(raw: unknown): AddonInfo[] {
+  const record = raw && typeof raw === "object" ? (raw as { addons?: unknown }) : {};
+  const rows = Array.isArray(raw) ? raw : Array.isArray(record.addons) ? record.addons : [];
+  const addons: AddonInfo[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== "object") continue;
+    const item = row as { transportUrl?: unknown; manifest?: { id?: unknown; name?: unknown; resources?: unknown } };
+    let manifestUrl = String(item.transportUrl || "").trim();
+    if (manifestUrl.startsWith("http://")) manifestUrl = `https://${manifestUrl.slice("http://".length)}`;
+    if (!manifestUrl.startsWith("https://")) continue;
+    if (!/manifest\.json/i.test(manifestUrl)) manifestUrl = `${manifestUrl.replace(/\/+$/, "")}/manifest.json`;
+    const base = manifestUrl.replace(/\/manifest\.json.*$/i, "");
+    const name = String(item.manifest?.name || "Addon").slice(0, 80);
+    const id = String(item.manifest?.id || name).slice(0, 200);
+    const resources = Array.isArray(item.manifest?.resources)
+      ? item.manifest.resources.map((resource) => (typeof resource === "string" ? resource : String((resource as { name?: string }).name || ""))).filter(Boolean)
+      : [];
+    if (addons.some((addon) => addon.manifestUrl === manifestUrl)) continue;
+    addons.push({ id, name, base, manifestUrl, resources });
+    if (addons.length >= 24) break;
+  }
+  return addons;
 }
 
 async function stremioPost(path: string, body: unknown) {
@@ -77,14 +104,19 @@ function mapLibrary(raw: unknown) {
     const id = item._id != null ? String(item._id) : "";
     const name = item.name != null ? String(item.name).slice(0, 180) : "";
     if (!type || !id || !name) continue;
-    const title: Title = { id, type, name, poster: httpsUrl(item.poster) };
+    const title: Title = { id, type, name, poster: posterUrl(item.poster) };
     if (!item.temp && library.length < 300) library.push(title);
     const state = item.state || {};
     const offset = Number(state.timeOffset) || 0;
     const length = Number(state.duration) || 0;
     const flagged = Number(state.flaggedWatched) || 0;
-    const position = offset > 0 ? offset / 1000 : flagged > 0 ? 100 : 0;
-    const duration = length > 0 ? length / 1000 : flagged > 0 ? 100 : 0;
+    let position = offset > 0 ? offset / 1000 : flagged > 0 ? 100 : 0;
+    let duration = length > 0 ? length / 1000 : flagged > 0 ? 100 : 0;
+    const watchedAt = String(state.lastWatched || "");
+    if (position < 8 && watchedAt) {
+      position = 30;
+      duration = duration || 1000;
+    }
     if (position < 8 || progress.length >= 40) continue;
     const parts = String(state.video_id || "").split(":");
     const episode = Number(parts.at(-1));
@@ -118,8 +150,14 @@ export const importStremioLibrary = createServerFn({ method: "POST" })
       authKey = result?.authKey || "";
       account = result?.user?.email || email;
     }
-    if (authKey.length < 8 || authKey.length > 500 || /\s/.test(authKey)) throw new Error("Stremio did not return a sign-in key.");
+    if (authKey.length < 8 || authKey.length > 2000 || /\s/.test(authKey)) throw new Error("Stremio did not return a sign-in key.");
     const libraryRaw = await stremioPost("datastoreGet", { authKey, collection: "libraryItem", all: true });
     const mapped = mapLibrary(libraryRaw);
-    return { email: account, authKey, ...mapped };
+    let addons: AddonInfo[] = [];
+    try {
+      addons = mapAddons(await stremioPost("addonCollectionGet", { authKey, update: false }));
+    } catch {
+      addons = [];
+    }
+    return { email: account, authKey, addons, ...mapped };
   });

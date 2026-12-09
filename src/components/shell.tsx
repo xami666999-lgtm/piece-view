@@ -330,7 +330,7 @@ function AnilistGate() {
         setProfile({ ...(current || { name }), name: current?.name || name });
       }
       setPassword("");
-      setNote(`Stremio connected as ${pull.email}.`);
+      setNote(`Signed in as ${pull.email}. ${pull.library.length} in the library, ${pull.progress.length} continue watching, ${pull.addons.length} addons.`);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Stremio sign-in failed.");
     } finally {
