@@ -1,10 +1,9 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { Clapperboard, Flame, Sparkles, SunMedium } from "lucide-react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { ContinueCard, HeroSlide, Row } from "@/components/media";
 import { Shell } from "@/components/shell";
 import { loadAddonBoards, loadCalendar, loadCard, loadHome, loadHomeCatalogs, traktListRows } from "@/lib/media.functions";
-import { defaultRows, usePiece, type LayoutMode } from "@/lib/store";
+import { defaultRows, isWatching, usePiece, type LayoutMode } from "@/lib/store";
 import type { BoardItem, HomeData, Title } from "@/lib/types";
 
 export const Route = createFileRoute("/discover")({
@@ -14,29 +13,10 @@ export const Route = createFileRoute("/discover")({
   component: Home,
 });
 
-const moods = [
-  { id: "for-you", label: "For you", icon: Sparkles },
-  { id: "feel-good", label: "Feel-good", icon: SunMedium },
-  { id: "epic", label: "Epic", icon: Flame },
-  { id: "action", label: "Action", icon: Clapperboard },
-] as const;
-
-type Mood = (typeof moods)[number]["id"];
 type Filter = "all" | "movies" | "series";
 
-const moodWords: Record<Exclude<Mood, "for-you">, string[]> = {
-  "feel-good": ["comedy", "family", "romance", "animation"],
-  epic: ["adventure", "fantasy", "history", "war"],
-  action: ["action", "thriller", "crime"],
-};
-
-function matchMood(item: Title, mood: Mood) {
-  if (mood === "for-you") return true;
-  const words = moodWords[mood];
-  return (item.genres || []).some((g) => words.some((w) => g.toLowerCase().includes(w)));
-}
-
 function Home() {
+  const navigate = useNavigate();
   const loaded = Route.useLoaderData();
   const [home, setHome] = useState<HomeData>(loaded.home);
   const [error, setError] = useState<string | null>(null);
@@ -49,9 +29,8 @@ function Home() {
   const setPosterScale = usePiece((s) => s.setPosterScale);
   const resetHome = usePiece((s) => s.resetHome);
   const moveRow = usePiece((s) => s.moveRow);
-  const [mood, setMood] = useState<Mood>("for-you");
   const [filter, setFilter] = useState<Filter>("all");
-  const [sheet, setSheet] = useState(false);
+  const [query, setQuery] = useState("");
   const [studio, setStudio] = useState(false);
   const familyNight = usePiece((s) => s.familyNight);
   const setFamilyNight = usePiece((s) => s.setFamilyNight);
@@ -92,7 +71,7 @@ function Home() {
     const movies = [...home.popularMovies, ...home.topMovies];
     const series = [...home.popularSeries, ...home.topSeries];
     const apply = (list: Title[]) =>
-      list.filter((item) => matchMood(item, mood) && (!familyNight || !(item.genres || []).some((g) => /horror|thriller/i.test(g))));
+      list.filter((item) => !familyNight || !(item.genres || []).some((g) => /horror|thriller/i.test(g)));
     return {
       movies: apply(dedupe(movies)),
       series: apply(dedupe(series)),
@@ -100,11 +79,9 @@ function Home() {
       popularSeries: apply(home.popularSeries),
       topMovies: apply(home.topMovies),
       topSeries: apply(home.topSeries),
-      anime: (mood === "for-you" ? home.anime : home.anime.filter((a) => matchMood(a, mood))).filter(
-        (item) => !familyNight || !(item.genres || []).some((g) => /horror|thriller/i.test(g)),
-      ),
+      anime: home.anime.filter((item) => !familyNight || !(item.genres || []).some((g) => /horror|thriller/i.test(g))),
     };
-  }, [home, mood, familyNight]);
+  }, [home, familyNight]);
 
   const slides = useMemo(() => {
     const mixed: Title[] = [];
@@ -159,7 +136,7 @@ function Home() {
 
   useEffect(() => {
     setHero(0);
-  }, [mood, filter]);
+  }, [filter]);
 
   useEffect(() => {
     if (!ready || !addons.length) {
@@ -214,6 +191,7 @@ function Home() {
   }, [slides.length]);
 
   const order = rowOrder.length ? rowOrder : defaultRows;
+  const watching = progress.filter(isWatching);
   const sections = [
     filter !== "series" ? { id: "popular-movies", title: "Trending - Movies", items: pool.popularMovies } : null,
     filter !== "movies" ? { id: "popular-series", title: "Trending - Series", items: pool.popularSeries } : null,
@@ -241,7 +219,7 @@ function Home() {
       <Shell>
         <main className="grid min-h-screen place-items-center px-6 text-center">
           <div className="max-w-md">
-            <h1 className="text-3xl font-extrabold tracking-tight text-white">Add an addon</h1>
+            <h1 className="text-3xl font-semibold text-white">Add an addon</h1>
             <p className="mt-3 text-sm leading-relaxed text-zinc-400">
               Piece View stays empty until a Stremio addon is installed. After that, movies and shows use IMDb artwork, ratings, and descriptions.
             </p>
@@ -256,12 +234,47 @@ function Home() {
 
   return (
     <Shell>
-      <main className="pb-36">
-        <section className={`hero bg-surface ${layout === "unfold" ? "hero-short" : ""}`}>
+      <main className="pb-24">
+        <section className={`hero bg-[#111] ${layout === "unfold" ? "hero-short" : ""}`}>
+          <form
+            className="absolute top-4 right-4 left-4 z-20 flex items-center gap-2 md:right-36 md:left-8"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const next = query.trim();
+              if (!next) return;
+              sessionStorage.setItem("pv:q", next);
+              void navigate({ to: "/search" });
+            }}
+          >
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search movies and shows"
+              className="h-10 min-w-0 flex-1 rounded-md border border-white/15 bg-black/70 px-3 text-sm text-white outline-none placeholder:text-zinc-400"
+            />
+            <div className="hidden h-10 items-center rounded-md border border-white/15 bg-black/70 p-1 md:flex">
+              {(
+                [
+                  ["all", "All"],
+                  ["movies", "Movies"],
+                  ["series", "Series"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setFilter(id)}
+                  className={`h-8 rounded px-3 text-sm ${filter === id ? "bg-white font-semibold text-black" : "text-white"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </form>
           <button
             type="button"
             onClick={() => setStudio((open) => !open)}
-            className="absolute top-4 right-4 z-10 hidden h-10 rounded-full border border-white/15 bg-black/70 px-4 text-sm text-white md:inline-flex"
+            className="absolute top-4 right-4 z-20 hidden h-10 rounded-md border border-white/15 bg-black/70 px-3 text-sm text-white md:inline-flex"
           >
             Layout
           </button>
@@ -302,26 +315,59 @@ function Home() {
               </button>
             </div>
           ) : null}
-          {shown ? <HeroSlide item={shown} active align="left" /> : null}
-          <div className="absolute inset-x-0 bottom-3 flex justify-center gap-1.5 md:bottom-6">
+          {shown ? (
+            <HeroSlide item={shown} active>
+              <div className="mt-4 flex items-center gap-2">
+                <button
+                  type="button"
+                  className="inline-flex h-11 items-center rounded-md bg-white px-5 text-sm font-semibold text-black"
+                  onClick={() => {
+                    sessionStorage.setItem("pv:card", JSON.stringify(shown));
+                    sessionStorage.setItem("pv:autoplay", `${shown.type}:${shown.id}`);
+                    void navigate({ to: "/title/$type/$id", params: { type: shown.type, id: shown.id } });
+                  }}
+                >
+                  Play
+                </button>
+                <Link
+                  to="/title/$type/$id"
+                  params={{ type: shown.type, id: shown.id }}
+                  onClick={() => sessionStorage.setItem("pv:card", JSON.stringify(shown))}
+                  className="inline-flex h-11 items-center rounded-md bg-white/20 px-5 text-sm font-semibold text-white"
+                >
+                  More info
+                </Link>
+              </div>
+            </HeroSlide>
+          ) : null}
+          <div className="absolute inset-x-0 bottom-3 z-10 flex justify-center gap-1.5">
             {slides.map((slide, i) => (
               <button
-                key={slide.id}
+                key={`${slide.type}-${slide.id}`}
                 aria-label={`Show ${slide.name}`}
                 onClick={() => setHero(i)}
-                className={`h-1.5 rounded-full ${i === hero ? "w-6 bg-fg" : "w-1.5 bg-faint"}`}
+                className={`h-1 rounded-full ${i === hero ? "w-5 bg-white" : "w-1.5 bg-white/40"}`}
               />
             ))}
           </div>
         </section>
 
-        {error ? <p className="px-4 pt-6 text-sm text-muted md:px-8">{error}</p> : null}
+        {error ? <p className="px-4 pt-4 text-sm text-zinc-400 md:px-8">{error}</p> : null}
 
-        {ready && progress.length ? (
-          <section className="relative z-10 mt-2 md:-mt-16">
-            <h2 className="px-4 text-lg font-semibold text-fg md:px-8">Continue Watching</h2>
-            <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
-              {progress.map((item) => (
+        {watching.length ? (
+          <section className="relative z-10 mt-4">
+            <h2 className="px-4 text-base font-semibold text-white md:px-8">Continue Watching</h2>
+            <div
+              className="no-scrollbar mt-2 flex gap-2.5 overflow-x-auto px-4 pb-1 md:px-8"
+              onWheel={(event) => {
+                const row = event.currentTarget;
+                if (row.scrollWidth <= row.clientWidth) return;
+                if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+                row.scrollLeft += event.deltaY;
+                event.preventDefault();
+              }}
+            >
+              {watching.map((item) => (
                 <ContinueCard
                   key={`${item.type}-${item.id}`}
                   {...item}
@@ -333,26 +379,6 @@ function Home() {
           </section>
         ) : null}
 
-        {addonRows.length ? (
-          <section className="relative z-10 mt-6">
-            <h2 className="px-4 text-[15px] font-semibold tracking-tight text-white md:px-8">Streaming</h2>
-            <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
-              {addonRows.map((row) => (
-                <button
-                  key={row.title}
-                  type="button"
-                  onClick={() => {
-                    const first = row.items[0];
-                    if (first) setSpotlight(first);
-                  }}
-                  className="grid h-28 w-56 shrink-0 place-items-center rounded-2xl bg-[#161616] px-4 text-center text-xl font-bold tracking-tight text-white"
-                >
-                  {row.title}
-                </button>
-              ))}
-            </div>
-          </section>
-        ) : null}
         {addonRows.map((row) => (
           <Row key={row.title} title={row.title} items={row.items} onPreview={preview} />
         ))}
@@ -360,12 +386,12 @@ function Home() {
         {sports.length ? (
           <section className="mt-7">
             <div className="flex items-center justify-between px-4 md:px-8">
-              <h2 className="text-[15px] font-semibold tracking-tight text-white">Sports</h2>
-              <Link to="/sports" className="text-sm text-zinc-300">Open</Link>
+              <h2 className="text-base font-semibold text-white">Sports</h2>
+              <Link to="/sports" className="text-sm text-zinc-300">Schedule and addons</Link>
             </div>
-            <div className="no-scrollbar mt-3 flex gap-3 overflow-x-auto px-4 pb-1 md:px-8">
+            <div className="no-scrollbar mt-2 flex gap-2.5 overflow-x-auto px-4 pb-1 md:px-8">
               {sports.map((item) => (
-                <Link key={item.id} to="/sports" className="w-36 shrink-0">
+                <Link key={item.id} to="/sports" className="w-28 shrink-0">
                   <span className="poster relative block bg-[#111]">
                     {item.poster ? <img src={item.poster} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>}
                   </span>
@@ -379,71 +405,29 @@ function Home() {
           <Row key={list.name} title={list.name} items={list.items} onPreview={preview} />
         ))}
 
-        <div className={`no-scrollbar mt-5 flex gap-2 overflow-x-auto px-4 md:px-8 ${layout === "cinema" ? "md:hidden" : ""}`}>
-          {moods.map((m) => {
-            const Icon = m.icon;
-            const on = mood === m.id;
-            return (
-              <button
-                key={m.id}
-                onClick={() => setMood(m.id)}
-                className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-medium ${on ? "bg-chip-on text-chip-on-fg" : "bg-chip text-fg"}`}
-              >
-                <Icon size={15} />
-                {m.label}
-              </button>
-            );
-          })}
+        <div className="mt-4 flex gap-2 px-4 md:hidden">
+          {(
+            [
+              ["all", "All"],
+              ["movies", "Movies"],
+              ["series", "Series"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilter(id)}
+              className={`h-9 rounded-md px-3 text-sm ${filter === id ? "bg-white font-semibold text-black" : "bg-zinc-900 text-white"}`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         {sections.map((section) => (
           <Row key={section.id} id={section.id} title={section.title} items={section.items} onPreview={preview} />
         ))}
       </main>
-
-      <div className="fixed inset-x-0 bottom-20 z-20 flex justify-center px-3 md:bottom-6">
-        <div className="dock flex gap-1 rounded-full p-1">
-          {(
-            [
-              ["all", "All"],
-              ["series", "Series"],
-              ["movies", "Movies"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => setFilter(id)}
-              className={`h-9 rounded-full px-4 text-sm ${filter === id ? "bg-chip-on font-semibold text-chip-on-fg" : "text-fg"}`}
-            >
-              {label}
-            </button>
-          ))}
-          <button onClick={() => setSheet(true)} className="h-9 rounded-full px-4 text-sm text-fg">
-            Categories
-          </button>
-        </div>
-      </div>
-
-      {sheet ? (
-        <button className="fixed inset-0 z-40 bg-bg/70" onClick={() => setSheet(false)} aria-label="Close categories">
-          <div
-            className="sheet absolute inset-x-4 bottom-24 rounded-3xl p-2 text-left md:inset-x-auto md:right-8 md:bottom-24 md:w-80"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <p className="py-3 text-center text-base font-semibold text-fg">Categories</p>
-            {sections.map((section) => (
-              <a
-                key={section.id}
-                href={`#${section.id}`}
-                onClick={() => setSheet(false)}
-                className="block border-t border-line px-4 py-3 text-sm text-fg"
-              >
-                {section.title}
-              </a>
-            ))}
-          </div>
-        </button>
-      ) : null}
     </Shell>
   );
 }

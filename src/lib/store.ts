@@ -41,14 +41,14 @@ export const defaultSub: SubStyle = {
   outline: true,
   background: "none",
   brightness: 100,
-  font: "Inter",
+  font: "Segoe UI",
   arabicFont: "Amiri",
   delay: 0,
 };
 
 export const defaultRows = ["popular-movies", "popular-series", "top-movies", "top-series", "anime"];
-export const latinFonts = ["Inter", "Figtree", "Literata", "Roboto", "Nunito", "Oswald", "Outfit", "Merriweather", "Libre Baskerville", "IBM Plex Sans", "Source Serif 4"];
-export const arabicFonts = ["Amiri", "Noto Naskh Arabic", "Noto Sans Arabic", "Cairo", "Tajawal", "Scheherazade New", "Lateef", "Harmattan", "Readex Pro", "IBM Plex Sans Arabic"];
+export const latinFonts = ["Segoe UI", "Literata", "Roboto", "Merriweather", "IBM Plex Sans", "Source Serif 4"];
+export const arabicFonts = ["Amiri", "Noto Naskh Arabic", "Noto Sans Arabic"];
 
 type Profile = {
   name: string;
@@ -78,6 +78,7 @@ type PieceState = {
   progress: Progress[];
   saveProgress: (p: Progress) => void;
   removeProgress: (id: string, type: Kind) => void;
+  dropFakeProgress: () => void;
   ratings: Record<string, number>;
   rate: (id: string, score: number) => void;
   subLang: string;
@@ -180,6 +181,10 @@ export const usePiece = create<PieceState>()(
           return { progress: [{ ...p, updatedAt: Date.now() }, ...rest].slice(0, 40) };
         }),
       removeProgress: (id, type) => set((s) => ({ progress: s.progress.filter((row) => !(row.id === id && row.type === type)) })),
+      dropFakeProgress: () =>
+        set((s) => ({
+          progress: s.progress.filter((row) => !(row.position === 30 && row.duration === 1000)),
+        })),
       ratings: {},
       rate: (id, score) => set((s) => ({ ratings: { ...s.ratings, [id]: score } })),
       subLang: "en",
@@ -337,6 +342,12 @@ export const usePiece = create<PieceState>()(
     },
   ),
 );
+
+export function isWatching(item: { position: number; duration: number }) {
+  if (item.position === 30 && item.duration === 1000) return false;
+  if (!(item.duration > 60) || !(item.position > 8)) return false;
+  return item.position / item.duration < 0.92;
+}
 
 export function kindLabel(type: Kind) {
   if (type === "series") return "Series";

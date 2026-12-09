@@ -63,10 +63,8 @@ function SportsPage() {
       .catch(() => setNote("The installed sports catalogs did not load."));
   }, [ready, addons]);
 
-  const followed = boards.flatMap((board) => board.items).filter((item) => follows.includes(item.id));
-
   async function play(item: BoardItem) {
-    if (!/^[A-Za-z0-9:_-]{1,80}$/.test(item.playId)) {
+    if (!/^[\w:._%-]{1,180}$/.test(item.playId)) {
       setBusy("That addon id cannot be opened from here.");
       return;
     }
@@ -80,11 +78,11 @@ function SportsPage() {
           addons: addons.map((a) => ({ name: a.name, base: a.base })),
         },
       });
-      const hit = pack.streams[0];
-      if (!hit?.url) {
-        setBusy("That addon listed it, but did not return a stream.");
-        return;
-      }
+      const hit = pack.streams.find((row) => row.url.startsWith("http"));
+        if (!hit?.url) {
+          setBusy("That addon listed it, but did not return a playable link.");
+          return;
+        }
       const type: Kind = item.playType === "series" || item.playType === "anime" ? item.playType : "movie";
       sessionStorage.setItem(
         "pv:play",
@@ -106,9 +104,9 @@ function SportsPage() {
   return (
     <Shell>
       <main className="px-4 pt-8 pb-32 md:px-8">
-        <h1 className="text-3xl font-semibold text-white">Sports</h1>
+        <h1 className="text-2xl font-semibold text-white">Sports</h1>
         <p className="mt-2 max-w-xl text-sm text-zinc-400">
-          Kickoff, teams, and competition only. This schedule does not play or open a stream.
+          The schedule is kickoff and teams only. It does not play. Streams come from a sports addon you installed.
         </p>
         <div className="mt-5 flex flex-wrap gap-2">
           {sports.map((item) => (
@@ -116,51 +114,48 @@ function SportsPage() {
               key={item.id}
               type="button"
               onClick={() => setSport(item.id)}
-              className={`h-9 rounded-full px-4 text-sm ${sport === item.id ? "bg-white font-semibold text-black" : "bg-zinc-900 text-white"}`}
+              className={`h-9 rounded-md px-3 text-sm ${sport === item.id ? "bg-white font-semibold text-black" : "bg-zinc-900 text-white"}`}
             >
               {item.label}
             </button>
           ))}
         </div>
-        {scheduleNote ? <p className="mt-4 text-sm text-zinc-400">{scheduleNote}</p> : null}
-        <div className="mt-4 grid gap-2">
-          {fixtures.map((item) => (
-            <Fixture key={item.id} item={item} />
-          ))}
+        <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <section>
+            <h2 className="text-base font-semibold text-white">Schedule</h2>
+            {scheduleNote ? <p className="mt-3 text-sm text-zinc-400">{scheduleNote}</p> : null}
+            <div className="mt-3 grid gap-2">
+              {fixtures.map((item) => (
+                <Fixture key={item.id} item={item} />
+              ))}
+            </div>
+          </section>
+          <aside>
+            <h2 className="text-base font-semibold text-white">Stremio sports addons</h2>
+            {!addons.length ? (
+              <p className="mt-3 text-sm text-zinc-400">
+                Install a sports addon and its catalogs show here. <Link to="/settings/addons" className="text-white">Addons</Link>
+              </p>
+            ) : (
+              <>
+                {note ? <p className="mt-3 text-sm text-zinc-400">{note}</p> : null}
+                {!note && !boards.length ? <p className="mt-3 text-sm text-zinc-500">None of the installed addons published a sports catalog.</p> : null}
+                {busy ? <p className="mt-2 text-sm text-zinc-500">{busy}</p> : null}
+                {boards.map((board) => (
+                  <section key={`${board.addon}-${board.catalog}`} className="mt-4">
+                    <h3 className="text-sm font-semibold text-white">{board.catalog}</h3>
+                    <p className="text-xs text-zinc-500">{board.addon}</p>
+                    <div className="mt-2 grid gap-2">
+                      {board.items.map((item) => (
+                        <SportRow key={item.id} item={item} on={follows.includes(item.id)} onToggle={() => toggle(item.id)} onPlay={() => void play(item)} />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </>
+            )}
+          </aside>
         </div>
-        {addons.length ? (
-          <>
-            <h2 className="mt-10 text-lg font-semibold text-white">From your addons</h2>
-            <p className="mt-1 text-sm text-zinc-400">Only catalogs you installed. Nothing here is added by the schedule above.</p>
-            {note ? <p className="mt-3 text-sm text-zinc-400">{note}</p> : null}
-            {busy ? <p className="mt-2 text-sm text-zinc-500">{busy}</p> : null}
-            {followed.length ? (
-              <section className="mt-4">
-                <h3 className="text-sm font-semibold text-white">Following</h3>
-                <div className="mt-3 grid gap-2">
-                  {followed.map((item) => (
-                    <SportRow key={item.id} item={item} on={follows.includes(item.id)} onToggle={() => toggle(item.id)} onPlay={() => void play(item)} />
-                  ))}
-                </div>
-              </section>
-            ) : null}
-            {boards.map((board) => (
-              <section key={`${board.addon}-${board.catalog}`} className="mt-6">
-                <h3 className="text-sm font-semibold text-white">{board.catalog}</h3>
-                <p className="text-xs text-zinc-500">{board.addon}</p>
-                <div className="mt-3 grid gap-2">
-                  {board.items.map((item) => (
-                    <SportRow key={item.id} item={item} on={follows.includes(item.id)} onToggle={() => toggle(item.id)} onPlay={() => void play(item)} />
-                  ))}
-                </div>
-              </section>
-            ))}
-          </>
-        ) : (
-          <p className="mt-8 text-sm text-zinc-500">
-            Movies and shows stay hidden until you <Link to="/settings/addons" className="text-white">add an addon</Link>.
-          </p>
-        )}
       </main>
     </Shell>
   );

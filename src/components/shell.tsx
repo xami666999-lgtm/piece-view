@@ -45,6 +45,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     let live = true;
     void Promise.resolve(usePiece.persist.rehydrate()).finally(() => {
       if (!live) return;
+      usePiece.getState().dropFakeProgress();
       setReady(true);
       if (usePiece.getState().profile?.pin) setUnlocked(false);
     });

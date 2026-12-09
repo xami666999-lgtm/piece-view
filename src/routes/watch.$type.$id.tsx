@@ -393,6 +393,11 @@ function WatchPage() {
             <p>Pick a source on the title page first.</p>
             <Link to="/title/$type/$id" params={{ type: type as Kind, id }} className="mt-3 inline-block text-fg">Back to title</Link>
           </div>
+        ) : !payload.url.startsWith("http") ? (
+          <div className="px-4 pt-16 text-sm text-muted">
+            <p>That source has no playable link. Go back and open Sources.</p>
+            <Link to="/title/$type/$id" params={{ type: type as Kind, id }} className="mt-3 inline-block text-fg">Back to title</Link>
+          </div>
         ) : (
           <div>
             <div className="relative bg-bg">

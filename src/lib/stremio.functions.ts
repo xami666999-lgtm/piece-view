@@ -109,15 +109,9 @@ function mapLibrary(raw: unknown) {
     const state = item.state || {};
     const offset = Number(state.timeOffset) || 0;
     const length = Number(state.duration) || 0;
-    const flagged = Number(state.flaggedWatched) || 0;
-    let position = offset > 0 ? offset / 1000 : flagged > 0 ? 100 : 0;
-    let duration = length > 0 ? length / 1000 : flagged > 0 ? 100 : 0;
-    const watchedAt = String(state.lastWatched || "");
-    if (position < 8 && watchedAt) {
-      position = 30;
-      duration = duration || 1000;
-    }
-    if (position < 8 || progress.length >= 40) continue;
+    let position = offset > 0 ? offset / 1000 : 0;
+    let duration = length > 0 ? length / 1000 : 0;
+    if (position <= 8 || duration < 30 || position / duration > 0.92 || progress.length >= 40) continue;
     const parts = String(state.video_id || "").split(":");
     const episode = Number(parts.at(-1));
     const season = Number(parts.at(-2));

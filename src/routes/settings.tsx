@@ -15,7 +15,7 @@ function SettingsPage() {
   return (
     <Shell>
       <main className="px-4 pt-8 pb-32 md:px-8">
-        <h1 className="text-center text-3xl font-semibold text-fg">Settings</h1>
+        <h1 className="text-2xl font-semibold text-white">Settings</h1>
         <div className="mx-auto mt-6 max-w-lg">
           <Link to="/settings/profile" className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3">
             <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-full bg-surface-2 text-sm text-fg">

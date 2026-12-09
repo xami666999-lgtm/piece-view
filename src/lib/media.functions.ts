@@ -6,17 +6,15 @@ import type { AddonHealth, Board, BoardItem, CalendarItem, CastMember, Channel, 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 
 function officialArt(kind: "poster" | "background" | "logo", id: string) {
-  return id.startsWith("tt") ? `https://images.metahub.space/${kind}/large/${id}/img` : undefined;
+  const size = kind === "logo" ? "medium" : "medium";
+  return id.startsWith("tt") ? `https://images.metahub.space/${kind}/${size}/${id}/img` : undefined;
 }
 
 function sharpUrl(url: string | undefined, kind: "poster" | "background" | "logo", id: string) {
-  const official = officialArt(kind, id);
-  if (kind === "logo" && official) return official;
-  if (url) {
-    if (official && /\/(small|medium)\//.test(url)) return official;
-    return url.replace(/\/(small|medium)\//, "/large/");
-  }
-  return official;
+  if (kind === "logo") return officialArt(kind, id) || (url ? url.replace("/small/", "/medium/") : undefined);
+  if (!url) return officialArt(kind, id);
+  if (url.includes("/small/")) return url.replace("/small/", "/medium/");
+  return url;
 }
 
 function pathPart(value: string) {
@@ -109,7 +107,11 @@ async function getJson(url: string, timeoutMs = 12000, label = "Addon"): Promise
       signal: ctrl.signal,
       headers: { accept: "application/json", "user-agent": "PieceView/1.9" },
     });
-    if (!res.ok) throw new Error(`${label} did not answer (${res.status}).`);
+    if (!res.ok) {
+      const error = new Error(`${label} did not answer (${res.status}).`) as Error & { status?: number };
+      error.status = res.status;
+      throw error;
+    }
     const text = await res.text();
     if (text.length > 2_000_000) throw new Error("Addon response was too large.");
     try {
@@ -163,10 +165,11 @@ async function catalogJson(base: string, type: string, id: string, extra?: strin
   const tail = extra ? `/${extra}` : "";
   const plain = addonJoin(base, `catalog/${pathPart(type)}/${pathPart(id)}${tail}.json`);
   try {
-    return await getJson(plain, 8000, "Catalog");
+    return await getJson(plain, 4000, "Catalog");
   } catch (err) {
-    if (extra) throw err;
-    return await getJson(addonJoin(base, `catalog/${pathPart(type)}/${pathPart(id)}/skip=0.json`), 8000, "Catalog");
+    const status = (err as { status?: number }).status;
+    if (extra || status === 400 || status === 404 || status === 401) throw err;
+    return await getJson(addonJoin(base, `catalog/${pathPart(type)}/${pathPart(id)}/skip=0.json`), 4000, "Catalog");
   }
 }
 
@@ -235,7 +238,7 @@ async function personPhoto(name: string) {
   const key = name.trim().toLowerCase();
   if (!key || photoCache.has(key)) return photoCache.get(key);
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 2500);
+  const timer = setTimeout(() => ctrl.abort(), 800);
   let photo: string | undefined;
   try {
     const slug = encodeURIComponent(name.trim().replace(/\s+/g, "_"));
@@ -258,7 +261,7 @@ async function personPhoto(name: string) {
 }
 
 async function withPhotos(names: string[]): Promise<CastMember[]> {
-  const picked = names.map((name) => name.trim()).filter(Boolean).slice(0, 12);
+  const picked = names.map((name) => name.trim()).filter(Boolean).slice(0, 6);
   return Promise.all(picked.map(async (name) => ({ name, photo: await personPhoto(name) })));
 }
 
@@ -274,26 +277,111 @@ function asNames(value: unknown) {
     .filter(Boolean);
 }
 
-export const searchTitles = createServerFn({ method: "GET" })
-  .validator((input: { q: string }) => {
+async function cinemetaSearch(q: string) {
+  const query = encodeURIComponent(q);
+  const [movies, series] = await Promise.all([
+    getJson(`${CINEMETA}/catalog/movie/top/search=${query}.json`, 6000, "Search").catch(() => ({})),
+    getJson(`${CINEMETA}/catalog/series/top/search=${query}.json`, 6000, "Search").catch(() => ({})),
+  ]);
+  return [...take(movies, "movie"), ...take(series, "series")];
+}
+
+async function gatherSearch(q: string, addons: { name: string; base: string }[]) {
+  const own = await Promise.all(
+    addons.map(async (addon) => {
+      try {
+        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 3000, "Addon");
+        const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
+        const picked = (catalogs as { type?: string; id?: string; extra?: { name?: string }[] }[])
+          .filter((catalog) => catalog.id && (catalog.type === "movie" || catalog.type === "series"))
+          .filter((catalog) => (catalog.extra || []).some((extra) => extra.name === "search"))
+          .slice(0, 2);
+        const found = await Promise.all(
+          picked.map(async (catalog) => {
+            try {
+              const json = await catalogJson(addon.base, catalog.type || "movie", catalog.id || "", `search=${encodeURIComponent(q)}`);
+              return take(json, catalog.type === "series" ? "series" : "movie");
+            } catch {
+              return [];
+            }
+          }),
+        );
+        return found.flat();
+      } catch {
+        return [];
+      }
+    }),
+  );
+  return [...(await cinemetaSearch(q)), ...own.flat()];
+}
+
+async function searchPhrases(key: string, sentence: string) {
+  const xai = key.startsWith("xai-");
+  const res = await fetch(xai ? "https://api.x.ai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model: xai ? "grok-3" : "gpt-4o-mini",
+      max_tokens: 80,
+      messages: [
+        {
+          role: "system",
+          content: 'Turn the request into up to 2 short title searches. Reply with JSON only: {"q":["..."]}. Do not invent a plot.',
+        },
+        { role: "user", content: sentence },
+      ],
+    }),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) return [];
+  const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const raw = json.choices?.[0]?.message?.content || "";
+  const match = raw.match(/\{[\s\S]*\}/);
+  if (!match) return [];
+  const parsed = JSON.parse(match[0]) as { q?: unknown };
+  return (Array.isArray(parsed.q) ? parsed.q : []).map((item) => String(item).trim()).filter((item) => item.length > 1 && item.length < 60).slice(0, 2);
+}
+
+export const searchTitles = createServerFn({ method: "POST" })
+  .validator((input: { q: string; addons?: { name: string; base: string }[]; key?: string }) => {
     const q = String(input?.q ?? "").trim();
-    if (q.length < 1 || q.length > 80) throw new Error("Search must be 1–80 characters.");
-    return { q };
+    if (q.length < 1 || q.length > 120) throw new Error("Search must be 1–120 characters.");
+    const key = String(input?.key ?? "").trim();
+    return {
+      q,
+      key: /^[A-Za-z0-9_-]{20,200}$/.test(key) ? key : "",
+      addons: (input?.addons ?? []).slice(0, 8).map((addon) => ({
+        name: String(addon?.name || "Addon"),
+        base: String(addon?.base || ""),
+      })),
+    };
   })
   .handler(async ({ data }): Promise<Title[]> => {
-    const q = encodeURIComponent(data.q);
-    const [movies, series] = await Promise.all([
-      getJson(`${CINEMETA}/catalog/movie/top/search=${q}.json`).catch(() => ({})),
-      getJson(`${CINEMETA}/catalog/series/top/search=${q}.json`).catch(() => ({})),
-    ]);
-    return [...take(movies, "movie"), ...take(series, "series")].slice(0, 30);
+    const phrases = [data.q];
+    if (data.key && data.q.includes(" ")) {
+      const extra = await searchPhrases(data.key, data.q).catch(() => []);
+      for (const phrase of extra) {
+        if (!phrases.some((item) => item.toLowerCase() === phrase.toLowerCase())) phrases.push(phrase);
+      }
+    }
+    const batches = await Promise.all(phrases.slice(0, 3).map((phrase) => gatherSearch(phrase, data.addons)));
+    const seen = new Set<string>();
+    const found: Title[] = [];
+    for (const row of batches.flat()) {
+      const key = `${row.type}:${row.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push(row);
+      if (found.length >= 40) break;
+    }
+    return found;
   });
 
 export const loadDetail = createServerFn({ method: "GET" })
   .validator((input: { type: Kind; id: string }) => {
     const type = input?.type;
     const id = String(input?.id ?? "");
-    if ((type !== "movie" && type !== "series" && type !== "anime") || !id || id.length > 80) {
+    if ((type !== "movie" && type !== "series" && type !== "anime") || !id || id.length > 180) {
       throw new Error("Unknown title.");
     }
     return { type, id };
@@ -337,7 +425,23 @@ export const loadDetail = createServerFn({ method: "GET" })
         trailers: [],
       };
     }
-    const json = await getJson(`${CINEMETA}/meta/${data.type}/${encodeURIComponent(data.id)}.json`);
+    let json: Record<string, unknown>;
+    try {
+      json = await getJson(`${CINEMETA}/meta/${data.type}/${encodeURIComponent(data.id)}.json`, 8000, "Details");
+    } catch {
+      return {
+        id: data.id,
+        type: data.type,
+        name: data.id,
+        poster: officialArt("poster", data.id),
+        background: officialArt("background", data.id),
+        logo: officialArt("logo", data.id),
+        videos: [],
+        cast: [],
+        people: [],
+        trailers: [],
+      };
+    }
     const meta = (json.meta || {}) as Record<string, unknown>;
     const base = slim(meta, data.type);
     if (!base) throw new Error("No details for this title.");
@@ -405,16 +509,20 @@ export const loadCard = createServerFn({ method: "GET" })
   .validator((input: { type: Kind; id: string }) => {
     const type = input?.type;
     const id = String(input?.id ?? "");
-    if ((type !== "movie" && type !== "series" && type !== "anime") || !id || id.length > 80) {
+    if ((type !== "movie" && type !== "series" && type !== "anime") || !id || id.length > 180) {
       throw new Error("Unknown title.");
     }
     return { type, id };
   })
   .handler(async ({ data }): Promise<Title | null> => {
     if (data.type === "anime") return null;
-    const json = await getJson(`${CINEMETA}/meta/${data.type}/${encodeURIComponent(data.id)}.json`);
-    const meta = (json.meta || {}) as Record<string, unknown>;
-    return slim(meta, data.type);
+    try {
+      const json = await getJson(`${CINEMETA}/meta/${data.type}/${encodeURIComponent(data.id)}.json`, 5000, "Details");
+      const meta = (json.meta || {}) as Record<string, unknown>;
+      return slim(meta, data.type);
+    } catch {
+      return null;
+    }
   });
 
 export const loadHomeCatalogs = createServerFn({ method: "POST" })
@@ -425,29 +533,35 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
     })),
   }))
   .handler(async ({ data }): Promise<{ title: string; items: Title[] }[]> => {
-    const rows: { title: string; items: Title[] }[] = [];
-    for (const addon of data.addons) {
+    const jobs = data.addons.slice(0, 8).map(async (addon) => {
+      const rows: { title: string; items: Title[] }[] = [];
       try {
-        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 8000);
+        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 3500, "Addon");
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
         const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { name?: string; isRequired?: boolean }[] }[])
           .filter((catalog) => catalog.id && (catalog.type === "movie" || catalog.type === "series" || catalog.type === "anime"))
           .filter((catalog) => !(catalog.extra || []).some((extra) => extra.isRequired && extra.name !== "skip"))
-          .slice(0, 4);
-        for (const catalog of picked) {
-          try {
-            const json = await catalogJson(addon.base, catalog.type || "movie", catalog.id || "");
-            const kind: Kind = catalog.type === "series" ? "series" : catalog.type === "anime" ? "anime" : "movie";
-            const items = take(json, kind);
-            if (items.length) rows.push({ title: String(catalog.name || catalog.id || addon.name), items });
-          } catch {
-            continue;
-          }
-        }
+          .slice(0, 2);
+        const found = await Promise.all(
+          picked.map(async (catalog) => {
+            try {
+              const json = await catalogJson(addon.base, catalog.type || "movie", catalog.id || "");
+              const kind: Kind = catalog.type === "series" ? "series" : catalog.type === "anime" ? "anime" : "movie";
+              const items = take(json, kind);
+              if (!items.length) return null;
+              return { title: String(catalog.name || catalog.id || addon.name), items };
+            } catch {
+              return null;
+            }
+          }),
+        );
+        for (const row of found) if (row) rows.push(row);
       } catch {
-        continue;
+        return rows;
       }
-    }
+      return rows;
+    });
+    const rows = (await Promise.all(jobs)).flat();
     return rows.slice(0, 8);
   });
 
@@ -532,12 +646,13 @@ function mapStream(raw: Record<string, unknown>, addon: string): StreamHit | nul
 function scoreStream(stream: StreamHit) {
   const text = `${stream.name} ${stream.title}`.toLowerCase();
   let score = 0;
+  if (!stream.url.startsWith("http")) score -= 80;
   if (text.includes("2160") || text.includes("4k")) score += 40;
   if (text.includes("1080")) score += 30;
   if (text.includes("720")) score += 15;
   if (text.includes("cam") || text.includes("ts") || text.includes("hdcam")) score -= 40;
   if (stream.url.includes(".m3u8")) score -= 5;
-  if (stream.url.startsWith("https://")) score += 5;
+  if (stream.url.startsWith("https://")) score += 25;
   return score;
 }
 
@@ -681,47 +796,55 @@ export const loadAddonBoards = createServerFn({ method: "POST" })
     })),
   }))
   .handler(async ({ data }): Promise<Board[]> => {
-    const boards: Board[] = [];
-    for (const addon of data.addons) {
+    const jobs = data.addons.map(async (addon) => {
+      const boards: Board[] = [];
       try {
-        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 8000);
+        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 3500, "Addon");
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
         const addonSports = SPORT.test(addon.name);
         const picked = (catalogs as { type?: string; id?: string; name?: string }[])
           .filter((catalog) => catalog.id && catalog.type)
           .filter((catalog) => {
             const text = `${catalog.type} ${catalog.id} ${catalog.name || ""}`;
-            if (catalog.type === "tv" || catalog.type === "channel") return addonSports || SPORT.test(text);
             return addonSports || SPORT.test(text);
           })
-          .slice(0, 4);
-        for (const catalog of picked) {
-          const json = await catalogJson(addon.base, catalog.type || "movie", String(catalog.id || ""));
-          const metas = Array.isArray(json.metas) ? json.metas : [];
-          const items: BoardItem[] = [];
-          for (const raw of metas.slice(0, 24)) {
-            const row = raw as Record<string, unknown>;
-            if (!row.id || !row.name) continue;
-            const playId = String(row.id);
-            items.push({
-              id: `${addon.name}:${catalog.id}:${playId}`,
-              name: String(row.name),
-              poster: row.poster ? String(row.poster) : row.logo ? String(row.logo) : undefined,
-              description: row.description ? String(row.description).slice(0, 180) : undefined,
-              when: catalogWhen(row),
-              addon: addon.name,
-              catalog: String(catalog.name || catalog.id),
-              playType: String(catalog.type || "movie"),
-              playId,
-            });
-          }
-          if (items.length) boards.push({ addon: addon.name, catalog: String(catalog.name || catalog.id), items });
-        }
+          .slice(0, 3);
+        const found = await Promise.all(
+          picked.map(async (catalog) => {
+            try {
+              const json = await catalogJson(addon.base, catalog.type || "movie", String(catalog.id || ""));
+              const metas = Array.isArray(json.metas) ? json.metas : [];
+              const items: BoardItem[] = [];
+              for (const raw of metas.slice(0, 24)) {
+                const row = raw as Record<string, unknown>;
+                if (!row.id || !row.name) continue;
+                const playId = String(row.id);
+                items.push({
+                  id: `${addon.name}:${catalog.id}:${playId}`,
+                  name: String(row.name),
+                  poster: row.poster ? String(row.poster) : row.logo ? String(row.logo) : undefined,
+                  description: row.description ? String(row.description).slice(0, 180) : undefined,
+                  when: catalogWhen(row),
+                  addon: addon.name,
+                  catalog: String(catalog.name || catalog.id),
+                  playType: String(catalog.type || "movie"),
+                  playId,
+                });
+              }
+              if (!items.length) return null;
+              return { addon: addon.name, catalog: String(catalog.name || catalog.id), items };
+            } catch {
+              return null;
+            }
+          }),
+        );
+        for (const row of found) if (row) boards.push(row);
       } catch {
-        continue;
+        return boards;
       }
-    }
-    return boards.slice(0, 12);
+      return boards;
+    });
+    return (await Promise.all(jobs)).flat().slice(0, 12);
   });
 
 export const loadSportsSchedule = createServerFn({ method: "GET" })

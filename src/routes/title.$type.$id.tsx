@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Check, Download, Eye, Menu, Play, Plus, Youtube } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
 import { ImdbMark, TitleMark } from "@/components/media";
 import { loadDetail, loadStreams, resolveDebrid, searchTitles } from "@/lib/media.functions";
@@ -25,7 +25,7 @@ export const Route = createFileRoute("/title/$type/$id")({
 });
 
 function TitlePage() {
-  const { detail } = Route.useLoaderData();
+  const detail = rememberCard(Route.useLoaderData().detail);
   const navigate = useNavigate();
   const addons = usePiece((s) => s.addons);
   const saved = usePiece((s) => s.library.some((x) => x.id === detail.id && x.type === detail.type));
@@ -49,8 +49,7 @@ function TitlePage() {
   const [episodeId, setEpisodeId] = useState(opener?.id || "");
   const [epQuery, setEpQuery] = useState("");
   const [related, setRelated] = useState<Title[]>([]);
-  const holdTimer = useRef<number | null>(null);
-  const held = useRef(false);
+  const [playNote, setPlayNote] = useState("");
 
   const seasons = [...new Set(detail.videos.map((v) => v.season))].sort((a, b) => a - b);
   const episodes = detail.videos.filter((v) => v.season === season);
@@ -72,6 +71,15 @@ function TitlePage() {
     setSeason(video.season);
     setEpisodeId(video.id);
   }, [detail.id, detail.videos]);
+
+  useEffect(() => {
+    const key = `${detail.type}:${detail.id}`;
+    if (sessionStorage.getItem("pv:autoplay") !== key) return;
+    sessionStorage.removeItem("pv:autoplay");
+    void playBest();
+    // The hero asked to play this title once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail.id, detail.type]);
 
   useEffect(() => {
     const q = detail.name.replace(/\s+\d+$/, "").replace(/:\s+.*/, "");
@@ -165,36 +173,43 @@ function TitlePage() {
   }
 
   async function playBest() {
+    setPlayNote("Looking for a stream…");
     const hits = streams?.length ? streams : await sources(streamId);
-    if (!hits[0]) {
+    const chosen = hits.find((hit) => hit.url.startsWith("http"));
+    if (!chosen) {
+      setStreams(hits);
       setOpen(true);
+      setPlayNote(hits.length ? "That source has no link to play. Pick another one." : "No addon returned a stream.");
       return;
     }
-    go(await unlock(hits[0]), selected, hits);
-  }
-
-  function startHold() {
-    held.current = false;
-    holdTimer.current = window.setTimeout(() => {
-      held.current = true;
+    const unlocked = await unlock(chosen);
+    if (!unlocked.url.startsWith("http")) {
+      setStreams(hits);
       setOpen(true);
-      void sources();
-    }, 480);
-  }
-
-  function endHold() {
-    if (holdTimer.current) window.clearTimeout(holdTimer.current);
-    holdTimer.current = null;
-    if (!held.current) void playBest();
+      setPlayNote("Debrid did not return a playable link. Pick another source.");
+      return;
+    }
+    go(unlocked, selected, hits);
   }
 
   async function playEpisode(forId: string, video: { id: string; season: number; episode: number; title: string }) {
+    setPlayNote("Looking for a stream…");
     const hits = await sources(forId);
-    if (!hits[0]) {
+    const chosen = hits.find((hit) => hit.url.startsWith("http"));
+    if (!chosen) {
+      setStreams(hits);
       setOpen(true);
+      setPlayNote(hits.length ? "That source has no link to play. Pick another one." : "No addon returned a stream.");
       return;
     }
-    go(await unlock(hits[0]), video, hits);
+    const unlocked = await unlock(chosen);
+    if (!unlocked.url.startsWith("http")) {
+      setStreams(hits);
+      setOpen(true);
+      setPlayNote("Debrid did not return a playable link. Pick another source.");
+      return;
+    }
+    go(unlocked, video, hits);
   }
 
   async function packFor(forId: string) {
@@ -269,7 +284,7 @@ function TitlePage() {
               ) : null}
               {detail.description ? <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-zinc-100">{detail.description}</p> : null}
               <div className="mt-6 flex flex-wrap items-center gap-2">
-                <button type="button" onPointerDown={startHold} onPointerUp={endHold} onPointerCancel={endHold} onContextMenu={(e) => { e.preventDefault(); setOpen(true); void sources(); }} className="inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-black">
+                <button type="button" onClick={() => void playBest()} onContextMenu={(e) => { e.preventDefault(); setOpen(true); void sources(); }} className="inline-flex h-12 items-center gap-2 rounded-md bg-white px-6 text-sm font-semibold text-black">
                   <Play size={16} fill="currentColor" />
                   {progress && progress.position > 8 ? "Resume" : "Play"}
                 </button>
@@ -278,6 +293,7 @@ function TitlePage() {
                 <Round icon={<Check size={18} />} label="Mark watched" onClick={() => saveProgress({ ...detail, position: 100, duration: 100, updatedAt: Date.now() })} />
                 <Round icon={<Menu size={18} />} label="Sources" onClick={() => { setOpen(true); void sources(); }} />
               </div>
+              {playNote ? <p className="mt-3 max-w-md text-sm text-zinc-200">{playNote}</p> : null}
               {detail.id.startsWith("tt") ? <a className="mt-4 inline-block text-xs text-zinc-300" href={`https://www.imdb.com/title/${detail.id}/parentalguide`} target="_blank" rel="noreferrer">Parental guide{detail.guide ? ` · ${detail.guide}` : ""}</a> : null}
               <div className="mt-4 flex gap-2 text-sm">
                 {(["love", "like", "no"] as const).map((value) => (
@@ -297,7 +313,7 @@ function TitlePage() {
             <div className="relative z-10 grid min-h-screen lg:grid-cols-[minmax(0,1fr)_23rem]">
               <div className="flex flex-col justify-end px-5 py-8 md:justify-center md:px-12">
                 <button type="button" onClick={() => navigate({ to: "/discover" })} className="mb-5 w-fit text-sm text-zinc-300">Back</button>
-                {titlesAsText ? <h1 className="text-4xl font-extrabold tracking-tight md:text-5xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={detail.logo} />}
+                {titlesAsText ? <h1 className="text-4xl font-semibold md:text-5xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={detail.logo} />}
                 <p className="mt-4 flex flex-wrap items-center gap-3 text-sm">
                   {detail.year ? <span>{detail.year}</span> : null}
                   {detail.runtime ? <span>{detail.runtime}</span> : null}
@@ -330,7 +346,7 @@ function TitlePage() {
                   </>
                 ) : null}
                 <div className="mt-6 flex flex-wrap items-center gap-2">
-                  <button type="button" onPointerDown={startHold} onPointerUp={endHold} onPointerCancel={endHold} onContextMenu={(e) => { e.preventDefault(); setOpen(true); void sources(); }} className="inline-flex h-11 items-center gap-2 rounded-md bg-white px-5 text-sm font-semibold text-black">
+                  <button type="button" onClick={() => void playBest()} onContextMenu={(e) => { e.preventDefault(); setOpen(true); void sources(); }} className="inline-flex h-11 items-center gap-2 rounded-md bg-white px-5 text-sm font-semibold text-black">
                     <Play size={16} fill="currentColor" />
                     {progress && progress.position > 8 ? "Resume" : "Play"}
                   </button>
@@ -339,6 +355,7 @@ function TitlePage() {
                   <Round icon={<Plus size={18} />} label={saved ? "In my list" : "My list"} onClick={() => toggleLibrary(detail)} />
                   <Round icon={<Eye size={18} />} label="Spoilers" onClick={() => setHideSpoilers(!hideSpoilers)} />
                 </div>
+                {playNote ? <p className="mt-3 max-w-md text-sm text-zinc-200">{playNote}</p> : null}
                 <div className="mt-4 flex flex-wrap gap-2 text-sm">
                   {(["love", "like", "no"] as const).map((value) => (
                     <button key={value} type="button" onClick={() => setTaste(detail, value)} className={`h-9 rounded-full px-3 ${taste === value ? "bg-white text-black" : "bg-white/10 text-white"}`}>
@@ -537,4 +554,28 @@ function FactList({ title, rows }: { title: string; rows: [string, string][] }) 
       </dl>
     </section>
   );
+}
+
+function rememberCard<T extends { id: string; type: string; name: string; poster?: string; background?: string; logo?: string; description?: string; year?: string; imdbRating?: string; genres?: string[] }>(detail: T): T {
+  if (typeof sessionStorage === "undefined") return detail;
+  try {
+    const raw = sessionStorage.getItem("pv:card");
+    if (!raw) return detail;
+    const card = JSON.parse(raw) as T;
+    if (card.id !== detail.id || card.type !== detail.type) return detail;
+    const unnamed = !detail.name || detail.name === detail.id;
+    return {
+      ...detail,
+      name: unnamed ? card.name : detail.name,
+      poster: detail.poster || card.poster,
+      background: detail.background || card.background,
+      logo: detail.logo || card.logo,
+      description: detail.description || card.description,
+      year: detail.year || card.year,
+      imdbRating: detail.imdbRating || card.imdbRating,
+      genres: detail.genres?.length ? detail.genres : card.genres,
+    };
+  } catch {
+    return detail;
+  }
 }

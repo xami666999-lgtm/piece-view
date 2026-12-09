@@ -13,8 +13,8 @@ function LibraryPage() {
   return (
     <Shell>
       <main className="px-4 pt-8 pb-32 md:px-8">
-        <h1 className="text-2xl font-semibold text-fg">Library</h1>
-        <p className="mt-1 text-sm text-muted">Titles you save. Watching them is separate.</p>
+        <h1 className="text-2xl font-semibold text-white">Library</h1>
+        <p className="mt-1 text-sm text-zinc-400">Saved titles. Continue Watching stays on Home.</p>
         {ready && library.length ? (
           <div className="poster-grid mt-6">
             {library.map((item) => (
