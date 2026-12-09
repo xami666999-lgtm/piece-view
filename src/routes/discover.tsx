@@ -3,8 +3,9 @@ import { Play } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ContinueCard, HeroSlide, Row } from "@/components/media";
 import { Shell } from "@/components/shell";
-import { loadAddonBoards, loadCalendar, loadCard, loadHome, loadHomeCatalogs, loadStreams, traktListRows } from "@/lib/media.functions";
-import { defaultRows, isWatching, playAddons, usePiece, type LayoutMode } from "@/lib/store";
+import { loadAddonBoards, loadCalendar, loadCard, loadHome, loadHomeCatalogs, traktListRows } from "@/lib/media.functions";
+import { openBoardItem } from "@/lib/open-board";
+import { defaultRows, isWatching, usePiece, type LayoutMode } from "@/lib/store";
 import type { BoardItem, HomeData, Title } from "@/lib/types";
 
 export const Route = createFileRoute("/discover")({
@@ -246,45 +247,14 @@ function Home() {
 
   async function playBoard(item: BoardItem) {
     if (playingId) return;
-    if (!/^[\w:._%-]{1,180}$/.test(item.playId)) {
-      setPlayNote("That addon id cannot be opened.");
-      return;
-    }
-    const streamType = /^[a-z0-9._-]{1,32}$/i.test(item.playType) ? item.playType.toLowerCase() : "movie";
-    const routeType = streamType === "series" || streamType === "anime" ? streamType : "movie";
     setPlayingId(item.id);
     setPlayNote("");
     try {
-      const pack = await loadStreams({
-        data: {
-          type: streamType,
-          id: item.playId,
-          timeout: usePiece.getState().addonTimeout,
-          addons: playAddons(addons),
-        },
-      });
-      const hit = pack.streams.find((row) => row.url.startsWith("http"));
-      if (!hit?.url) {
-        setPlayNote(`${item.name} is listed, but that addon did not return a playable link.`);
-        return;
-      }
-      sessionStorage.setItem(
-        "pv:play",
-        JSON.stringify({
-          url: hit.url,
-          type: routeType,
-          id: item.playId,
-          name: item.name,
-          poster: item.poster,
-          alts: pack.streams
-            .filter((row) => row.url.startsWith("http") && row.url !== hit.url)
-            .slice(0, 8)
-            .map((row) => ({ url: row.url, infoHash: row.infoHash })),
-        }),
-      );
-      void navigate({ to: "/watch/$type/$id", params: { type: routeType as "movie" | "series" | "anime", id: item.playId } });
-    } catch {
-      setPlayNote("That stream did not load.");
+      const next = await openBoardItem(item);
+      sessionStorage.setItem("pv:play", JSON.stringify(next));
+      void navigate({ to: "/watch/$type/$id", params: { type: next.type, id: next.id } });
+    } catch (err) {
+      setPlayNote(err instanceof Error ? err.message : "That stream did not load.");
     } finally {
       setPlayingId("");
     }
@@ -294,50 +264,6 @@ function Home() {
     <Shell>
       <main className="pb-24 md:pb-10">
         <section className={`hero bg-[#111] ${layout === "unfold" ? "hero-short" : ""}`}>
-          <button
-            type="button"
-            onClick={() => setStudio((open) => !open)}
-            className="absolute top-4 right-4 z-20 hidden h-10 rounded-md border border-white/15 bg-black/70 px-3 text-sm text-white md:inline-flex"
-          >
-            Layout
-          </button>
-          {studio ? (
-            <div className="sheet absolute top-16 right-6 z-20 hidden w-60 rounded-3xl p-3 md:block">
-              <p className="px-2 pb-2 text-xs tracking-wide text-faint uppercase">Layout</p>
-              {(["classic", "cinema", "unfold"] as LayoutMode[]).map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setLayout(id)}
-                  className={`mb-1 flex w-full items-center rounded-full px-3 py-2 text-sm capitalize ${layout === id ? "bg-chip-on text-chip-on-fg" : "text-fg"}`}
-                >
-                  <span className="flex-1 text-left">{id}</span>
-                  {layout === id ? <span>On</span> : null}
-                </button>
-              ))}
-              <div className="mt-2 flex items-center justify-between px-2 text-sm text-fg">
-                <span>Size</span>
-                <span className="flex items-center gap-2">
-                  <button type="button" aria-label="Smaller posters" onClick={() => setPosterScale(Math.max(80, posterScale - 5))} className="h-7 w-7 rounded-full bg-chip">−</button>
-                  {posterScale}%
-                  <button type="button" aria-label="Larger posters" onClick={() => setPosterScale(Math.min(130, posterScale + 5))} className="h-7 w-7 rounded-full bg-chip">+</button>
-                </span>
-              </div>
-              <div className="mt-3 border-t border-line pt-2">
-                {sections.map((section) => (
-                  <div key={section.id} className="flex items-center gap-2 px-2 py-1 text-xs text-muted">
-                    <span className="flex-1 truncate">{section.title}</span>
-                    <button type="button" aria-label={`Move ${section.title} up`} onClick={() => moveRow(section.id, -1)}>Up</button>
-                    <button type="button" aria-label={`Move ${section.title} down`} onClick={() => moveRow(section.id, 1)}>Down</button>
-                  </div>
-                ))}
-              </div>
-              <button type="button" onClick={resetHome} className="mt-2 w-full py-2 text-sm text-muted">Reset Home</button>
-              <button type="button" onClick={() => setFamilyNight(!familyNight)} className="w-full py-2 text-sm text-fg">
-                Family night {familyNight ? "on" : "off"}
-              </button>
-            </div>
-          ) : null}
           {shown ? (
             <HeroSlide item={shown} active kicker={shown.type === "movie" ? "POPULAR - MOVIE" : shown.type === "anime" ? "POPULAR - ANIME" : "POPULAR - SERIES"}>
               <div className="mt-4 flex items-center gap-2">
@@ -368,46 +294,19 @@ function Home() {
               <p className="max-w-sm text-sm text-zinc-400">{error || "Loading posters…"}</p>
             </div>
           )}
-          <div className="absolute inset-x-0 bottom-3 z-10 flex justify-center gap-1.5">
+          <div className="absolute top-1/3 right-3 z-10 flex flex-col gap-1.5">
             {slides.map((slide, i) => (
               <button
                 key={`${slide.type}-${slide.id}`}
                 aria-label={`Show ${slide.name}`}
                 onClick={() => setHero(i)}
-                className={`h-1 rounded-full ${i === hero ? "w-5 bg-white" : "w-1.5 bg-white/40"}`}
+                className={`w-1 rounded-full ${i === hero ? "h-5 bg-white" : "h-1.5 bg-white/40"}`}
               />
             ))}
           </div>
         </section>
 
-        <div className="flex gap-1 px-4 pt-4 md:px-8">
-          {(
-            [
-              ["all", "All"],
-              ["movies", "Movies"],
-              ["series", "Series"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setFilter(id)}
-              className={`h-8 rounded px-3 text-sm ${filter === id ? "bg-white font-semibold text-black" : "text-zinc-300"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-
-        {error ? <p className="px-4 pt-4 text-sm text-zinc-400 md:px-8">{error}</p> : null}
-        {!addons.length ? (
-          <p className="px-4 pt-3 text-sm text-zinc-400 md:px-8">
-            Home plays from your addons. Xperience is optional — paste its install link on the Addons page or in the search bar.
-          </p>
-        ) : null}
-        {playNote ? <p className="px-4 pt-3 text-sm text-zinc-300 md:px-8">{playNote}</p> : null}
-
-        <div className="relative z-10 -mt-10">
+        <div className={`relative z-10 ${layout === "unfold" ? "-mt-6" : "-mt-24 md:-mt-32"}`}>
         {watching.length ? (
           <section className="relative z-10 mt-4">
             <h2 className="px-4 text-base font-semibold text-white md:px-8">Continue Watching</h2>
@@ -431,6 +330,86 @@ function Home() {
               ))}
             </div>
           </section>
+        ) : null}
+
+        <div className="mt-4 flex flex-wrap items-center gap-2 px-4 md:px-8">
+          {(
+            [
+              ["all", "All"],
+              ["movies", "Movies"],
+              ["series", "Series"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilter(id)}
+              className={`h-9 rounded-md px-3 text-sm ${filter === id ? "bg-white font-semibold text-black" : "bg-white/10 text-white"}`}
+            >
+              {label}
+            </button>
+          ))}
+          <Link to="/shuffle" className="inline-flex h-9 items-center rounded-md bg-white/10 px-3 text-sm text-white">
+            Shuffle
+          </Link>
+          <button type="button" onClick={() => setStudio((open) => !open)} className="h-9 rounded-md bg-white/10 px-3 text-sm text-white">
+            Layout
+          </button>
+        </div>
+        {error ? <p className="mt-3 px-4 text-sm text-zinc-400 md:px-8">{error}</p> : null}
+        {!addons.length ? (
+          <p className="mt-2 px-4 text-sm text-zinc-500 md:px-8">Home plays from your addons. Until one is installed, these rows are the public catalogs.</p>
+        ) : null}
+        {playNote ? <p className="mt-2 px-4 text-sm text-zinc-300 md:px-8">{playNote}</p> : null}
+        {studio ? (
+          <div className="fixed top-16 right-4 z-40 w-72 rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-white shadow-2xl md:right-6">
+            <div className="flex items-center justify-between">
+              <p className="font-semibold">Layout</p>
+              <button type="button" onClick={() => setStudio(false)} className="text-zinc-400">
+                Close
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {(["classic", "cinema", "unfold"] as LayoutMode[]).map((mode) => (
+                <button key={mode} type="button" onClick={() => setLayout(mode)} className={`h-9 rounded-full px-3 capitalize ${layout === mode ? "bg-white text-black" : "bg-white/10"}`}>
+                  {mode}
+                </button>
+              ))}
+            </div>
+            <label className="mt-3 block text-xs text-zinc-400">
+              Poster size {posterScale}%
+              <input type="range" min={80} max={140} value={posterScale} onChange={(event) => setPosterScale(Number(event.target.value))} className="mt-1 w-full" />
+            </label>
+            <div className="mt-3 flex max-h-40 flex-col gap-1 overflow-y-auto">
+              {(rowOrder.length ? rowOrder : defaultRows).map((row) => (
+                <div key={row} className="flex items-center justify-between gap-2">
+                  <span className="truncate text-xs capitalize">{row.replaceAll("-", " ")}</span>
+                  <span className="flex gap-1">
+                    <button type="button" onClick={() => moveRow(row, -1)} className="h-7 rounded bg-white/10 px-2">
+                      Up
+                    </button>
+                    <button type="button" onClick={() => moveRow(row, 1)} className="h-7 rounded bg-white/10 px-2">
+                      Down
+                    </button>
+                  </span>
+                </div>
+              ))}
+            </div>
+            <label className="mt-3 flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={familyNight} onChange={(event) => setFamilyNight(event.target.checked)} />
+              Family night
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                resetHome();
+                setStudio(false);
+              }}
+              className="mt-3 h-9 w-full rounded-md bg-white/10"
+            >
+              Reset home
+            </button>
+          </div>
         ) : null}
 
         {addonRows.map((row) => (
@@ -458,25 +437,6 @@ function Home() {
         {lists.map((list) => (
           <Row key={list.name} title={list.name} items={list.items} onPreview={preview} />
         ))}
-
-        <div className="mt-4 flex gap-2 px-4 md:hidden">
-          {(
-            [
-              ["all", "All"],
-              ["movies", "Movies"],
-              ["series", "Series"],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setFilter(id)}
-              className={`h-9 rounded-md px-3 text-sm ${filter === id ? "bg-white font-semibold text-black" : "bg-zinc-900 text-white"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
 
         {sections.map((section) => (
           <Row key={section.id} id={section.id} title={section.title} items={section.items} onPreview={preview} />

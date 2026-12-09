@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Play, Plus } from "lucide-react";
-import { useRef, useState, type ReactNode, type WheelEvent } from "react";
+import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from "react";
 import { createPortal } from "react-dom";
 import type { Title } from "@/lib/types";
 import { kindLabel, usePiece } from "@/lib/store";
@@ -40,6 +40,27 @@ export function ImdbMark({ rating }: { rating?: string }) {
   );
 }
 
+let hoverTicket = 0;
+const hoverListeners = new Set<() => void>();
+
+function claimHover() {
+  hoverTicket += 1;
+  const mine = hoverTicket;
+  for (const fn of hoverListeners) fn();
+  return mine;
+}
+
+function hoverStill(mine: number) {
+  return mine > 0 && hoverTicket === mine;
+}
+
+function watchHover(fn: () => void) {
+  hoverListeners.add(fn);
+  return () => {
+    hoverListeners.delete(fn);
+  };
+}
+
 export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item: Title) => void }) {
   const watchedMode = usePiece((s) => s.watchedMode);
   const done = usePiece((s) => s.progress.some((p) => p.id === item.id && p.duration > 60 && p.position / p.duration > 0.9));
@@ -50,6 +71,9 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
   const [showTrailer, setShowTrailer] = useState(false);
   const closeTimer = useRef<number | null>(null);
   const openTimer = useRef<number | null>(null);
+  const ticket = useRef(0);
+  const [, redraw] = useState(0);
+  useEffect(() => watchHover(() => redraw((n) => n + 1)), []);
   if (watchedMode === "hide" && done) return null;
 
   function remember() {
@@ -65,6 +89,7 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
     const rect = target.getBoundingClientRect();
     openTimer.current = window.setTimeout(() => {
+      ticket.current = claimHover();
       setBox(rect);
       setShowTrailer(false);
       if (item.trailer) window.setTimeout(() => setShowTrailer(true), 700);
@@ -96,15 +121,15 @@ export function PosterLink({ item, onPreview }: { item: Title; onPreview?: (item
           ) : (
             <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
           )}
-          {item.imdbRating ? (
-            <span className="absolute top-1.5 right-1.5 rounded-[3px] bg-[#f5c518] px-1 py-0.5 text-[10px] leading-none font-black text-black">
-              IMDb {item.imdbRating}
-            </span>
-          ) : null}
         </span>
-        <span className="mt-1 block max-w-[8.4rem] truncate text-xs text-zinc-200">{item.name}</span>
+        <span className="mt-1 block max-w-[8.6rem] truncate text-xs text-zinc-200">{item.name}</span>
+        {[item.year, item.genres?.[0], item.imdbRating].filter(Boolean).length ? (
+          <span className="block max-w-[8.6rem] truncate text-[11px] text-zinc-500">
+            {[item.year, item.genres?.[0], item.imdbRating].filter(Boolean).join(" | ")}
+          </span>
+        ) : null}
       </Link>
-      {box && typeof document !== "undefined"
+      {box && hoverStill(ticket.current) && typeof document !== "undefined"
         ? createPortal(
             <div
               className="fixed z-50 w-[22rem] overflow-hidden rounded-xl bg-[#181818] text-white shadow-2xl"
@@ -233,14 +258,11 @@ export function ContinueCard({
   const [art, setArt] = useState(background || poster || "");
   const left = Math.max(0, Math.round((duration - position) / 60));
   const pct = duration > 0 ? Math.min(100, (position / duration) * 100) : 0;
-  const label = `${left} left`;
-  const next = episode ? `Next E${episode}` : "";
   const code = season && episode ? `S${season} E${episode}` : "";
-  const detail = [code, label, next].filter(Boolean).join(" · ");
-  const badge = [label, next].filter(Boolean).join(" · ");
+  const caption = [code, episodeTitle].filter(Boolean).join(" · ");
   return (
-    <div className={`w-[19rem] shrink-0 md:w-[24rem] ${active ? "" : ""}`}>
-      <Link to="/title/$type/$id" params={{ type, id }} className={`relative block aspect-video overflow-hidden rounded-xl bg-[#1a1a1a] ${active ? "outline outline-2 outline-white" : ""}`}>
+    <div className="w-[19rem] shrink-0 md:w-[24rem]">
+      <Link to="/title/$type/$id" params={{ type, id }} className={`relative block aspect-video overflow-hidden rounded-xl bg-[#1a1a1a] ${active ? "outline outline-2 outline-[#e50914]" : ""}`}>
         {art ? <img src={art} alt="" className="h-full w-full object-cover" onError={() => setArt("")} /> : <span className="flex h-full items-end p-3 text-sm text-white">{name}</span>}
         {onRemove ? (
           <button
@@ -256,13 +278,13 @@ export function ContinueCard({
             ×
           </button>
         ) : null}
-        <span className="absolute top-2 left-2 rounded-md bg-black/80 px-2 py-1 text-[12px] font-semibold text-white">{badge}</span>
+        {duration > 1 ? <span className="absolute top-2 left-2 rounded-md bg-black/80 px-2 py-1 text-[12px] font-semibold text-white">{left}m left</span> : null}
         <span className="absolute inset-x-0 bottom-0 h-1 bg-white/25">
           <span className="block h-full bg-[#e50914]" style={{ width: `${pct}%` }} />
         </span>
       </Link>
       <p className="mt-2 truncate text-sm font-semibold text-white">{name}</p>
-      <p className="truncate text-xs text-zinc-400">{detail}</p>
+      {caption ? <p className="truncate text-xs text-zinc-400">{caption}</p> : null}
     </div>
   );
 }
@@ -295,9 +317,9 @@ export function HeroSlide({
       ) : (
         <div className="h-full w-full bg-[#111]" />
       )}
-      <div className="absolute inset-0 bg-gradient-to-r from-black via-black/55 to-black/10" />
-      <div className="absolute inset-0 bg-gradient-to-t from-black via-black/20 to-transparent" />
-      <div className="absolute inset-x-0 bottom-0 px-5 pb-8 md:px-12 md:pb-10">
+      <div className="absolute inset-0 bg-gradient-to-r from-black/80 via-black/35 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-transparent to-black" />
+      <div className="absolute inset-x-0 top-0 z-[2] px-5 pt-6 md:px-12 md:pt-8">
         <div className="max-w-xl text-left">
           {kicker ? <p className="mb-2 text-xs font-semibold tracking-[0.16em] text-[#e50914]">{kicker}</p> : null}
           {titlesAsText ? (

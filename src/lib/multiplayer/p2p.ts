@@ -1,8 +1,7 @@
 /**
  * Full-mesh WebRTC rooms: one RTCPeerConnection per remote peer, signaled
- * through /api/rtc (see signaling.server.ts), game data flowing directly
- * browser-to-browser afterwards. Client-authoritative by construction — see
- * the multiplayer-p2p skill for when NOT to use this.
+ * through a public MQTT room (see relay.ts). Game data flows directly
+ * browser-to-browser afterwards.
  *
  * Negotiation follows the "perfect negotiation" pattern: on a glare (both
  * sides offering at once) the polite peer — the lexicographically smaller id —
@@ -74,17 +73,12 @@ interface PeerSlot {
   pingSentAt?: number;
 }
 
+import { relayClose, relayOpen, relayPublishSignal, relaySnapshot } from "./relay";
+
 const FAST_POLL_MS = 400;
 const IDLE_POLL_MS = 2000;
 const PING_INTERVAL_MS = 2000;
 const STALL_MS = 10_000;
-
-function rtc(path: string) {
-  if (typeof location !== "undefined" && (location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
-    return `https://pieceview.grok.me${path}`;
-  }
-  return path;
-}
 const MAX_RECOVERY_ATTEMPTS = 3;
 const SIGNAL_RETRY_DELAYS_MS = [250, 750];
 
@@ -119,17 +113,22 @@ export class P2PRoom {
   }
 
   /**
-   * The first poll IS the join: it registers this peer and returns the
-   * roster. A failed first poll (cold DB, offline tab) must not strand the
-   * room: the loop and timers start regardless and the next poll retries.
+   * The first poll joins the public room. If both brokers miss, surface that
+   * instead of telling the user the party started.
    */
   async join(): Promise<void> {
-    try {
-      await this.pollOnce();
-    } catch {
-      // First poll can fail transiently; the scheduled loop below retries.
+    let last: unknown;
+    for (let attempt = 0; attempt < 2 && !this.everPolled && !this.closed; attempt++) {
+      try {
+        await this.pollOnce();
+      } catch (err) {
+        last = err;
+      }
     }
     if (this.closed) return;
+    if (!this.everPolled) {
+      throw last instanceof Error ? last : new Error("The watch room could not connect.");
+    }
     this.schedulePoll(this.anyPairConnecting() ? FAST_POLL_MS : IDLE_POLL_MS);
     this.pingTimer = setInterval(() => {
       this.pingAll();
@@ -143,14 +142,7 @@ export class P2PRoom {
     if (this.pingTimer) clearInterval(this.pingTimer);
     for (const slot of this.peers.values()) slot.pc.close();
     this.peers.clear();
-    // Leaving the roster is the teardown broadcast: everyone's next poll
-    // drops this peer and closes their side of the pair.
-    void fetch(rtc("/api/rtc"), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ op: "leave", room: this.opts.room, peer: this.opts.selfId }),
-      keepalive: true,
-    }).catch(() => {});
+    relayClose(this.opts.room, this.opts.selfId);
   }
 
   /** Send on the unreliable game-state channel (drops stale packets). */
@@ -193,16 +185,9 @@ export class P2PRoom {
   }
 
   private async pollOnce(): Promise<void> {
-    const params = new URLSearchParams({
-      room: this.opts.room,
-      peer: this.opts.selfId,
-      name: this.opts.name ?? "",
-      since: String(this.cursor),
-    });
-    const res = await fetch(`${rtc("/api/rtc")}?${params}`);
+    await relayOpen(this.opts.room, this.opts.selfId, this.opts.name ?? "");
     if (this.closed) return;
-    if (!res.ok) throw new Error(`signaling poll failed: ${res.status}`);
-    const body = (await res.json()) as RtcPollResponse;
+    const body = relaySnapshot(this.cursor);
     if (this.closed) return;
     if (!this.everPolled) {
       this.everPolled = true;
@@ -455,20 +440,8 @@ export class P2PRoom {
     for (let attempt = 0; ; attempt++) {
       if (this.closed) return;
       try {
-        const res = await fetch(rtc("/api/rtc"), {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            op: "signal",
-            room: this.opts.room,
-            from: this.opts.selfId,
-            to,
-            kind,
-            payload,
-          }),
-        });
-        if (res.ok) return;
-        throw new Error(`signal POST failed: ${res.status}`);
+        relayPublishSignal(to, kind, payload);
+        return;
       } catch (err) {
         if (attempt >= SIGNAL_RETRY_DELAYS_MS.length) {
           // Delivery gave up; the pair converges on the next offer cycle (or

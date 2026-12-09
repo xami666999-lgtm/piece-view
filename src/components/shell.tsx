@@ -124,7 +124,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <BootIntro disabled={watching} />
         <AnilistGate />
         {update ? (
-          <div className="fixed top-3 right-3 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
+          <div className="fixed bottom-24 left-3 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl md:bottom-6 md:left-6">
             <span className="font-semibold">{updateStatus === "downloading" ? `Downloading ${update}…` : updateStatus === "installing" ? `Installing ${update}…` : `Update ${update} ready`}</span>
             <button
               type="button"
@@ -200,11 +200,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <Power size={16} />
         </button>
       </header>
-      {pasteNote && !watching ? <p className="fixed top-14 right-4 z-40 max-w-xs rounded-lg bg-black/90 px-3 py-2 text-xs text-white">{pasteNote}</p> : null}
+      {pasteNote && !watching ? <p className="fixed bottom-40 left-3 z-40 max-w-xs rounded-lg bg-black/90 px-3 py-2 text-xs text-white md:bottom-24 md:left-6">{pasteNote}</p> : null}
 
       <div className={watching ? "" : "pt-14"}>{children}</div>
       {update ? (
-        <div className="fixed top-3 right-3 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl">
+        <div className="fixed bottom-24 left-3 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl md:bottom-6 md:left-6">
           <span className="font-semibold">{updateStatus === "downloading" ? `Downloading ${update}…` : updateStatus === "installing" ? `Installing ${update}…` : `Update ${update} ready`}</span>
           <button
             type="button"

@@ -775,9 +775,17 @@ function span(value: unknown): { start: number; end: number } | undefined {
   return { start, end };
 }
 
+function isDirectMedia(value: string) {
+  if (!value.startsWith("http")) return false;
+  const path = value.split("?")[0].split("#")[0];
+  return /\.(m3u8|mp4|mkv|webm|m4v)$/i.test(path);
+}
+
 function mapStream(raw: Record<string, unknown>, addon: string): StreamHit | null {
   const hints = (raw.behaviorHints || {}) as Record<string, unknown>;
-  const url = typeof raw.url === "string" ? raw.url : "";
+  const rawUrl = typeof raw.url === "string" ? raw.url : "";
+  const external = typeof raw.externalUrl === "string" ? raw.externalUrl : "";
+  const url = rawUrl.startsWith("http") ? rawUrl : isDirectMedia(external) ? external : rawUrl;
   const infoHash = raw.infoHash ? String(raw.infoHash) : hints.infoHash ? String(hints.infoHash) : undefined;
   if (!url.startsWith("http") && !infoHash) return null;
   const chaptersRaw = Array.isArray(hints.chapters) ? hints.chapters : Array.isArray(raw.chapters) ? raw.chapters : [];
@@ -941,6 +949,7 @@ export const loadChannels = createServerFn({ method: "POST" })
   });
 
 const SPORT = /sport|nfl|nba|nhl|mlb|ufc|f1|fixture|league|match|soccer|football|cricket|rugby|tennis|golf|wwe|nascar|fifa|mma|racing|highlight/i;
+const LIVE = new Set(["tv", "channel", "sport", "sports", "live"]);
 
 function catalogWhen(raw: Record<string, unknown>) {
   const released = raw.released ? String(raw.released) : "";
@@ -950,7 +959,7 @@ function catalogWhen(raw: Record<string, unknown>) {
 
 export const loadAddonBoards = createServerFn({ method: "POST" })
   .validator((input: { addons: { name: string; base: string }[] }) => ({
-    addons: (input?.addons ?? []).slice(0, 8).map((a) => ({
+    addons: (input?.addons ?? []).slice(0, 12).map((a) => ({
       name: String(a.name || "Addon"),
       base: String(a.base || ""),
     })),
@@ -959,16 +968,26 @@ export const loadAddonBoards = createServerFn({ method: "POST" })
     const jobs = data.addons.map(async (addon) => {
       const boards: Board[] = [];
       try {
-        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 3500, "Addon");
+        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 8000, "Addon");
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
         const addonSports = SPORT.test(addon.name);
-        const picked = (catalogs as { type?: string; id?: string; name?: string }[])
-          .filter((catalog) => catalog.id && catalog.type)
-          .filter((catalog) => {
-            const text = `${catalog.type} ${catalog.id} ${catalog.name || ""}`;
-            return addonSports || SPORT.test(text);
-          })
-          .slice(0, 3);
+        const rows = (catalogs as { type?: string; id?: string; name?: string }[]).filter((catalog) => catalog.id && catalog.type);
+        const rank = (catalog: { type?: string; id?: string; name?: string }) => {
+          const text = `${catalog.type} ${catalog.id} ${catalog.name || ""}`;
+          if (addonSports || SPORT.test(text)) return 0;
+          if (LIVE.has(String(catalog.type || "").toLowerCase())) return 1;
+          return 2;
+        };
+        const picked: { type?: string; id?: string; name?: string }[] = [];
+        const seen = new Set<string>();
+        for (const catalog of [...rows].sort((a, b) => rank(a) - rank(b))) {
+          if (rank(catalog) > 1) break;
+          const key = `${catalog.type}:${catalog.id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          picked.push(catalog);
+          if (picked.length >= 6) break;
+        }
         const found = await Promise.all(
           picked.map(async (catalog) => {
             try {
@@ -1004,7 +1023,7 @@ export const loadAddonBoards = createServerFn({ method: "POST" })
       }
       return boards;
     });
-    return (await Promise.all(jobs)).flat().slice(0, 12);
+    return (await Promise.all(jobs)).flat().slice(0, 18);
   });
 
 export const loadSportsSchedule = createServerFn({ method: "GET" })

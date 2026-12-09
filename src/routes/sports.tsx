@@ -1,9 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
-import { loadAddonBoards, loadSportsSchedule, loadStreams } from "@/lib/media.functions";
-import { playAddons, usePiece } from "@/lib/store";
-import type { Board, BoardItem, Kind, SportFixture } from "@/lib/types";
+import { loadAddonBoards, loadSportsSchedule } from "@/lib/media.functions";
+import { openBoardItem } from "@/lib/open-board";
+import { usePiece } from "@/lib/store";
+import type { Board, BoardItem, SportFixture } from "@/lib/types";
 
 const sports = [
   { id: "football", label: "Football" },
@@ -64,41 +65,13 @@ function SportsPage() {
   }, [ready, addons]);
 
   async function play(item: BoardItem) {
-    if (!/^[\w:._%-]{1,180}$/.test(item.playId)) {
-      setBusy("That addon id cannot be opened from here.");
-      return;
-    }
     setBusy(item.name);
     try {
-      const streamType = /^[a-z0-9._-]{1,32}$/i.test(item.playType) ? item.playType.toLowerCase() : "movie";
-      const pack = await loadStreams({
-        data: {
-          type: streamType,
-          id: item.playId,
-          timeout: usePiece.getState().addonTimeout,
-          addons: playAddons(addons),
-        },
-      });
-      const hit = pack.streams.find((row) => row.url.startsWith("http"));
-        if (!hit?.url) {
-          setBusy("That addon listed it, but did not return a playable link.");
-          return;
-        }
-      const type: Kind = item.playType === "series" || item.playType === "anime" ? item.playType : "movie";
-      sessionStorage.setItem(
-        "pv:play",
-        JSON.stringify({
-          url: hit.url,
-          type,
-          id: item.playId,
-          name: item.name,
-          poster: item.poster,
-          alts: pack.streams.slice(1).map((row) => ({ url: row.url, infoHash: row.infoHash })),
-        }),
-      );
-      void navigate({ to: "/watch/$type/$id", params: { type, id: item.playId } });
-    } catch {
-      setBusy("That stream did not load.");
+      const next = await openBoardItem(item);
+      sessionStorage.setItem("pv:play", JSON.stringify(next));
+      void navigate({ to: "/watch/$type/$id", params: { type: next.type, id: next.id } });
+    } catch (err) {
+      setBusy(err instanceof Error ? err.message : "That stream did not load.");
     }
   }
 

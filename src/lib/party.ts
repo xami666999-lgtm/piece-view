@@ -68,6 +68,14 @@ export function partyPeers() {
   return peers;
 }
 
+/** Lowest id keeps the clock. Alone, this device is the host. */
+export function partyIsHost() {
+  if (!room || !code) return false;
+  const mine = selfId();
+  const ids = [mine, ...peers.map((peer) => peer.id)].filter(Boolean).sort();
+  return ids[0] === mine;
+}
+
 export function sendParty(sync: PartySync) {
   room?.broadcast(sync);
 }

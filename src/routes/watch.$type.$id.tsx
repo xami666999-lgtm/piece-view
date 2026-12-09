@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Shell } from "@/components/shell";
 import { loadSegments, loadStreams, loadSubtitles, openSubtitle, probeMarkers, resolveDebrid, traktScrobble, translateCues } from "@/lib/media.functions";
 import { langHit, langName } from "@/lib/markers";
-import { joinParty, leaveParty, onParty, partyCode, sendParty } from "@/lib/party";
+import { joinParty, leaveParty, onParty, partyCode, partyIsHost, sendParty } from "@/lib/party";
 import { arabicFonts, latinFonts, playAddons, usePiece } from "@/lib/store";
 import type { Episode, Kind, SubtitleHit } from "@/lib/types";
 
@@ -76,6 +76,9 @@ function WatchPage() {
   const savedSub = usePiece((s) => s.showSubs[id]);
   const trakt = usePiece((s) => s.trakt);
   const savedAt = useRef(0);
+  const applyingRemote = useRef(false);
+  const partyRestored = useRef(false);
+  const profileName = usePiece((s) => s.profile?.name || "");
 
   function poke() {
     setChrome(true);
@@ -238,17 +241,25 @@ function WatchPage() {
         setPartyNote(`They're watching ${msg.name || "another title"}. Open that title and press play. Links stay on each device.`);
         return;
       }
-      if (Math.abs(video.currentTime - msg.time) > 2.5) video.currentTime = msg.time;
+      const drift = Math.abs(video.currentTime - msg.time) > 2.5;
+      const pauseMismatch = msg.paused !== video.paused;
+      if (!drift && !pauseMismatch) return;
+      applyingRemote.current = true;
+      window.setTimeout(() => {
+        applyingRemote.current = false;
+      }, 1200);
+      if (drift) video.currentTime = msg.time;
       if (msg.paused && !video.paused) video.pause();
       if (!msg.paused && video.paused) void video.play().catch(() => undefined);
     });
   }, [payload]);
 
   useEffect(() => {
-    if (!payload || !partyCode()) return;
+    if (!payload) return;
     const id = window.setInterval(() => {
+      if (!partyIsHost() || applyingRemote.current) return;
       const video = videoRef.current;
-      if (!video) return;
+      if (!video || !partyCode()) return;
       sendParty({
         kind: "sync",
         id: payload.id,
@@ -261,6 +272,16 @@ function WatchPage() {
     }, 2000);
     return () => window.clearInterval(id);
   }, [payload]);
+
+  useEffect(() => {
+    if (!payload || partyRestored.current) return;
+    partyRestored.current = true;
+    const saved = sessionStorage.getItem("pv:party");
+    if (!saved || partyCode()) return;
+    void joinParty(saved, profileName || "Guest").catch((err: unknown) => {
+      setPartyNote(err instanceof Error ? err.message : "The watch room did not reconnect.");
+    });
+  }, [payload, profileName]);
 
   useEffect(() => {
     if (!payload) return;
@@ -414,10 +435,25 @@ function WatchPage() {
     void navigate({ to: "/title/$type/$id", params: { type: payload.type, id: payload.id } });
   }
 
+  function pushParty() {
+    const video = videoRef.current;
+    if (!payload || !video || applyingRemote.current || !partyCode()) return;
+    sendParty({
+      kind: "sync",
+      id: payload.id,
+      type: payload.type,
+      name: payload.name,
+      url: "",
+      time: video.currentTime,
+      paused: video.paused,
+    });
+  }
+
   function skipIntro() {
     const video = videoRef.current;
     if (!video || !payload) return;
     video.currentTime = payload.intro ? payload.intro.end : introSkip;
+    pushParty();
   }
 
   function skipCredits() {
@@ -425,6 +461,7 @@ function WatchPage() {
     if (!video || !payload?.outro) return;
     video.currentTime = payload.outro.end;
     setShowCredits(false);
+    pushParty();
   }
 
   async function failOver() {
@@ -455,6 +492,7 @@ function WatchPage() {
     if (!video) return;
     const end = Number.isFinite(video.duration) ? video.duration : video.currentTime + delta;
     video.currentTime = Math.max(0, Math.min(end, video.currentTime + delta));
+    pushParty();
   }
 
   function tune(mode: "normal" | "dialogue" | "night") {
@@ -516,10 +554,12 @@ function WatchPage() {
       if (event.key === "ArrowLeft") {
         event.preventDefault();
         video.currentTime = Math.max(0, video.currentTime - 10);
+        pushParty();
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
         const end = Number.isFinite(video.duration) ? video.duration : video.currentTime + 10;
         video.currentTime = Math.min(end, video.currentTime + 10);
+        pushParty();
       } else if (event.key === " ") {
         event.preventDefault();
         if (video.paused) void video.play();
@@ -553,7 +593,7 @@ function WatchPage() {
         ) : (
           <div>
             <div className="fixed inset-0 z-40 bg-black" onMouseMove={poke} onPointerDown={poke}>
-              <video ref={videoRef} playsInline className="h-full w-full bg-black" style={{ objectFit: fit > 100 ? "cover" : "contain", transform: fit > 100 ? `scale(${fit / 100})` : undefined }} onPlay={() => { setPaused(false); poke(); }} onPause={() => {
+              <video ref={videoRef} playsInline className="h-full w-full bg-black" style={{ objectFit: fit > 100 ? "cover" : "contain", transform: fit > 100 ? `scale(${fit / 100})` : undefined }} onPlay={() => { setPaused(false); poke(); pushParty(); }} onPause={() => {
                 setPaused(true);
                 setChrome(true);
                 persist(true);
@@ -569,6 +609,7 @@ function WatchPage() {
                     },
                   });
                 }
+                pushParty();
               }} onError={failOver} onTimeUpdate={tick} onEnded={() => { persist(true); if (autoNext) nextEpisode(); }} />
               <video ref={previewRef} muted playsInline preload="metadata" className={`pointer-events-none absolute bottom-28 w-40 rounded-xl border border-line bg-bg ${hover == null || !chrome ? "hidden" : ""}`} style={{ left: `clamp(0.5rem, calc(${hover?.x ?? 0}% - 5rem), calc(100% - 10.5rem))` }} />
               {line2 ? (
@@ -615,6 +656,7 @@ function WatchPage() {
                     const video = videoRef.current;
                     if (video && hover != null) video.currentTime = hover.time;
                     setHover(null);
+                    pushParty();
                     e.currentTarget.releasePointerCapture?.(e.pointerId);
                   }}
                 >
@@ -793,7 +835,7 @@ function WatchPage() {
               <div className="fixed inset-x-4 bottom-36 z-50 rounded-xl border border-white/10 bg-black/95 p-4 text-sm text-white md:inset-x-auto md:right-6 md:w-80">
                 <p className="text-xs font-semibold tracking-wide text-[#e50914]">WATCH PARTY</p>
                 <p className="mt-1 text-base font-semibold">Watch together</p>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">Everyone plays from their own addons. Links and keys stay on this device.</p>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">This room is built into Piece View. Each person plays from their own addons. Links and keys stay on this device.</p>
                 <input value={partyName} onChange={(event) => setPartyName(event.target.value)} placeholder="Your name" className="mt-3 h-10 w-full rounded-lg border border-white/15 bg-black px-3 outline-none" />
                 <button
                   type="button"
