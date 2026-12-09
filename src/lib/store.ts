@@ -273,21 +273,24 @@ export const usePiece = create<PieceState>()(
           }
           prog.sort((a, b) => b.updatedAt - a.updatedAt);
           const incoming = addons.slice(0, 40);
+          if (!incoming.length) {
+            return {
+              library: keepLocal ? s.library : library.slice(0, 400),
+              progress: prog.slice(0, 60),
+              addons: s.addons,
+            };
+          }
+          const seen = new Set(incoming.map((row) => row.manifestUrl));
           const nextAddons = [...incoming];
           for (const local of s.addons) {
-            const clash = incoming.some(
-              (row) =>
-                row.manifestUrl === local.manifestUrl ||
-                row.base === local.base ||
-                row.id === local.id ||
-                row.name.trim().toLowerCase() === local.name.trim().toLowerCase(),
-            );
-            if (!incoming.length || !clash) nextAddons.push(local);
+            if (!local.manifestUrl || seen.has(local.manifestUrl)) continue;
+            seen.add(local.manifestUrl);
+            nextAddons.push(local);
           }
           return {
             library: keepLocal ? s.library : library.slice(0, 400),
             progress: prog.slice(0, 60),
-            addons: (incoming.length ? nextAddons : s.addons).slice(0, 48),
+            addons: nextAddons.slice(0, 48),
           };
         }),
       seanime: null,
@@ -330,17 +333,17 @@ export const usePiece = create<PieceState>()(
     }),
     {
       name: "piece-view",
-      version: 18,
+      version: 19,
       skipHydration: true,
       migrate: (persisted, version) => {
         const state = persisted && typeof persisted === "object" ? (persisted as Record<string, unknown>) : {};
-        if (version < 18) {
+        if (version < 19) {
           try {
             localStorage.removeItem("pv:auth");
           } catch {
             /* private mode */
           }
-          return { ...state, stremio: null, addons: [], rowOrder: [...defaultRows] };
+          return { ...state, stremio: null, trakt: null, xperience: null, addons: [], rowOrder: [...defaultRows] };
         }
         return state;
       },

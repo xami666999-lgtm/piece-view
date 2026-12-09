@@ -57,13 +57,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
     void Promise.resolve(usePiece.persist.rehydrate()).finally(() => {
       if (!live) return;
       try {
-        if (localStorage.getItem("pv:session") !== "18") {
+        if (localStorage.getItem("pv:session") !== "19") {
           localStorage.removeItem("pv:auth");
-          localStorage.setItem("pv:session", "18");
+          localStorage.setItem("pv:session", "19");
           const profile = usePiece.getState().profile;
           usePiece.setState({
             stremio: null,
             trakt: null,
+            xperience: null,
             addons: [],
             profile: profile ? { name: profile.name, avatar: profile.avatar, discord: profile.discord } : null,
           });

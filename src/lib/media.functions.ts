@@ -675,6 +675,18 @@ export const loadAddonMeta = createServerFn({ method: "POST" })
     }
   });
 
+function catalogExtra(extra: { name?: string; isRequired?: boolean; options?: string[] }[] | undefined) {
+  const required = (extra || []).filter((row) => row.isRequired && row.name && row.name !== "skip");
+  if (!required.length) return "";
+  const parts: string[] = [];
+  for (const row of required) {
+    const option = (row.options || []).find((value) => value && !/^all$|^none$/i.test(value));
+    if (!option || !row.name) return null;
+    parts.push(`${encodeURIComponent(row.name)}=${encodeURIComponent(option)}`);
+  }
+  return parts.join("&");
+}
+
 export const loadHomeCatalogs = createServerFn({ method: "POST" })
   .validator((input: { addons: { name: string; base: string }[] }) => ({
     addons: (input?.addons ?? []).slice(0, 10).map((a) => ({
@@ -690,15 +702,15 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
         const manifest = await getJson(addonJoin(addon.base, "manifest.json"), xp ? 12000 : 7000, "Addon");
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
         const allowed = (value: string) => /^[a-z0-9._-]{1,32}$/.test(value);
-        const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { name?: string; isRequired?: boolean }[] }[])
-          .filter((catalog) => catalog.id && catalog.type && allowed(String(catalog.type)))
-          .filter((catalog) => !(catalog.extra || []).some((extra) => extra.isRequired && extra.name !== "skip"))
-          .slice(0, xp ? 4 : 2);
+        const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { name?: string; isRequired?: boolean; options?: string[] }[] }[])
+          .map((catalog) => ({ catalog, extra: catalogExtra(catalog.extra) }))
+          .filter((row) => row.extra !== null && row.catalog.id && row.catalog.type && allowed(String(row.catalog.type)))
+          .slice(0, xp ? 8 : 5);
         const found = await Promise.all(
-          picked.map(async (catalog) => {
+          picked.map(async ({ catalog, extra }) => {
             try {
               const catalogType = String(catalog.type || "movie");
-              const json = await catalogJson(addon.base, catalogType, catalog.id || "", undefined, xp ? 8000 : 7000);
+              const json = await catalogJson(addon.base, catalogType, catalog.id || "", extra || undefined, xp ? 8000 : 7000);
               const kind: Kind = catalogType === "series" ? "series" : catalogType === "anime" ? "anime" : "movie";
               const items = take(json, kind, catalogType);
               if (!items.length) return null;
@@ -715,7 +727,7 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
       return rows;
     });
     const rows = (await Promise.all(jobs)).flat();
-    return rows.slice(0, 6);
+    return rows.slice(0, 16);
   });
 
 export const loadStreams = createServerFn({ method: "POST" })
