@@ -3,7 +3,7 @@ import { Blocks, Bookmark, Cast, ChevronLeft, Dices, Download, House, PanelLeft,
 import { useEffect, useState } from "react";
 import { desktop } from "@/lib/desktop";
 import { anilistViewer, readManifest } from "@/lib/media.functions";
-import { importStremioLibrary, XPERIENCE_PROFILE_ID } from "@/lib/stremio.functions";
+import { importStremioLibrary, XPERIENCE_PROFILE_ID, type StremioPull } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
 const rail = [
@@ -89,6 +89,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
         if (cancel) return;
         usePiece.getState().importStremio(pull, "sync");
         const saved = usePiece.getState().xperience;
+        const found = pull.addons.find((addon) => addon.manifestUrl.toLowerCase().includes(XPERIENCE_PROFILE_ID));
+        if (!saved?.manifestUrl && found) {
+          usePiece.getState().setXperience({ manifestUrl: found.manifestUrl });
+          return;
+        }
         if (!saved?.manifestUrl) return;
         const have = usePiece.getState().addons.some((addon) => addon.manifestUrl === saved.manifestUrl);
         if (have) return;
@@ -325,17 +330,51 @@ function DockLink({
 
 function AnilistGate() {
   const setProfile = usePiece((s) => s.setProfile);
+  const stremio = usePiece((s) => s.stremio);
   const setStremio = usePiece((s) => s.setStremio);
   const importStremio = usePiece((s) => s.importStremio);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(stremio?.email || "");
   const [password, setPassword] = useState("");
+  const [manifestPaste, setManifestPaste] = useState("");
   const [stremioBusy, setStremioBusy] = useState(false);
   const [tokenPaste, setTokenPaste] = useState("");
   const [phone, setPhone] = useState(false);
   const inApp = Boolean(desktop()?.anilistOAuth);
   useEffect(() => setPhone(Boolean(nativeAnilist())), []);
+
+  async function attachManifest(manifestUrl: string) {
+    const info = await readManifest({ data: { url: manifestUrl.trim() } });
+    if (!info.manifestUrl.toLowerCase().includes(XPERIENCE_PROFILE_ID)) {
+      throw new Error("That link is not the saved Xperience profile.");
+    }
+    usePiece.getState().addAddon(info);
+    usePiece.getState().setXperience({ manifestUrl: info.manifestUrl });
+  }
+
+  function keepStremio(pull: StremioPull) {
+    const name = (pull.email.split("@")[0] || "Stremio").slice(0, 40);
+    importStremio(pull, "replace");
+    setStremio({ email: pull.email, authKey: pull.authKey });
+    setProfile({ name });
+    const found = pull.addons?.find((addon) => addon.manifestUrl.toLowerCase().includes(XPERIENCE_PROFILE_ID));
+    if (!found) return false;
+    usePiece.getState().setXperience({ manifestUrl: found.manifestUrl });
+    return true;
+  }
+
+  async function openXperience() {
+    const desk = desktop();
+    const native = nativeAnilist();
+    const opened = desk?.xperienceSignIn
+      ? await desk.xperienceSignIn()
+      : native?.connectXperience
+        ? await native.connectXperience()
+        : null;
+    if (!opened?.manifestUrl) throw new Error("Xperience window closed. Paste the install link from that profile.");
+    await attachManifest(opened.manifestUrl);
+  }
 
   async function finish(token: string) {
     const user = await anilistViewer({ data: { token } });
@@ -389,25 +428,14 @@ function AnilistGate() {
     setNote("");
     try {
       const pull = await importStremioLibrary({ data: { email, password } });
-      setNote("Stremio is in. Opening Xperience…");
-      const desk = desktop();
-      const native = nativeAnilist();
-      const opened = desk?.xperienceSignIn
-        ? await desk.xperienceSignIn()
-        : native?.connectXperience
-          ? await native.connectXperience()
-          : null;
-      if (!opened) throw new Error("Open the Windows or iPhone app to connect Xperience.");
-      const manifestUrl = opened.manifestUrl || "";
-      if (!manifestUrl.includes(XPERIENCE_PROFILE_ID)) throw new Error("Xperience did not open the saved profile.");
-      const info = await readManifest({ data: { url: manifestUrl } });
-      const name = (pull.email.split("@")[0] || "Stremio").slice(0, 40);
-      usePiece.getState().importStremio(pull, "replace");
-      usePiece.getState().addAddon(info);
-      usePiece.getState().setXperience({ manifestUrl: info.manifestUrl });
-      setStremio({ email: pull.email, authKey: pull.authKey });
-      setProfile({ name });
+      const ready = keepStremio(pull);
       setPassword("");
+      if (ready) {
+        setNote("");
+        return;
+      }
+      setNote("Stremio is saved. Opening Xperience for posters and home rows.");
+      await openXperience();
       setNote("");
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Sign-in failed.");
@@ -435,11 +463,55 @@ function AnilistGate() {
         <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">PIECE VIEW</p>
         <h1 className="mt-2 text-3xl font-extrabold tracking-tight">Sign in</h1>
         <p className="mt-2 text-sm leading-relaxed text-zinc-400">
-          Stremio brings your addons and continue watching. Xperience fills the home, posters, and AniList rows. Nothing shows until both are connected.
+          Stremio is saved first: library, continue watching, and the addons on that account. Xperience then fills the home posters and banners.
         </p>
+        {stremio?.authKey ? (
+          <div className="mt-6">
+            <p className="text-sm font-semibold">Xperience posters</p>
+            <p className="mt-1 text-sm text-zinc-400">Stremio is already connected{stremio.email ? ` as ${stremio.email}` : ""}. Open the saved profile, or paste its install link.</p>
+            <button
+              type="button"
+              disabled={stremioBusy}
+              onClick={() => {
+                setStremioBusy(true);
+                setNote("");
+                void openXperience()
+                  .then(() => setNote(""))
+                  .catch((err: unknown) => setNote(err instanceof Error ? err.message : "Xperience did not connect."))
+                  .finally(() => setStremioBusy(false));
+              }}
+              className="mt-3 h-11 w-full rounded-xl bg-white text-sm font-semibold text-black disabled:opacity-60"
+            >
+              {stremioBusy ? "Waiting for Xperience…" : "Open Xperience"}
+            </button>
+            <form
+              className="mt-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!manifestPaste.trim()) return;
+                setStremioBusy(true);
+                setNote("");
+                void attachManifest(manifestPaste)
+                  .then(() => setNote(""))
+                  .catch((err: unknown) => setNote(err instanceof Error ? err.message : "That install link did not work."))
+                  .finally(() => setStremioBusy(false));
+              }}
+            >
+              <input
+                value={manifestPaste}
+                onChange={(event) => setManifestPaste(event.target.value)}
+                placeholder="https://xperience-app.com/manifest/…/manifest.json"
+                className="h-11 w-full rounded-xl border border-white/15 bg-[#141414] px-4 text-sm text-white outline-none"
+              />
+              <button disabled={stremioBusy || !manifestPaste.trim()} className="mt-2 h-11 w-full rounded-xl border border-white/20 text-sm font-semibold text-white disabled:opacity-60">
+                Use install link
+              </button>
+            </form>
+          </div>
+        ) : (
         <form onSubmit={(event) => void connectStremio(event)} className="mt-6">
           <p className="text-sm font-semibold">Stremio, then Xperience</p>
-          <p className="mt-1 text-sm text-zinc-400">Email and password stay inside Piece View. After that, a window opens on the saved Xperience profile.</p>
+          <p className="mt-1 text-sm text-zinc-400">Email and password stay inside Piece View. The account’s addons, library, and continue watching replace whatever was on this device.</p>
           <input
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -459,6 +531,7 @@ function AnilistGate() {
             {stremioBusy ? "Connecting…" : "Sign in"}
           </button>
         </form>
+        )}
         <form onSubmit={(event) => void (inApp || phone ? connectOAuth(event) : connectToken(event))} className="mt-8 border-t border-white/10 pt-6">
           <p className="text-sm font-semibold">AniList, optional</p>
           {inApp || phone ? (

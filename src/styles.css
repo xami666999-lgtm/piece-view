@@ -13,8 +13,8 @@
   --color-chip-on-fg: #111111;
   --color-badge: #f5c518;
   --color-accent: #2fde8a;
-  --font-sans: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: Manrope, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-display: Manrope, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --radius-card: 1rem;
 }
 

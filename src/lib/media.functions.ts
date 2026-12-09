@@ -52,10 +52,13 @@ function slim(raw: Record<string, unknown>, fallback: Kind, streamAs?: string): 
   const streamType = streamAs === "tv" || streamAs === "channel" ? streamAs : parsed;
   const type: Kind = streamType === "series" ? "series" : streamType === "anime" ? "anime" : "movie";
   const genres = Array.isArray(raw.genres) ? raw.genres.map(String).slice(0, 6) : [];
+  const imdb = String(raw.imdb_id || raw.imdbId || "").trim();
+  const playId = /^tt\d{5,12}$/.test(imdb) && !id.startsWith(imdb) ? imdb : undefined;
   return {
     id,
     type,
     streamType,
+    playId,
     name,
     poster: sharpUrl(raw.poster ? String(raw.poster) : undefined, "poster", id),
     background: sharpUrl(raw.background ? String(raw.background) : undefined, "background", id),

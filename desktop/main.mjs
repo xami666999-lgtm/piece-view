@@ -277,15 +277,40 @@ ipcMain.handle("xperience-signin", async () => {
     };
     const acceptKey = (key) => {
       const clean = String(key || "").trim();
-      if (!/^[A-Za-z0-9_-]{6,200}$/.test(clean)) return false;
-      finish(`https://xperience-app.com/manifest/${XPERIENCE_PROFILE}/${clean}/manifest.json`);
+      if (!/^[A-Za-z0-9._~-]{6,200}$/.test(clean)) return false;
+      finish(`https://xperience-app.com/manifest/${XPERIENCE_PROFILE}/${encodeURIComponent(clean)}/manifest.json`);
       return true;
     };
     const acceptUrl = (url) => {
       const match = String(url || "").match(/\/manifest\/([0-9a-f-]{36})\/([^/?#]+)\/manifest\.json/i);
       if (!match || match[1].toLowerCase() !== XPERIENCE_PROFILE) return false;
-      return acceptKey(match[2]);
+      return acceptKey(decodeURIComponent(match[2]));
     };
+    const hook = `(function(){
+      if (window.__pvHook) return;
+      window.__pvHook = true;
+      var orig = window.fetch;
+      window.fetch = function() {
+        var args = arguments;
+        return Promise.resolve(orig.apply(this, args)).then(function(res) {
+          try {
+            var url = String((args[0] && args[0].url) || args[0] || "");
+            if (url.indexOf("manifest-key") !== -1) {
+              res.clone().json().then(function(json) {
+                if (json && json.key) console.log("PVKEY:" + json.key);
+                if (json && json.url) console.log("PVURL:" + json.url);
+              }).catch(function(){});
+            }
+          } catch (e) {}
+          return res;
+        });
+      };
+    })();`;
+    oauth.webContents.on("console-message", (event, level, message) => {
+      const text = typeof message === "string" ? message : String(event?.message || "");
+      if (text.startsWith("PVKEY:")) acceptKey(text.slice(6));
+      if (text.startsWith("PVURL:")) acceptUrl(text.slice(6));
+    });
     const waiting = new Set();
     try {
       oauth.webContents.debugger.attach("1.3");
@@ -303,15 +328,21 @@ ipcMain.handle("xperience-signin", async () => {
             .sendCommand("Network.getResponseBody", { requestId: params.requestId })
             .then((body) => {
               const json = JSON.parse(body?.body || "{}");
-              acceptKey(json.key);
+              acceptKey(json.key || json.data?.key);
+              if (json.url) acceptUrl(json.url);
             })
             .catch(() => undefined);
         }
       });
       void oauth.webContents.debugger.sendCommand("Network.enable");
+      void oauth.webContents.debugger.sendCommand("Page.enable");
+      void oauth.webContents.debugger.sendCommand("Page.addScriptToEvaluateOnNewDocument", { source: hook });
     } catch {
       // the address bar is still watched below
     }
+    oauth.webContents.on("dom-ready", () => {
+      void oauth.webContents.executeJavaScript(hook).catch(() => undefined);
+    });
     const catchUrl = (event, url) => {
       if (acceptUrl(url)) event.preventDefault();
     };

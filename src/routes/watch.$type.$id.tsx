@@ -176,7 +176,7 @@ function WatchPage() {
       dead = true;
       hls?.destroy();
     };
-  }, [payload]);
+  }, [payload?.url]);
 
   useEffect(() => {
     if (!payload) return;

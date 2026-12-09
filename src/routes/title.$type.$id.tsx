@@ -85,7 +85,7 @@ function TitlePage() {
 
   useEffect(() => {
     const addons = usePiece.getState().addons;
-    const xp = addons.find((addon) => addon.base.includes("xperience-app.com")) || addons[0];
+    const xp = addons.find((addon) => addon.base.includes("xperience-app.com"));
     if (!xp) return;
     let cancel = false;
     void loadAddonMeta({ data: { base: xp.base, type: streamResource(loaded), id: loaded.id } })
@@ -135,6 +135,19 @@ function TitlePage() {
           query: detail.name,
         }).catch(() => []);
         hits = [...extra, ...hits];
+      }
+      const alt = streamAlt(detail, forId);
+      if (alt && !hits.some((hit) => hit.url.startsWith("http") || hit.infoHash)) {
+        const again = await loadStreams({
+          data: {
+            type: streamResource(detail),
+            id: alt,
+            timeout: Math.max(20, state.addonTimeout),
+            slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
+            addons: playAddons(state.addons),
+          },
+        });
+        if (again.streams.length) hits = again.streams;
       }
       setStreams(hits);
       return hits;
@@ -529,12 +542,13 @@ function mergeDetail(base: Detail, extra: Detail | null): Detail {
     description: extra.description || base.description,
     genres: extra.genres?.length ? extra.genres : base.genres,
     videos: extra.videos.length ? extra.videos : base.videos,
-    type: extra.videos.length > 0 || extra.type === "series" || extra.type === "anime" ? (extra.type === "anime" ? "anime" : "series") : base.type,
+    type: (extra.type === "series" || extra.type === "anime") && extra.videos.some((video) => video.episode > 0) ? extra.type : base.type,
     imdbRating: base.imdbRating || extra.imdbRating,
     year: base.year || extra.year,
     runtime: base.runtime || extra.runtime,
     trailer: extra.trailer || base.trailer,
     streamType: base.streamType || extra.streamType,
+    playId: extra.playId || base.playId,
   };
 }
 
@@ -543,7 +557,17 @@ function streamResource(detail: { type: string; streamType?: string }) {
   return /^[a-z0-9._-]{1,32}$/.test(raw) ? raw : "movie";
 }
 
-function rememberCard<T extends { id: string; type: string; name: string; poster?: string; background?: string; logo?: string; description?: string; year?: string; imdbRating?: string; genres?: string[]; streamType?: string; trailer?: string }>(detail: T): T {
+function streamAlt(detail: { id: string; playId?: string }, forId: string) {
+  const imdb = detail.playId;
+  if (!imdb || forId.includes(imdb)) return "";
+  const parts = forId.split(":");
+  const season = parts.at(-2) || "";
+  const episode = parts.at(-1) || "";
+  if (parts.length >= 3 && /^\d+$/.test(season) && /^\d+$/.test(episode)) return `${imdb}:${season}:${episode}`;
+  return forId === detail.id ? imdb : "";
+}
+
+function rememberCard<T extends { id: string; type: string; name: string; poster?: string; background?: string; logo?: string; description?: string; year?: string; imdbRating?: string; genres?: string[]; streamType?: string; trailer?: string; playId?: string }>(detail: T): T {
   if (typeof sessionStorage === "undefined") return detail;
   try {
     const raw = sessionStorage.getItem("pv:card");
@@ -563,6 +587,7 @@ function rememberCard<T extends { id: string; type: string; name: string; poster
       genres: detail.genres?.length ? detail.genres : card.genres,
       streamType: card.streamType || detail.streamType,
       trailer: detail.trailer || card.trailer,
+      playId: detail.playId || card.playId,
     };
   } catch {
     return detail;

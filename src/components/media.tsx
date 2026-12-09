@@ -183,7 +183,8 @@ export function HeroSlide({
   children?: ReactNode;
 }) {
   const titlesAsText = usePiece((s) => s.titlesAsText);
-  const [wide, setWide] = useState(item.background || "");
+  const banner = item.background && item.background !== item.poster ? item.background : "";
+  const [wide, setWide] = useState(banner);
   const [art, setArt] = useState(item.poster || "");
   if (!active) return null;
   return (

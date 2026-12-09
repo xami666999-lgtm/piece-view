@@ -35,6 +35,16 @@ function addonBaseFromManifest(manifestUrl: string) {
   return `${path.replace(/\/manifest\.json$/i, "").replace(/\/+$/, "")}${query}`;
 }
 
+function ensureManifest(url: string) {
+  const hash = url.indexOf("#");
+  const noHash = hash >= 0 ? url.slice(0, hash) : url;
+  const q = noHash.indexOf("?");
+  const path = q >= 0 ? noHash.slice(0, q) : noHash;
+  const query = q >= 0 ? noHash.slice(q) : "";
+  if (/\/manifest\.json$/i.test(path)) return `${path}${query}`;
+  return `${path.replace(/\/+$/, "")}/manifest.json${query}`;
+}
+
 function posterUrl(value: unknown) {
   if (typeof value !== "string") return undefined;
   const raw = value.startsWith("http://") ? `https://${value.slice("http://".length)}` : value;
@@ -52,7 +62,7 @@ function mapAddons(raw: unknown): AddonInfo[] {
     let manifestUrl = String(item.transportUrl || item.url || "").trim();
     if (manifestUrl.startsWith("http://")) manifestUrl = `https://${manifestUrl.slice("http://".length)}`;
     if (!manifestUrl.startsWith("https://")) continue;
-    if (!/manifest\.json/i.test(manifestUrl)) manifestUrl = `${manifestUrl.replace(/\/+$/, "")}/manifest.json`;
+    manifestUrl = ensureManifest(manifestUrl);
     const base = addonBaseFromManifest(manifestUrl);
     const name = String(item.manifest?.name || "Addon").slice(0, 80);
     const id = String(item.manifest?.id || name).slice(0, 200);
@@ -61,9 +71,9 @@ function mapAddons(raw: unknown): AddonInfo[] {
       : [];
     if (addons.some((addon) => addon.manifestUrl === manifestUrl || addon.base === base)) continue;
     addons.push({ id, name, base, manifestUrl, resources });
-    if (addons.length >= 40) break;
   }
-  return addons;
+  addons.sort((a, b) => Number(b.resources.includes("stream")) - Number(a.resources.includes("stream")));
+  return addons.slice(0, 40);
 }
 
 async function stremioPost(path: string, body: unknown) {
@@ -82,8 +92,18 @@ async function stremioPost(path: string, body: unknown) {
   return json.result;
 }
 
+function asRows(raw: unknown) {
+  if (Array.isArray(raw)) return raw;
+  if (!raw || typeof raw !== "object") return [];
+  const record = raw as Record<string, unknown>;
+  for (const key of ["libraryItems", "items", "result"]) {
+    if (Array.isArray(record[key])) return record[key] as unknown[];
+  }
+  return Object.values(record).filter((row) => row && typeof row === "object");
+}
+
 function mapLibrary(raw: unknown) {
-  const rows = Array.isArray(raw) ? raw : [];
+  const rows = asRows(raw);
   const library: Title[] = [];
   const progress: StremioProgress[] = [];
   const sorted = rows
@@ -131,10 +151,10 @@ function mapLibrary(raw: unknown) {
     const state = item.state || {};
     const rawOffset = Number(state.timeOffset) || 0;
     const rawLength = Number(state.duration) || 0;
-    const millis = rawLength >= 100000 || rawOffset >= 100000;
+    const millis = rawLength > 10000 || rawOffset > 10000;
     const position = millis ? rawOffset / 1000 : rawOffset;
     const duration = millis ? rawLength / 1000 : rawLength;
-    if (position <= 1 || progress.length >= 60) continue;
+    if (position < 1 || progress.length >= 60) continue;
     if (duration > 30 && position / duration > 0.92) continue;
     const parts = String(state.video_id || "").split(":");
     const episode = Number(parts.at(-1));
@@ -149,6 +169,7 @@ function mapLibrary(raw: unknown) {
       updatedAt,
     });
   }
+  progress.sort((a, b) => b.updatedAt - a.updatedAt);
   return { library, progress };
 }
 

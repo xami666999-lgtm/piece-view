@@ -83,7 +83,13 @@ function Home() {
   }, [addonRows, filter, familyNight]);
 
   const featured = spotlight || slides[hero];
-  const shown = card && featured && card.id === featured.id ? { ...featured, ...card, poster: featured.poster || card.poster, background: featured.background || card.background } : featured;
+  const cardBackdrop = card?.background && card.background !== card.poster ? card.background : "";
+  const featuredBackdrop = featured?.background && featured.background !== featured.poster ? featured.background : "";
+  const shown = card && featured && card.id === featured.id
+    ? { ...featured, ...card, poster: featured.poster || card.poster, background: cardBackdrop || featuredBackdrop || undefined }
+    : featured
+      ? { ...featured, background: featuredBackdrop || undefined }
+      : featured;
 
   useEffect(() => {
     if (!featured || !featured.id.startsWith("tt") || featured.type === "anime") {
@@ -342,7 +348,7 @@ function Home() {
             </HeroSlide>
           ) : (
             <div className="absolute inset-0 grid place-items-center px-6 text-center">
-              <p className="max-w-sm text-sm text-zinc-400">Home stays empty until this Xperience profile answers.</p>
+              <p className="max-w-sm text-sm text-zinc-400">{error || "Loading posters from your Xperience profile."}</p>
             </div>
           )}
           <div className="absolute inset-x-0 bottom-3 z-10 flex justify-center gap-1.5">
@@ -379,7 +385,7 @@ function Home() {
         {error ? <p className="px-4 pt-4 text-sm text-zinc-400 md:px-8">{error}</p> : null}
         {!addons.length ? (
           <p className="px-4 pt-3 text-sm text-zinc-400 md:px-8">
-            Trailers play without an addon. Install one when you want the film itself.
+            Sign in with Stremio to bring your addons. Xperience fills these posters.
           </p>
         ) : null}
         {playNote ? <p className="px-4 pt-3 text-sm text-zinc-300 md:px-8">{playNote}</p> : null}

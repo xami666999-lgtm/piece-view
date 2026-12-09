@@ -19,6 +19,8 @@ export type Title = {
   streamType?: string;
   /** YouTube id for a trailer. Catalog art stays up if this is missing. */
   trailer?: string;
+  /** IMDb id stream addons understand, when the catalog id is different. */
+  playId?: string;
 };
 
 export type Episode = {
