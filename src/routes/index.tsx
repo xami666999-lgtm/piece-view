@@ -25,7 +25,7 @@ function installedApp() {
 function DownloadSite() {
   const navigate = useNavigate();
   const { releases } = Route.useLoaderData();
-  const latestWindows = releases.find((release) => release.windows);
+  const latestWindows = releases.find((release) => release.windows || release.windowsArm);
   const latestIphone = releases.find((release) => release.iphone);
   useEffect(() => {
     if (installedApp()) navigate({ to: "/discover", replace: true });
@@ -45,6 +45,11 @@ function DownloadSite() {
             {latestWindows?.windows ? (
               <a className="site-btn site-btn-primary" href={latestWindows.windows.url}>
                 Windows · {latestWindows.tag}
+              </a>
+            ) : null}
+            {latestWindows?.windowsArm ? (
+              <a className="site-btn site-btn-primary" href={latestWindows.windowsArm.url}>
+                Windows ARM · {latestWindows.tag}
               </a>
             ) : null}
             {latestIphone?.iphone ? (
@@ -67,6 +72,15 @@ function DownloadSite() {
               <span>
                 <b>Windows</b>
                 <small>{latestWindows.windows.name}</small>
+              </span>
+              <span aria-hidden="true">↓</span>
+            </a>
+          ) : null}
+          {latestWindows?.windowsArm ? (
+            <a href={latestWindows.windowsArm.url} className="site-card">
+              <span>
+                <b>Windows ARM</b>
+                <small>{latestWindows.windowsArm.name}</small>
               </span>
               <span aria-hidden="true">↓</span>
             </a>

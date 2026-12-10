@@ -55,7 +55,18 @@ export async function joinParty(next: string, name: string) {
   return clean;
 }
 
+export async function setPartyVoice(on: boolean) {
+  if (!room) throw new Error("Join a room first.");
+  if (!on) {
+    room.setVoice(null);
+    return;
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+  room.setVoice(stream);
+}
+
 export function leaveParty() {
+  room?.setVoice(null);
   room?.close();
   room = null;
   code = "";

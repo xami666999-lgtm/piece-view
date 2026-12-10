@@ -37,4 +37,28 @@ contextBridge.exposeInMainWorld("pieceViewDesktop", {
   windowPrefs(prefs) {
     return ipcRenderer.invoke("window-prefs", prefs);
   },
+  presence(body) {
+    return ipcRenderer.invoke("presence", body);
+  },
+  magpie() {
+    return ipcRenderer.invoke("magpie");
+  },
+  saveStream(body) {
+    return ipcRenderer.invoke("save-stream", body);
+  },
+  browseServer(body) {
+    return ipcRenderer.invoke("browse-server", body);
+  },
+  introSkip(body) {
+    return ipcRenderer.invoke("intro-skip", body);
+  },
+  playExternal(body) {
+    return ipcRenderer.invoke("play-external", body);
+  },
+  castMedia(body) {
+    return ipcRenderer.invoke("cast-media", body);
+  },
+  fetchText(body) {
+    return ipcRenderer.invoke("fetch-text", body);
+  },
 });

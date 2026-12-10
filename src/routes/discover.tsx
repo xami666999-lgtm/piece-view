@@ -3,10 +3,13 @@ import { Play } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ContinueCard, HeroSlide, Row } from "@/components/media";
 import { Shell } from "@/components/shell";
-import { loadAddonBoards, loadCalendar, loadCard, loadHome, loadHomeCatalogs, traktListRows } from "@/lib/media.functions";
+import { loadAddonBoards, loadCalendar, loadCard, loadHome, loadHomeCatalogs, loadMdbRows, resolveBackdrop, traktListRows } from "@/lib/media.functions";
 import { openBoardItem } from "@/lib/open-board";
 import { defaultRows, isWatching, usePiece, type LayoutMode } from "@/lib/store";
 import type { BoardItem, HomeData, Title } from "@/lib/types";
+
+let homeCache: HomeData | null = null;
+let rowCache: { title: string; addon: string; items: Title[] }[] = [];
 
 export const Route = createFileRoute("/discover")({
   loader: () => ({
@@ -20,7 +23,7 @@ type Filter = "all" | "movies" | "series" | "anime";
 function Home() {
   const navigate = useNavigate();
   const loaded = Route.useLoaderData();
-  const [home, setHome] = useState<HomeData>(loaded.home);
+  const [home, setHome] = useState<HomeData>(homeCache || loaded.home);
   const [error, setError] = useState<string | null>(null);
   const layout = usePiece((s) => s.layout);
   const progress = usePiece((s) => s.progress);
@@ -31,6 +34,7 @@ function Home() {
   const setPosterScale = usePiece((s) => s.setPosterScale);
   const resetHome = usePiece((s) => s.resetHome);
   const moveRow = usePiece((s) => s.moveRow);
+  const moveAddon = usePiece((s) => s.moveAddon);
   const [filter, setFilter] = useState<Filter>("all");
   const [studio, setStudio] = useState(false);
   const familyNight = usePiece((s) => s.familyNight);
@@ -42,10 +46,15 @@ function Home() {
   const trakt = usePiece((s) => s.trakt);
   const [coming, setComing] = useState<Title[]>([]);
   const [lists, setLists] = useState<{ name: string; items: Title[] }[]>([]);
+  const [mdb, setMdb] = useState<{ name: string; items: Title[] }[]>([]);
+  const addonOrder = usePiece((s) => s.addonOrder);
+  const xpLeads = usePiece((s) => s.extra.xpLeads);
+  const heroCard = usePiece((s) => s.extra.heroCard);
+  const mdblistKey = usePiece((s) => s.extra.mdblistKey);
   const [hero, setHero] = useState(0);
   const [spotlight, setSpotlight] = useState<Title | null>(null);
   const [card, setCard] = useState<Title | null>(null);
-  const [addonRows, setAddonRows] = useState<{ title: string; addon: string; items: Title[] }[]>([]);
+  const [addonRows, setAddonRows] = useState<{ title: string; addon: string; items: Title[] }[]>(rowCache);
   const [sports, setSports] = useState<BoardItem[]>([]);
   const [playNote, setPlayNote] = useState("");
   const [playingId, setPlayingId] = useState("");
@@ -55,7 +64,10 @@ function Home() {
     let cancel = false;
     void loadHome()
       .then((data) => {
-        if (!cancel) setHome(data);
+        if (!cancel) {
+          homeCache = data;
+          setHome(data);
+        }
       })
       .catch(() => {
         if (!cancel) setError("Popular titles did not load. Your addons can still fill the rows.");
@@ -107,31 +119,39 @@ function Home() {
     : featured;
 
   useEffect(() => {
-    if (!featured || !featured.id.startsWith("tt") || featured.type === "anime") {
-      setCard(featured || null);
-      return;
-    }
+    if (!featured) return;
     let cancel = false;
-    void loadCard({ data: { type: featured.type, id: featured.id } })
-      .then((row) => {
-        if (cancel || !row) {
-          if (!cancel) setCard(featured);
-          return;
-        }
-        setCard({
-          ...featured,
-          logo: featured.logo || row.logo,
-          description: featured.description || row.description,
-          imdbRating: featured.imdbRating || row.imdbRating,
-          trailer: row.trailer || featured.trailer,
-          year: featured.year || row.year,
-          runtime: featured.runtime || row.runtime,
-          genres: featured.genres?.length ? featured.genres : row.genres,
-        });
-      })
-      .catch(() => {
-        if (!cancel) setCard(featured);
-      });
+    const base = featured;
+    setCard((current) => (current && current.id === base.id && (current.background || current.logo) ? { ...base, background: current.background || base.background, poster: current.poster || base.poster, logo: current.logo || base.logo } : base));
+    if (base.id.startsWith("tt") && base.type !== "anime") {
+      void loadCard({ data: { type: base.type, id: base.id } })
+        .then((row) => {
+          if (cancel || !row) return;
+          setCard((current) => ({
+            ...(current && current.id === base.id ? current : base),
+            logo: current?.logo || base.logo || row.logo,
+            description: base.description || row.description,
+            imdbRating: base.imdbRating || row.imdbRating,
+            trailer: row.trailer || base.trailer,
+            year: base.year || row.year,
+            runtime: base.runtime || row.runtime,
+            genres: base.genres?.length ? base.genres : row.genres,
+          }));
+        })
+        .catch(() => undefined);
+    }
+    const needsArt = base.type === "anime" || !base.background || base.background === base.poster;
+    if (needsArt) {
+      void resolveBackdrop({ data: { id: base.id, name: base.name, type: base.type } })
+        .then((art) => {
+          if (cancel || (!art.background && !art.poster)) return;
+          setCard((current) => {
+            const prev = current && current.id === base.id ? current : base;
+            return { ...prev, background: art.background || prev.background, poster: prev.poster || art.poster };
+          });
+        })
+        .catch(() => undefined);
+    }
     return () => {
       cancel = true;
     };
@@ -143,14 +163,12 @@ function Home() {
       return;
     }
     const ranked = [...addons].sort((a, b) => {
-      const score = (addon: (typeof addons)[number]) => {
-        const resources = addon.resources || [];
-        const catalog = resources.includes("catalog") ? 4 : 0;
-        const posters = addon.base.includes("xperience-app.com") ? 1 : 0;
-        const streamOnly = resources.length && resources.includes("stream") && !resources.includes("catalog") ? -3 : 0;
-        return catalog + posters + streamOnly;
+      const rank = (addon: (typeof addons)[number]) => {
+        const index = addonOrder.indexOf(addon.name);
+        const xp = xpLeads && /xperi[ae]nce/i.test(`${addon.name} ${addon.base} ${addon.manifestUrl}`) ? -100 : 0;
+        return xp + (index < 0 ? 80 : index);
       };
-      return score(b) - score(a);
+      return rank(a) - rank(b);
     });
     const catalogAddons = ranked.filter((addon) => {
       const resources = addon.resources || [];
@@ -159,7 +177,10 @@ function Home() {
     let cancel = false;
     void loadHomeCatalogs({ data: { addons: catalogAddons.slice(0, 18).map((addon) => ({ name: addon.name, base: addon.base })) } })
       .then((rows) => {
-        if (!cancel) setAddonRows(rows);
+        if (!cancel) {
+          rowCache = rows;
+          setAddonRows(rows);
+        }
       })
       .catch(() => {
         if (!cancel) setAddonRows([]);
@@ -167,7 +188,7 @@ function Home() {
     return () => {
       cancel = true;
     };
-  }, [ready, addons]);
+  }, [ready, addons, addonOrder, xpLeads]);
 
   useEffect(() => {
     setHero(0);
@@ -221,6 +242,14 @@ function Home() {
   }, [trakt]);
 
   useEffect(() => {
+    if (!mdblistKey) {
+      setMdb([]);
+      return;
+    }
+    void loadMdbRows({ data: { key: mdblistKey } }).then(setMdb).catch(() => setMdb([]));
+  }, [mdblistKey]);
+
+  useEffect(() => {
     if (slides.length < 2) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const wait = shown?.trailer ? 40000 : 8000;
@@ -228,6 +257,7 @@ function Home() {
     return () => window.clearInterval(id);
   }, [slides.length, shown?.trailer]);
 
+  const xpOwns = xpLeads && addons.some((addon) => /xperi[ae]nce/i.test(`${addon.name} ${addon.base} ${addon.manifestUrl}`));
   const order = rowOrder.length ? rowOrder : defaultRows;
   const watching = progress.filter(isWatching);
   const sections = [
@@ -270,7 +300,7 @@ function Home() {
   return (
     <Shell>
       <main className="pb-24 md:pb-10">
-        <section className="hero relative overflow-hidden bg-[#111]" style={{ height: "68vh", minHeight: "28rem" }}>
+        <section className={`hero relative overflow-hidden bg-[#111] ${heroCard ? "mx-3 mt-3 rounded-2xl md:mx-8" : ""}`} style={{ height: heroCard ? "62vh" : "78vh", minHeight: "28rem" }}>
           {shown ? (
             <HeroSlide item={shown} active kicker={shown.type === "movie" ? "POPULAR - MOVIE" : shown.type === "anime" ? "POPULAR - ANIME" : "POPULAR - SERIES"}>
               <div className="mt-4 flex items-center gap-2">
@@ -400,6 +430,21 @@ function Home() {
               ))}
             </div>
             <label className="mt-3 flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={xpLeads} onChange={(event) => usePiece.getState().setExtra({ xpLeads: event.target.checked })} />
+              Xperience controls the home rows
+            </label>
+            <div className="mt-3 flex max-h-32 flex-col gap-1 overflow-y-auto">
+              {(addonOrder.length ? addonOrder : addons.map((addon) => addon.name)).map((name) => (
+                <div key={name} className="flex items-center justify-between gap-2">
+                  <span className="truncate text-xs">{name}</span>
+                  <span className="flex gap-1">
+                    <button type="button" onClick={() => moveAddon(name, -1)} className="h-7 rounded bg-white/10 px-2">Up</button>
+                    <button type="button" onClick={() => moveAddon(name, 1)} className="h-7 rounded bg-white/10 px-2">Down</button>
+                  </span>
+                </div>
+              ))}
+            </div>
+            <label className="mt-3 flex items-center gap-2 text-xs">
               <input type="checkbox" checked={familyNight} onChange={(event) => setFamilyNight(event.target.checked)} />
               Family night
             </label>
@@ -416,7 +461,7 @@ function Home() {
           </div>
         ) : null}
 
-        {freshAddonRows(addonRows)
+        {freshAddonRows(addonRows, addonOrder, xpLeads)
           .filter((row) => !hiddenRows.includes(`${row.addon} · ${row.title}`))
           .map((row) => (
           <Row key={`${row.addon}-${row.title}`} title={`${row.addon} · ${row.title}`} items={row.items} onPreview={preview} onHide={() => hideRow(`${row.addon} · ${row.title}`)} />
@@ -466,8 +511,11 @@ function Home() {
         {lists.map((list) => (
           <Row key={list.name} title={list.name} items={list.items} onPreview={preview} />
         ))}
+        {mdb.map((list) => (
+          <Row key={`mdb-${list.name}`} title={list.name} items={list.items} onPreview={preview} />
+        ))}
 
-        {sections.map((section) => (
+        {xpOwns && addonRows.length ? null : sections.map((section) => (
           <Row key={section.id} id={section.id} title={section.title} items={section.items} onPreview={preview} />
         ))}
         </div>
@@ -476,11 +524,17 @@ function Home() {
   );
 }
 
-function freshAddonRows(rows: { title: string; addon: string; items: Title[] }[]) {
+function freshAddonRows(rows: { title: string; addon: string; items: Title[] }[], order: string[] = [], lead = false) {
+  const rank = (addon: string) => {
+    const index = order.indexOf(addon);
+    const xp = lead && /xperience/i.test(addon) ? -100 : 0;
+    return xp + (index < 0 ? 80 : index);
+  };
+  const sorted = [...rows].sort((a, b) => rank(a.addon) - rank(b.addon));
   const seen = new Set<string>();
   const titles = new Set<string>();
   const next: { title: string; addon: string; items: Title[] }[] = [];
-  for (const row of rows) {
+  for (const row of sorted) {
     const rowKey = `${row.addon}:${row.title}`.toLowerCase();
     if (titles.has(rowKey)) continue;
     const items = row.items.filter((item) => {
@@ -492,7 +546,7 @@ function freshAddonRows(rows: { title: string; addon: string; items: Title[] }[]
     if (items.length < 1) continue;
     titles.add(rowKey);
     next.push({ ...row, items: items.slice(0, 24) });
-    if (next.length >= 12) break;
+    if (next.length >= 16) break;
   }
   return next;
 }

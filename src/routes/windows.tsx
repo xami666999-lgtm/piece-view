@@ -17,7 +17,7 @@ export const Route = createFileRoute("/windows")({
 
 function WindowsPage() {
   const { releases } = Route.useLoaderData();
-  const latest = releases.find((release) => release.windows) || knownReleases[0];
+  const latest = releases.find((release) => release.windows || release.windowsArm) || knownReleases[0];
   return (
     <SiteFrame>
       <article className="site-doc">
@@ -36,6 +36,12 @@ function WindowsPage() {
             Download {latest.windows.name}
           </a>
         ) : null}
+        {latest?.windowsArm ? (
+          <a className="site-btn site-btn-primary" href={latest.windowsArm.url}>
+            Windows ARM · {latest.windowsArm.name}
+          </a>
+        ) : null}
+        <p className="site-note">The ARM installer is the file with arm64 in the name. The other Windows file is for a regular PC. The installed app checks GitHub and installs the matching one by itself.</p>
         <h2>Every Windows release</h2>
         <ReleaseList releases={releases} only="windows" />
         <h2>When a file exists</h2>

@@ -1,6 +1,8 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
+import { desktop } from "@/lib/desktop";
+import { parseM3u } from "@/lib/kit";
 import { loadChannels } from "@/lib/media.functions";
 import { usePiece } from "@/lib/store";
 import type { Channel } from "@/lib/types";
@@ -20,6 +22,36 @@ function LivePage() {
   const [note, setNote] = useState("");
   const [filter, setFilter] = useState<"all" | "recent" | "fav">("all");
   const [current, setCurrent] = useState<Channel | null>(null);
+  const [playlist, setPlaylist] = useState("");
+  const [channelsFromFile, setChannelsFromFile] = useState<{ name: string; url: string }[]>([]);
+  const [serverNote, setServerNote] = useState("");
+  const [library, setLibrary] = useState<{ name: string; play: string }[]>([]);
+  const extra = usePiece((s) => s.extra);
+  const navigate = useNavigate();
+
+  function openPlay(item: { id: string; name: string; url: string; live?: boolean }) {
+    sessionStorage.setItem("pv:play", JSON.stringify({ url: item.url, type: "movie", id: item.id, name: item.name, live: Boolean(item.live) }));
+    void navigate({ to: "/watch/$type/$id", params: { type: "movie", id: item.id } });
+  }
+
+  async function openServer(kind: "jellyfin" | "plex") {
+    const url = kind === "plex" ? extra.plexUrl : extra.jellyfinUrl;
+    const token = kind === "plex" ? extra.plexToken : extra.jellyfinToken;
+    const bridge = desktop();
+    if (!bridge?.browseServer) {
+      setServerNote("Jellyfin and Plex open from the Windows app.");
+      return;
+    }
+    setServerNote("Asking the server…");
+    try {
+      const rows = await bridge.browseServer({ kind, url, token });
+      setLibrary(rows);
+      setServerNote(rows.length ? "" : "That server returned no videos.");
+    } catch (err) {
+      setLibrary([]);
+      setServerNote(err instanceof Error ? err.message : "That server did not answer.");
+    }
+  }
 
   useEffect(() => {
     if (!ready) return;
@@ -101,6 +133,63 @@ function LivePage() {
         <Link to="/settings/addons" className="mt-6 inline-block text-sm text-fg">
           Addons
         </Link>
+        <section className="mt-8 max-w-xl">
+          <h2 className="text-lg font-semibold text-fg">Playlist</h2>
+          <p className="mt-1 text-sm text-muted">Paste an M3U. Piece View plays the links. It does not fetch a channel list from the web for you.</p>
+          <textarea value={playlist} onChange={(event) => setPlaylist(event.target.value)} placeholder="#EXTM3U" className="mt-3 h-28 w-full rounded-2xl border border-line bg-surface px-3 py-2 text-sm text-fg outline-none" />
+          <button type="button" className="mt-2 h-10 rounded-full bg-chip-on px-4 text-sm font-semibold text-chip-on-fg" onClick={() => setChannelsFromFile(parseM3u(playlist))}>Load playlist</button>
+          <ul className="mt-3">
+            {channelsFromFile.map((channel, index) => (
+              <li key={channel.url}>
+                <button type="button" className="py-1 text-sm text-fg" onClick={() => openPlay({ id: `m3u${index}`, name: channel.name, url: channel.url, live: true })}>{channel.name}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <section className="mt-8 max-w-xl">
+          <h2 className="text-lg font-semibold text-fg">A video on this device</h2>
+          <input
+            type="file"
+            accept="video/*"
+            className="mt-3 block text-sm text-fg"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              openPlay({ id: "local", name: file.name, url: URL.createObjectURL(file) });
+            }}
+          />
+          <input
+            type="file"
+            accept="video/*"
+            multiple
+            className="mt-3 block text-sm text-fg"
+            {...{ webkitdirectory: "", directory: "" }}
+            onChange={(event) => {
+              const file = Array.from(event.target.files || []).find((item) => item.type.startsWith("video/") || /\.(mp4|webm|mkv|m4v)$/i.test(item.name));
+              if (!file) {
+                setServerNote("That folder had no video Piece View can open.");
+                return;
+              }
+              openPlay({ id: "local", name: file.name, url: URL.createObjectURL(file) });
+            }}
+          />
+        </section>
+        <section className="mt-8 max-w-xl">
+          <h2 className="text-lg font-semibold text-fg">Jellyfin or Plex</h2>
+          <p className="mt-1 text-sm text-muted">Paste the address and token in Playback. This list opens in the Windows app, because a home server usually blocks the browser.</p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" className="h-10 rounded-full bg-chip px-4 text-sm text-fg" onClick={() => void openServer("jellyfin")}>Jellyfin</button>
+            <button type="button" className="h-10 rounded-full bg-chip px-4 text-sm text-fg" onClick={() => void openServer("plex")}>Plex</button>
+          </div>
+          {serverNote ? <p className="mt-2 text-sm text-muted">{serverNote}</p> : null}
+          <ul className="mt-2">
+            {library.map((item) => (
+              <li key={item.play}>
+                <button type="button" className="py-1 text-sm text-fg" onClick={() => openPlay({ id: "server", name: item.name, url: item.play, live: false })}>{item.name}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
       </main>
     </Shell>
   );

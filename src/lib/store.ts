@@ -9,6 +9,7 @@ export type Progress = Title & {
   season?: number;
   episode?: number;
   episodeTitle?: string;
+  episodeId?: string;
   streamUrl?: string;
   episodesTotal?: number;
   episodesAfter?: number;
@@ -61,11 +62,112 @@ type Profile = {
   anilistToken?: string;
   pin?: string;
   discord?: string;
+  edited?: boolean;
 };
 
-export type Watcher = { id: string; name: string; avatar?: string };
+export type Watcher = { id: string; name: string; avatar?: string; custom?: boolean };
 
 type DownloadItem = { id: string; name: string; url: string; at: number };
+
+export type Extras = {
+  sharpen: "off" | "fast" | "sharp" | "anime" | "hq";
+  batterySaver: boolean;
+  nightDim: boolean;
+  mono: boolean;
+  audioOffset: number;
+  preferQuality: "auto" | "2160" | "1080" | "small";
+  highContrast: boolean;
+  preferAd: boolean;
+  hideCommentary: boolean;
+  showStats: boolean;
+  fanartKey: string;
+  simklClient: string;
+  simklToken: string;
+  mdblistKey: string;
+  discordAppId: string;
+  wyzieKey: string;
+  jellyfinUrl: string;
+  jellyfinToken: string;
+  plexUrl: string;
+  plexToken: string;
+  alwaysOnTop: boolean;
+  rowLook: "poster" | "wide";
+  theme: string;
+  xpLeads: boolean;
+  customCss: string;
+  visual: "original" | "vivid" | "cinema";
+  clockOn: boolean;
+  privateView: boolean;
+  watchedAt: number;
+  eye: "off" | "dim" | "bw" | "grain";
+  hideChrome: boolean;
+  heroCard: boolean;
+  kenBurns: boolean;
+  motion: "off" | "mpv" | "svp";
+  passthrough: boolean;
+  preferDv: boolean;
+  preferHdAudio: boolean;
+  clearkey: string;
+  castHost: string;
+  mpvPath: string;
+  newznabUrl: string;
+  newznabKey: string;
+  sabUrl: string;
+  sabKey: string;
+  nzbUrl: string;
+  nzbUser: string;
+  nzbPass: string;
+};
+
+export const defaultExtras: Extras = {
+  sharpen: "off",
+  batterySaver: false,
+  nightDim: false,
+  mono: false,
+  audioOffset: 0,
+  preferQuality: "auto",
+  highContrast: false,
+  preferAd: false,
+  hideCommentary: false,
+  showStats: false,
+  fanartKey: "",
+  simklClient: "",
+  simklToken: "",
+  mdblistKey: "",
+  discordAppId: "",
+  wyzieKey: "",
+  jellyfinUrl: "",
+  jellyfinToken: "",
+  plexUrl: "",
+  plexToken: "",
+  alwaysOnTop: false,
+  rowLook: "poster",
+  theme: "blank",
+  xpLeads: true,
+  customCss: "",
+  visual: "original",
+  clockOn: false,
+  privateView: false,
+  watchedAt: 90,
+  eye: "off",
+  hideChrome: false,
+  heroCard: false,
+  kenBurns: false,
+  motion: "off",
+  passthrough: false,
+  preferDv: false,
+  preferHdAudio: false,
+  clearkey: "",
+  castHost: "",
+  mpvPath: "",
+  newznabUrl: "",
+  newznabKey: "",
+  sabUrl: "",
+  sabKey: "",
+  nzbUrl: "",
+  nzbUser: "",
+  nzbPass: "",
+};
 
 type PieceState = {
   ready: boolean;
@@ -153,12 +255,22 @@ type PieceState = {
   setStremio: (v: PieceState["stremio"]) => void;
   xperience: { manifestUrl: string } | null;
   setXperience: (v: PieceState["xperience"]) => void;
+  setupDone: boolean;
+  setSetupDone: (v: boolean) => void;
+  plugins: { name: string; url: string; on: boolean }[];
+  addPlugin: (row: { name: string; url: string }) => void;
+  togglePlugin: (url: string) => void;
+  removePlugin: (url: string) => void;
   watchers: Watcher[];
   watcherId: string | null;
   addWatcher: (name: string, avatar?: string) => void;
   copyWatcher: (id: string) => void;
   setWatcher: (id: string) => void;
   paintWatcher: (id: string, avatar: string) => void;
+  renameWatcher: (id: string, name: string) => void;
+  removeWatcher: (id: string) => void;
+  addonOrder: string[];
+  moveAddon: (name: string, dir: -1 | 1) => void;
   importStremio: (pull: { library: Title[]; progress: Progress[]; addons?: AddonInfo[] }, mode?: "replace" | "sync") => void;
   seanime: { url: string; token: string } | null;
   setSeanime: (v: PieceState["seanime"]) => void;
@@ -178,6 +290,8 @@ type PieceState = {
   reminders: Reminder[];
   addReminder: (item: Reminder) => void;
   removeReminder: (id: string) => void;
+  extra: Extras;
+  setExtra: (patch: Partial<Extras>) => void;
 };
 
 export const usePiece = create<PieceState>()(
@@ -208,8 +322,23 @@ export const usePiece = create<PieceState>()(
       saveProgress: (p) =>
         set((s) => {
           if (p.position < 1) return s;
+          const prev = s.progress.find((x) => x.id === p.id && x.type === p.type);
+          const duration = Number.isFinite(p.duration) && p.duration > 60 ? p.duration : prev?.duration || 0;
+          const position = Number.isFinite(p.position) ? p.position : prev?.position || 0;
+          const row = {
+            ...prev,
+            ...p,
+            duration,
+            position,
+            season: p.season ?? prev?.season,
+            episode: p.episode ?? prev?.episode,
+            episodeTitle: p.episodeTitle || prev?.episodeTitle,
+            poster: p.poster || prev?.poster,
+            background: p.background || prev?.background,
+            updatedAt: Date.now(),
+          };
           const rest = s.progress.filter((x) => !(x.id === p.id && x.type === p.type));
-          return { progress: [{ ...p, updatedAt: Date.now() }, ...rest].slice(0, 40) };
+          return { progress: [row, ...rest].slice(0, 40) };
         }),
       removeProgress: (id, type) => set((s) => ({ progress: s.progress.filter((row) => !(row.id === id && row.type === type)) })),
       dropFakeProgress: () =>
@@ -306,11 +435,24 @@ export const usePiece = create<PieceState>()(
       },
       xperience: null,
       setXperience: (xperience) => set({ xperience }),
+      setupDone: false,
+      setSetupDone: (setupDone) => set({ setupDone }),
+      plugins: [],
+      addPlugin: (row) =>
+        set((s) => {
+          const url = row.url.trim().slice(0, 300);
+          if (!url.startsWith("https://")) return s;
+          const name = row.name.trim().slice(0, 80) || "Plugin";
+          const rest = s.plugins.filter((item) => item.url !== url);
+          return { plugins: [{ name, url, on: true }, ...rest].slice(0, 40) };
+        }),
+      togglePlugin: (url) => set((s) => ({ plugins: s.plugins.map((item) => (item.url === url ? { ...item, on: !item.on } : item)) })),
+      removePlugin: (url) => set((s) => ({ plugins: s.plugins.filter((item) => item.url !== url) })),
       watchers: [],
       watcherId: null,
       addWatcher: (name, avatar) =>
         set((s) => {
-          const row = { id: Math.random().toString(36).slice(2, 10), name: name.slice(0, 24) || "Profile", avatar };
+          const row = { id: Math.random().toString(36).slice(2, 10), name: name.slice(0, 24) || "Profile", avatar, custom: Boolean(avatar) };
           return { watchers: [...s.watchers, row].slice(0, 5), watcherId: s.watcherId || row.id };
         }),
       copyWatcher: (id) =>
@@ -323,8 +465,31 @@ export const usePiece = create<PieceState>()(
       setWatcher: (watcherId) => set({ watcherId }),
       paintWatcher: (id, avatar) =>
         set((s) => ({
-          watchers: s.watchers.map((row) => (row.id === id && !row.avatar ? { ...row, avatar } : row)),
+          watchers: s.watchers.map((row) => (row.id === id ? { ...row, avatar } : row)),
         })),
+      renameWatcher: (id, name) =>
+        set((s) => ({
+          watchers: s.watchers.map((row) => (row.id === id ? { ...row, name: name.trim().slice(0, 24) || row.name } : row)),
+        })),
+      removeWatcher: (id) =>
+        set((s) => {
+          const watchers = s.watchers.filter((row) => row.id !== id);
+          return { watchers, watcherId: s.watcherId === id ? watchers[0]?.id || null : s.watcherId };
+        }),
+      addonOrder: [],
+      moveAddon: (name, dir) =>
+        set((s) => {
+          const names = s.addons.map((addon) => addon.name);
+          const order = s.addonOrder.filter((row) => names.includes(row));
+          for (const row of names) if (!order.includes(row)) order.push(row);
+          const index = order.indexOf(name);
+          const next = index + dir;
+          if (index < 0 || next < 0 || next >= order.length) return {};
+          const copy = [...order];
+          const [row] = copy.splice(index, 1);
+          copy.splice(next, 0, row);
+          return { addonOrder: copy };
+        }),
       importStremio: ({ library, progress, addons = [] }, mode = "sync") =>
         set((s) => {
           const keepLocal = mode !== "replace" && library.length === 0 && progress.length === 0;
@@ -398,11 +563,42 @@ export const usePiece = create<PieceState>()(
       addReminder: (item) =>
         set((s) => ({ reminders: [item, ...s.reminders.filter((row) => row.id !== item.id)].slice(0, 40) })),
       removeReminder: (id) => set((s) => ({ reminders: s.reminders.filter((row) => row.id !== id) })),
+      extra: { ...defaultExtras },
+      setExtra: (patch) =>
+        set((s) => ({
+          extra: {
+            ...s.extra,
+            ...patch,
+            audioOffset: patch.audioOffset == null ? s.extra.audioOffset : Math.max(0, Math.min(1000, Math.round(patch.audioOffset))),
+            fanartKey: patch.fanartKey == null ? s.extra.fanartKey : patch.fanartKey.trim().slice(0, 80),
+            simklClient: patch.simklClient == null ? s.extra.simklClient : patch.simklClient.trim().slice(0, 80),
+            simklToken: patch.simklToken == null ? s.extra.simklToken : patch.simklToken.trim().slice(0, 120),
+            mdblistKey: patch.mdblistKey == null ? s.extra.mdblistKey : patch.mdblistKey.trim().slice(0, 80),
+            discordAppId: patch.discordAppId == null ? s.extra.discordAppId : patch.discordAppId.replace(/\D/g, "").slice(0, 24),
+            wyzieKey: patch.wyzieKey == null ? s.extra.wyzieKey : patch.wyzieKey.trim().slice(0, 80),
+            customCss: patch.customCss == null ? s.extra.customCss : patch.customCss.replace(/<\/?style/gi, "").slice(0, 4000),
+            watchedAt: patch.watchedAt == null ? s.extra.watchedAt : Math.max(80, Math.min(99, Math.round(patch.watchedAt))),
+            clearkey: patch.clearkey == null ? s.extra.clearkey : patch.clearkey.trim().slice(0, 240),
+            castHost: patch.castHost == null ? s.extra.castHost : patch.castHost.trim().slice(0, 80),
+            mpvPath: patch.mpvPath == null ? s.extra.mpvPath : patch.mpvPath.trim().slice(0, 240),
+            newznabUrl: patch.newznabUrl == null ? s.extra.newznabUrl : patch.newznabUrl.trim().slice(0, 180),
+            newznabKey: patch.newznabKey == null ? s.extra.newznabKey : patch.newznabKey.trim().slice(0, 80),
+            sabUrl: patch.sabUrl == null ? s.extra.sabUrl : patch.sabUrl.trim().slice(0, 180),
+            sabKey: patch.sabKey == null ? s.extra.sabKey : patch.sabKey.trim().slice(0, 80),
+            nzbUrl: patch.nzbUrl == null ? s.extra.nzbUrl : patch.nzbUrl.trim().slice(0, 180),
+            nzbUser: patch.nzbUser == null ? s.extra.nzbUser : patch.nzbUser.trim().slice(0, 60),
+            nzbPass: patch.nzbPass == null ? s.extra.nzbPass : patch.nzbPass.trim().slice(0, 80),
+          },
+        })),
     }),
     {
       name: "piece-view",
-      version: 21,
+      version: 22,
       skipHydration: true,
+      merge: (persisted, current) => {
+        const saved = persisted && typeof persisted === "object" ? (persisted as Partial<PieceState>) : {};
+        return { ...current, ...saved, extra: { ...defaultExtras, ...(saved.extra || {}) } };
+      },
       migrate: (persisted, version) => {
         const state = persisted && typeof persisted === "object" ? (persisted as Record<string, unknown>) : {};
         if (version < 21) {
@@ -419,7 +615,23 @@ export const usePiece = create<PieceState>()(
             xperience: null,
             addons: [],
             rowOrder: [...defaultRows],
+            setupDone: false,
             profile: profile?.name ? { name: profile.name, avatar: profile.avatar, discord: profile.discord } : null,
+            extra: { ...defaultExtras, theme: "blank" },
+          };
+        }
+        if (version < 22) {
+          try {
+            localStorage.removeItem("pv:auth");
+          } catch {
+            /* private mode */
+          }
+          const extra = state.extra && typeof state.extra === "object" ? (state.extra as Partial<Extras>) : {};
+          return {
+            ...state,
+            stremio: null,
+            setupDone: false,
+            extra: { ...defaultExtras, ...extra, theme: "blank" },
           };
         }
         return state;
@@ -463,8 +675,11 @@ export const usePiece = create<PieceState>()(
         trakt: s.trakt,
         stremio: s.stremio,
         xperience: s.xperience,
+        setupDone: s.setupDone,
+        plugins: s.plugins,
         watchers: s.watchers,
         watcherId: s.watcherId,
+        addonOrder: s.addonOrder,
         seanime: s.seanime,
         anilistClient: s.anilistClient,
         rowOrder: s.rowOrder,
@@ -473,17 +688,25 @@ export const usePiece = create<PieceState>()(
         sportFollows: s.sportFollows,
         peopleFollows: s.peopleFollows,
         reminders: s.reminders,
+        extra: s.extra,
       }),
     },
   ),
 );
 
+let watchedRatio = 0.9;
+
 export function isWatching(item: { position: number; duration: number }) {
-  if (!(item.duration > 60)) return false;
-  if (!(item.position > 20)) return false;
+  if (!(item.position > 8)) return false;
+  if (!(item.duration > 60) || !Number.isFinite(item.duration)) return item.position > 20;
   const ratio = item.position / item.duration;
-  return ratio > 0.01 && ratio < 0.9;
+  return ratio > 0.008 && ratio < watchedRatio;
 }
+
+usePiece.subscribe((state) => {
+  const next = (state.extra?.watchedAt || 90) / 100;
+  watchedRatio = Math.max(0.8, Math.min(0.99, next));
+});
 
 function sameAddon(a: AddonInfo, b: AddonInfo) {
   const left = a.id?.trim().toLowerCase();

@@ -69,8 +69,7 @@ function SportsPage() {
   function pickPair(item: BoardItem) {
     setPair((current) => {
       if (current.some((row) => row.id === item.id)) return current.filter((row) => row.id !== item.id);
-      const next = [...current, item].slice(-2);
-      if (next.length === 2) void watchBoth(next);
+      const next = [...current, item].slice(-4);
       return next;
     });
   }
@@ -88,7 +87,7 @@ function SportsPage() {
       }
     }
     setViews(opened);
-    setBusy(opened.length === 2 ? "" : "One game did not have a direct stream.");
+    setBusy(opened.length >= 2 ? "" : "One game did not have a direct stream.");
   }
 
   useEffect(() => {
@@ -148,12 +147,12 @@ function SportsPage() {
           </section>
           <aside>
             <h2 className="text-base font-semibold text-white">Live from your sports addons</h2>
-            <p className="mt-1 text-xs text-zinc-500">Tap 2-up on two games. They open side by side. Space pauses both.</p>
+            <p className="mt-1 text-xs text-zinc-500">Pick up to four games, then watch them together. Space pauses all of them.</p>
             {pair.length ? (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <p className="text-sm text-white">{pair.map((item) => item.name).join(" + ")}</p>
                 <button type="button" disabled={pair.length < 2} onClick={() => void watchBoth()} className="h-9 rounded-full bg-white px-3 text-xs font-semibold text-black disabled:opacity-40">
-                  Watch both
+                  Watch {pair.length || ""}
                 </button>
                 {views.length ? (
                   <button type="button" onClick={() => setViews([])} className="h-9 rounded-full bg-white/10 px-3 text-xs text-white">
@@ -194,7 +193,7 @@ function SportsPage() {
                 Close
               </button>
             </div>
-            <div className={`grid min-h-0 gap-1 px-1 pb-2 ${views.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
+            <div className={`grid min-h-0 gap-1 px-1 pb-2 ${views.length > 2 ? "grid-cols-2" : views.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
               {views.map((view) => (
                 <MultiVideo key={view.url} name={view.name} url={view.url} />
               ))}
@@ -302,7 +301,7 @@ function SportRow({
         {on ? "Following" : "Follow"}
       </button>
       <button type="button" onClick={onPair} className={`h-9 rounded-full px-3 text-xs font-semibold ${paired ? "bg-[#a050f8] text-white" : "bg-chip text-fg"}`}>
-        {paired ? "Picked" : "2-up"}
+        {paired ? "Picked" : "Multi"}
       </button>
       <button type="button" onClick={onPlay} className="h-9 rounded-full bg-chip-on px-3 text-xs font-semibold text-chip-on-fg">
         Play

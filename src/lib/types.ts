@@ -91,6 +91,7 @@ export type StreamHit = {
   title: string;
   url: string;
   infoHash?: string;
+  fileIdx?: number;
   headers?: Record<string, string>;
   intro?: { start: number; end: number };
   chapters?: { start: number; title: string }[];

@@ -1,7 +1,7 @@
 appId: com.pieceview.app
 productName: PieceView
 executableName: PieceView
-artifactName: ${productName}-Setup-${version}.${ext}
+artifactName: ${productName}-Setup-${version}-${arch}.${ext}
 directories:
   output: release
   buildResources: desktop
@@ -23,7 +23,10 @@ toolsets:
   nsis: "1.2.1"
 win:
   target:
-    - nsis
+    - target: nsis
+      arch:
+        - x64
+        - arm64
   icon: desktop/icon.png
   signExecutable: false
 nsis:

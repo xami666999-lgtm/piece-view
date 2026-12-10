@@ -1,6 +1,6 @@
 {
   "name": "piece-view",
-  "version": "1.26.0",
+  "version": "1.27.0",
   "author": "Piece View",
   "private": true,
   "sideEffects": false,
@@ -18,11 +18,11 @@
     "preview:stop": "node scripts/preview.mjs stop",
     "typecheck": "tsc --noEmit",
     "check:auth": "node scripts/check-auth-invariant.mjs",
-    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test scripts/markers-check.mjs src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts",
+    "test": "node --test 'scripts/**/*.test.mjs' && node --experimental-strip-types --test scripts/markers-check.mjs src/lib/kit.test.ts src/lib/house.test.ts src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "desktop:build": "node scripts/desktop-build.mjs",
-    "desktop:pack:win": "electron-builder --win nsis --x64 --publish never"
+    "desktop:pack:win": "electron-builder --win nsis --x64 --arm64 --publish never"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.4",

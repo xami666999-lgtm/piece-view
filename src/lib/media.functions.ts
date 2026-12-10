@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { strFromU8, unzipSync } from "fflate";
 import { assToVtt, chaptersFromBytes, introFromChapters, parseHlsChapters, pickZipEntry } from "./markers";
+import { qualityBonus, readSkip, type QualityBias } from "./kit";
+import { streamTaste } from "./house";
 import type { AddonHealth, Board, BoardItem, CalendarItem, CastMember, Channel, Detail, HomeData, Kind, PersonProfile, SportFixture, StreamHit, StreamPack, SubtitleHit, Title, TrailerClip } from "./types";
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
@@ -525,7 +527,7 @@ export const loadDetail = createServerFn({ method: "GET" })
     if (!base) throw new Error("No details for this title.");
     const videosRaw = Array.isArray(meta.videos) ? meta.videos : [];
     const videos = videosRaw
-      .slice(0, 200)
+      .slice(0, 2500)
       .map((v) => {
         const row = v as Record<string, unknown>;
         return {
@@ -581,7 +583,8 @@ export const readManifest = createServerFn({ method: "POST" })
     const catalogs = Array.isArray(json.catalogs);
     if (!resources.length && !catalogs) throw new Error("That page is not a Stremio addon. It needs a resources or catalogs list.");
     const logo = typeof json.logo === "string" && /^https:\/\//.test(json.logo) ? String(json.logo).slice(0, 500) : "";
-    return { id: id.slice(0, 200), name: name.slice(0, 120), base: addonBase(data.url), manifestUrl: data.url, resources, logo };
+    const hints = json.behaviorHints && typeof json.behaviorHints === "object" ? (json.behaviorHints as { configurable?: boolean }) : {};
+    return { id: id.slice(0, 200), name: name.slice(0, 120), base: addonBase(data.url), manifestUrl: data.url, resources, logo, configurable: Boolean(hints.configurable) };
   });
 
 export type ScoreCard = {
@@ -684,7 +687,7 @@ export const loadAddonMeta = createServerFn({ method: "POST" })
       if (!base) return null;
       const videosRaw = Array.isArray(meta.videos) ? meta.videos : [];
       const videos = videosRaw
-        .slice(0, 800)
+        .slice(0, 2500)
         .map((v) => {
           const row = v as Record<string, unknown>;
           const season = row.season == null || row.season === "" ? 1 : Number(row.season);
@@ -727,7 +730,7 @@ export const loadBestMeta = createServerFn({ method: "POST" })
       if (!card) return null;
       const videosRaw = Array.isArray(meta.videos) ? meta.videos : [];
       const videos = videosRaw
-        .slice(0, 800)
+        .slice(0, 2500)
         .map((v) => {
           const row = v as Record<string, unknown>;
           const season = row.season == null || row.season === "" ? 1 : Number(row.season);
@@ -794,7 +797,7 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
         const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { name?: string; isRequired?: boolean; options?: string[] }[] }[])
           .map((catalog) => ({ catalog, extra: catalogExtra(catalog.extra) }))
           .filter((row) => row.extra !== null && row.catalog.id && row.catalog.type && allowed(String(row.catalog.type)))
-          .slice(0, 4);
+          .slice(0, xp ? 8 : 4);
         const found = await Promise.all(
           picked.map(async ({ catalog, extra }) => {
             try {
@@ -850,7 +853,7 @@ export const animeIds = createServerFn({ method: "GET" })
   });
 
 export const loadStreams = createServerFn({ method: "POST" })
-  .validator((input: { type: string; id: string; altId?: string; addons: { name: string; base: string }[]; timeout?: number; slow?: string[] }) => {
+  .validator((input: { type: string; id: string; altId?: string; addons: { name: string; base: string }[]; timeout?: number; slow?: string[]; prefer?: QualityBias; boost?: string }) => {
     const type = String(input?.type ?? "");
     const id = String(input?.id ?? "");
     const addons = Array.isArray(input?.addons) ? input.addons.slice(0, 40) : [];
@@ -858,12 +861,16 @@ export const loadStreams = createServerFn({ method: "POST" })
     const timeout = Math.min(24, Math.max(6, Number(input?.timeout) || 16));
     const slow = Array.isArray(input?.slow) ? input.slow.map((name) => String(name)).slice(0, 12) : [];
     const altId = String(input?.altId || "");
+    const prefer = input?.prefer === "2160" || input?.prefer === "1080" || input?.prefer === "small" ? input.prefer : "auto";
+    const boost = String(input?.boost || "").replace(/[^a-z,]/g, "").slice(0, 12);
     return {
       type,
       id,
       altId: altId && altId !== id ? altId.slice(0, 180) : "",
       timeout,
       slow,
+      prefer,
+      boost,
       addons: addons.map((a) => ({ name: String(a.name || "Addon"), base: String(a.base || "") })),
     };
   })
@@ -914,7 +921,7 @@ export const loadStreams = createServerFn({ method: "POST" })
         seen.add(key);
         return true;
       })
-      .sort((a, b) => scoreStream(b) - scoreStream(a));
+      .sort((a, b) => scoreStream(b, data.prefer, data.boost) - scoreStream(a, data.prefer, data.boost));
     return { streams, health: rows.map((row) => row.health) };
   });
 
@@ -939,17 +946,163 @@ export const loadSegments = createServerFn({ method: "GET" })
         headers: { accept: "application/json", "user-agent": "PieceView/1.12" },
         signal: AbortSignal.timeout(6000),
       });
+      let intro: { start: number; end: number } | null = null;
+      let outro: { start: number; end: number } | null = null;
+      if (res.ok) {
+        const json = (await res.json()) as Record<string, unknown>;
+        const spanOf = (key: string) => {
+          const row = json[key];
+          if (!row || typeof row !== "object") return null;
+          const start = Number((row as { start_sec?: unknown }).start_sec);
+          const end = Number((row as { end_sec?: unknown }).end_sec);
+          if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end > 60 * 60 * 8) return null;
+          return { start, end };
+        };
+        intro = spanOf("intro");
+        outro = spanOf("outro") || spanOf("post_credits");
+      }
+      if (!intro || !outro) {
+        const extra = await skipDb(data.imdb, data.season, data.episode, data.movie).catch(() => empty);
+        intro = intro || extra.intro;
+        outro = outro || extra.outro;
+      }
+      return { intro, outro };
+    } catch {
+      return skipDb(data.imdb, data.season, data.episode, data.movie).catch(() => empty);
+    }
+  });
+
+async function animeSkip(name: string, episode: number) {
+  const empty = { intro: null as { start: number; end: number } | null, outro: null as { start: number; end: number } | null, filler: false };
+  const query = `query($search:String!,$limit:Int){ searchShows(search:$search, limit:$limit){ name episodes { number timestamps { at type { name } } } } }`;
+  const res = await fetch("https://api.anime-skip.com/graphql", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json",
+      "x-client-id": "ZGfO0sMF3eCwLYf8yMSCJjlynwNGRXWE",
+    },
+    body: JSON.stringify({ query, variables: { search: name.replace(/\s+season\s+\d+$/i, "").slice(0, 60), limit: 2 } }),
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!res.ok) return empty;
+  const json = (await res.json()) as {
+    data?: { searchShows?: { episodes?: { number?: string; timestamps?: { at?: number; type?: { name?: string } }[] }[] }[] };
+  };
+  const shows = json.data?.searchShows || [];
+  const episodes = shows.flatMap((show) => show.episodes || []);
+  const hit = episodes.find((row) => String(row.number) === String(episode)) || episodes.find((row) => Number(row.number) === episode);
+  if (!hit?.timestamps?.length) return empty;
+  const stamps = hit.timestamps
+    .map((row) => ({ at: Number(row.at), type: String(row.type?.name || "") }))
+    .filter((row) => Number.isFinite(row.at) && row.type)
+    .sort((a, b) => a.at - b.at);
+  const span = (names: string[]) => {
+    const index = stamps.findIndex((row) => names.includes(row.type));
+    if (index < 0) return null;
+    const start = stamps[index].at;
+    const next = stamps[index + 1]?.at;
+    const end = Number.isFinite(next) && next! > start + 1 ? next! : start + (names.includes("Credits") ? 70 : 90);
+    if (!(end > start + 1) || end > 60 * 60 * 8) return null;
+    return { start, end };
+  };
+  return {
+    intro: span(["Recap"]) || span(["Intro", "New Intro", "Mixed Intro"]),
+    outro: span(["Credits", "New Credits", "Mixed Credits"]) || span(["Preview"]),
+    filler: stamps.some((row) => row.type === "Filler"),
+  };
+}
+
+export const loadAniSkip = createServerFn({ method: "GET" })
+  .validator((input: { name?: string; episode?: number }) => ({
+    name: String(input?.name || "").replace(/\s+/g, " ").trim().slice(0, 80),
+    episode: Math.max(1, Math.min(5000, Number(input?.episode) || 1)),
+  }))
+  .handler(async ({ data }): Promise<{ intro: { start: number; end: number } | null; outro: { start: number; end: number } | null; filler: boolean }> => {
+    const empty = { intro: null as { start: number; end: number } | null, outro: null as { start: number; end: number } | null, filler: false };
+    if (data.name.length < 2) return empty;
+    try {
+      const direct = await animeSkip(data.name, data.episode);
+      if (direct.intro || direct.outro || direct.filler) return direct;
+    } catch {
+      /* Anime Skip did not answer. AniSkip is next. */
+    }
+    const query = `query($search:String){ Media(search:$search, type:ANIME){ idMal } }`;
+    try {
+      const lookup = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ query, variables: { search: data.name.replace(/\s+season\s+\d+$/i, "").slice(0, 60) } }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!lookup.ok) return empty;
+      const found = (await lookup.json()) as { data?: { Media?: { idMal?: number } } };
+      const mal = Number(found.data?.Media?.idMal || 0);
+      if (!mal) return empty;
+      const res = await fetch(`https://api.aniskip.com/v2/skip-times/${mal}/${data.episode}?types=op&types=ed&episodeLength=0`, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(5000),
+      });
       if (!res.ok) return empty;
-      const json = (await res.json()) as Record<string, unknown>;
-      const spanOf = (key: string) => {
-        const row = json[key];
-        if (!row || typeof row !== "object") return null;
-        const start = Number((row as { start_sec?: unknown }).start_sec);
-        const end = Number((row as { end_sec?: unknown }).end_sec);
-        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || end > 60 * 60 * 8) return null;
+      const json = (await res.json()) as { results?: { skipType?: string; interval?: { startTime?: number; endTime?: number } }[] };
+      const spanOf = (kind: string) => {
+        const row = json.results?.find((item) => item.skipType === kind);
+        const start = Number(row?.interval?.startTime);
+        const end = Number(row?.interval?.endTime);
+        if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return null;
         return { start, end };
       };
-      return { intro: spanOf("intro"), outro: spanOf("outro") || spanOf("post_credits") };
+      return { intro: spanOf("op"), outro: spanOf("ed"), filler: false };
+    } catch {
+      return empty;
+    }
+  });
+
+async function skipDb(imdb: string, season: number, episode: number, movie: boolean) {
+  const params = new URLSearchParams({ imdb_id: imdb });
+  if (!movie && episode) {
+    params.set("season", String(season || 1));
+    params.set("episode", String(episode));
+  }
+  const res = await fetch(`https://api.skipdb.tv/api/segments?${params.toString()}`, {
+    headers: { accept: "application/json", "user-agent": "PieceView" },
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!res.ok) return { intro: null, outro: null };
+  const json = (await res.json()) as Record<string, unknown>;
+  return readSkip(json);
+}
+
+export const resolveBackdrop = createServerFn({ method: "GET" })
+  .validator((input: { id?: string; name?: string; type?: string }) => ({
+    id: String(input?.id || "").slice(0, 40),
+    name: String(input?.name || "").replace(/\s+/g, " ").trim().slice(0, 80),
+    type: String(input?.type || ""),
+  }))
+  .handler(async ({ data }): Promise<{ background: string; poster: string }> => {
+    const empty = { background: "", poster: "" };
+    if (data.id.startsWith("tt")) {
+      return {
+        background: `https://images.metahub.space/background/medium/${data.id}/img`,
+        poster: `https://images.metahub.space/poster/medium/${data.id}/img`,
+      };
+    }
+    if (data.name.length < 2) return empty;
+    const query = `query($search:String){ Media(search:$search, type:ANIME, isAdult:false){ bannerImage coverImage { extraLarge large } } }`;
+    try {
+      const res = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ query, variables: { search: data.name.replace(/\s+season\s+\d+$/i, "").slice(0, 60) } }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) return empty;
+      const json = (await res.json()) as { data?: { Media?: { bannerImage?: string; coverImage?: { extraLarge?: string; large?: string } } } };
+      const media = json.data?.Media;
+      return {
+        background: media?.bannerImage || "",
+        poster: media?.coverImage?.extraLarge || media?.coverImage?.large || "",
+      };
     } catch {
       return empty;
     }
@@ -1018,15 +1171,17 @@ function mapStream(raw: Record<string, unknown>, addon: string, base = ""): Stre
     title: raw.title ? String(raw.title) : "",
     url,
     infoHash,
+    fileIdx: Number.isFinite(Number(raw.fileIdx)) ? Number(raw.fileIdx) : undefined,
     headers: streamHeaders(hints),
     intro: span(hints.intro) || span(raw.intro),
     chapters: chapters.length ? chapters : undefined,
   };
 }
 
-function scoreStream(stream: StreamHit) {
+function scoreStream(stream: StreamHit, prefer: string = "auto", boost = "") {
   const text = `${stream.name} ${stream.title}`.toLowerCase();
-  let score = 0;
+  const bias: QualityBias = prefer === "2160" || prefer === "1080" || prefer === "small" ? prefer : "auto";
+  let score = qualityBonus(text, bias) + streamTaste(text, boost);
   if (!stream.url.startsWith("http")) score -= 80;
   if (/\.mkv(\?|$)/i.test(stream.url)) score -= 50;
   if (/\.(mp4|webm|m4v)(\?|$)/i.test(stream.url)) score += 35;
@@ -1034,7 +1189,7 @@ function scoreStream(stream: StreamHit) {
   if (text.includes("2160") || text.includes("4k")) score += 40;
   if (text.includes("1080")) score += 30;
   if (text.includes("720")) score += 15;
-  if (text.includes("cam") || text.includes("ts") || text.includes("hdcam")) score -= 40;
+  if (/\b(?:hd)?cam\b|\bhdts\b|\btelesync\b/.test(text) || (/\bts\b/.test(text) && !/\bdts\b/.test(text))) score -= 40;
   if (stream.url.startsWith("https://")) score += 25;
   return score;
 }
@@ -1620,21 +1775,28 @@ export const exploreAddons = createServerFn({ method: "GET" })
     };
   })
   .handler(async ({ data }): Promise<DirectoryCard[]> => {
-    const pages = data.q ? [1, 2, 3, 4] : [data.page];
-    const htmls = await Promise.all(
-      pages.map((page) => {
-        const params = new URLSearchParams();
-        params.set("sort", data.sort);
-        params.set("page", String(page));
-        if (data.category) params.set("categories", data.category);
-        return directoryHtml(`/addons?${params.toString()}`).catch(() => "");
-      }),
-    );
-    const found = htmls.flatMap((html) => (html ? parseDirectory(html) : []));
+    const pull = async (page: number) => {
+      const params = new URLSearchParams();
+      params.set("sort", data.sort);
+      params.set("page", String(page));
+      if (data.category) params.set("categories", data.category);
+      const html = await directoryHtml(`/addons?${params.toString()}`).catch(() => "");
+      return html ? parseDirectory(html) : [];
+    };
+    const found: DirectoryCard[] = [];
+    if (!data.q) found.push(...(await pull(data.page)));
+    else {
+      for (let page = 1; page <= 16 && found.length < 80; page += 4) {
+        const batch = await Promise.all([0, 1, 2, 3].map((offset) => pull(page + offset)));
+        const cards = batch.flat();
+        found.push(...cards);
+        if (batch.some((rows) => rows.length < 3)) break;
+      }
+    }
     const q = data.q.toLowerCase();
     const rows = q ? found.filter((row) => `${row.name} ${row.description}`.toLowerCase().includes(q)) : found;
     const seen = new Set<string>();
-    return rows.filter((row) => (seen.has(row.slug) ? false : Boolean(seen.add(row.slug)))).slice(0, 30);
+    return rows.filter((row) => (seen.has(row.slug) ? false : Boolean(seen.add(row.slug)))).slice(0, data.q ? 80 : 30);
   });
 
 function directorySource(html: string) {
@@ -1748,35 +1910,46 @@ export const scoutAsk = createServerFn({ method: "POST" })
   });
 
 export const loadCalendar = createServerFn({ method: "GET" })
-  .validator((input: { days?: number }) => ({ days: Math.min(7, Math.max(1, Number(input?.days) || 3)) }))
+  .validator((input: { days?: number; back?: number }) => ({
+    days: Math.min(42, Math.max(1, Number(input?.days) || 14)),
+    back: Math.min(31, Math.max(0, Number(input?.back) || 0)),
+  }))
   .handler(async ({ data }): Promise<CalendarItem[]> => {
-    const items: CalendarItem[] = [];
     const start = new Date();
-    for (let i = 0; i < data.days; i++) {
-      const day = new Date(start.getTime() + i * 86400000);
-      const stamp = day.toISOString().slice(0, 10);
-      const res = await fetch(`https://api.tvmaze.com/schedule?date=${stamp}`);
-      if (!res.ok) continue;
-      const rows = (await res.json()) as {
-        name?: string;
-        season?: number;
-        number?: number;
-        airstamp?: string;
-        show?: { name?: string; externals?: { imdb?: string }; image?: { medium?: string } };
-      }[];
-      for (const row of rows.slice(0, 40)) {
-        const imdb = row.show?.externals?.imdb;
-        if (!imdb || !row.show?.name) continue;
-        items.push({
-          id: imdb,
-          type: "series",
-          name: row.show.name,
-          poster: row.show.image?.medium,
-          when: row.airstamp || stamp,
-          detail: `S${row.season || "?"}E${row.number || "?"} ${row.name || ""}`.trim(),
-        });
-      }
-    }
+    start.setDate(start.getDate() - data.back);
+    const stamps = Array.from({ length: data.days }, (_, i) => new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10));
+    const pages = await Promise.all(
+      stamps.map(async (stamp) => {
+        try {
+          const res = await fetch(`https://api.tvmaze.com/schedule?date=${stamp}`, { signal: AbortSignal.timeout(8000) });
+          if (!res.ok) return [] as CalendarItem[];
+          const rows = (await res.json()) as {
+            name?: string;
+            season?: number;
+            number?: number;
+            airstamp?: string;
+            show?: { name?: string; externals?: { imdb?: string }; image?: { medium?: string } };
+          }[];
+          const items: CalendarItem[] = [];
+          for (const row of rows.slice(0, 18)) {
+            const imdb = row.show?.externals?.imdb;
+            if (!imdb || !row.show?.name) continue;
+            items.push({
+              id: imdb,
+              type: "series",
+              name: row.show.name,
+              poster: row.show.image?.medium || `https://images.metahub.space/poster/small/${imdb}/img`,
+              when: row.airstamp || stamp,
+              detail: `S${row.season || "?"}E${row.number || "?"} ${row.name || ""}`.trim(),
+            });
+          }
+          return items;
+        } catch {
+          return [] as CalendarItem[];
+        }
+      }),
+    );
+    const items = pages.flat();
     try {
       const start = new Date().toISOString().slice(0, 10);
       const end = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
@@ -1790,7 +1963,7 @@ export const loadCalendar = createServerFn({ method: "GET" })
           const id = row.imdb?.value || "";
           const name = row.itemLabel?.value || "";
           if (!id.startsWith("tt") || !name) continue;
-          items.push({ id, type: "movie", name, when: row.date?.value || start, detail: "Film date" });
+          items.push({ id, type: "movie", name, poster: `https://images.metahub.space/poster/small/${id}/img`, when: row.date?.value || start, detail: "In theaters" });
         }
       }
     } catch {
@@ -1802,7 +1975,7 @@ export const loadCalendar = createServerFn({ method: "GET" })
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
-    }).slice(0, 40);
+    }).slice(0, 180);
   });
 
 export const traktListRows = createServerFn({ method: "POST" })
@@ -2045,4 +2218,194 @@ export const probeMarkers = createServerFn({ method: "POST" })
       return empty;
     }
   });
+
+export const loadWyzie = createServerFn({ method: "GET" })
+  .validator((input: { id?: string; key?: string }) => {
+    const id = String(input?.id || "");
+    return { id: /^tt\d{5,12}$/.test(id) ? id : "", key: String(input?.key || "").trim().slice(0, 80) };
+  })
+  .handler(async ({ data }): Promise<SubtitleHit[]> => {
+    if (!data.id || !data.key) return [];
+    try {
+      const res = await fetch(`https://sub.wyzie.io/search?id=${data.id}&key=${encodeURIComponent(data.key)}`, {
+        headers: { accept: "application/json", "user-agent": "PieceView" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return [];
+      const rows = (await res.json()) as { url?: string; display?: string; language?: string; format?: string }[];
+      if (!Array.isArray(rows)) return [];
+      return rows
+        .filter((row) => typeof row.url === "string" && row.url.startsWith("https://"))
+        .slice(0, 12)
+        .map((row) => ({
+          lang: String(row.language || "und"),
+          url: String(row.url),
+          label: `${row.display || row.language || "Subtitle"} · Wyzie`,
+        }));
+    } catch {
+      return [];
+    }
+  });
+
+export const anilistProgress = createServerFn({ method: "POST" })
+  .validator((input: { token?: string; mediaId?: string; progress?: number }) => ({
+    token: String(input?.token || "").trim().slice(0, 400),
+    mediaId: String(input?.mediaId || "").replace(/\D/g, "").slice(0, 12),
+    progress: Math.max(1, Math.min(9999, Math.round(Number(input?.progress) || 1))),
+  }))
+  .handler(async ({ data }) => {
+    if (data.token.length < 20 || !data.mediaId) return { ok: false };
+    const query = `mutation($id:Int,$progress:Int){ SaveMediaListEntry(mediaId:$id, progress:$progress, status:CURRENT){ id } }`;
+    const res = await fetch("https://graphql.anilist.co", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json", authorization: `Bearer ${data.token}` },
+      body: JSON.stringify({ query, variables: { id: Number(data.mediaId), progress: data.progress } }),
+      signal: AbortSignal.timeout(8000),
+    });
+    return { ok: res.ok };
+  });
+
+export const simklScrobble = createServerFn({ method: "POST" })
+  .validator((input: { client?: string; token?: string; imdb?: string; type?: string; progress?: number }) => ({
+    client: String(input?.client || "").trim().slice(0, 80),
+    token: String(input?.token || "").trim().slice(0, 120),
+    imdb: /^tt\d{5,12}$/.test(String(input?.imdb || "")) ? String(input?.imdb) : "",
+    type: input?.type === "movie" ? "movie" : "episode",
+    progress: Math.max(0, Math.min(100, Math.round(Number(input?.progress) || 0))),
+  }))
+  .handler(async ({ data }) => {
+    if (!data.client || !data.token || !data.imdb) return { ok: false };
+    const body = data.type === "movie"
+      ? { movie: { ids: { imdb: data.imdb } }, progress: data.progress }
+      : { show: { ids: { imdb: data.imdb } }, progress: data.progress };
+    const res = await fetch(`https://api.simkl.com/scrobble/${data.type === "movie" ? "movie" : "episode"}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "simkl-api-key": data.client, authorization: `Bearer ${data.token}` },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    return { ok: res.ok };
+  });
+
+export const loadMdbRows = createServerFn({ method: "GET" })
+  .validator((input: { key?: string }) => ({ key: String(input?.key || "").trim().slice(0, 80) }))
+  .handler(async ({ data }): Promise<{ name: string; items: Title[] }[]> => {
+    if (!data.key) return [];
+    try {
+      const lists = await fetch(`https://api.mdblist.com/lists/user?apikey=${encodeURIComponent(data.key)}`, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!lists.ok) return [];
+      const rows = (await lists.json()) as { id?: number; name?: string }[];
+      if (!Array.isArray(rows)) return [];
+      const picked = rows.filter((row) => row.id && row.name).slice(0, 3);
+      const built = await Promise.all(
+        picked.map(async (list) => {
+          const res = await fetch(`https://api.mdblist.com/lists/${list.id}/items?apikey=${encodeURIComponent(data.key)}&limit=18`, {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!res.ok) return { name: String(list.name), items: [] as Title[] };
+          const items = (await res.json()) as { imdb_id?: string; title?: string; mediatype?: string; poster?: string }[];
+          return {
+            name: String(list.name),
+            items: (Array.isArray(items) ? items : [])
+              .filter((item) => item.imdb_id && item.title)
+              .slice(0, 18)
+              .map((item) => ({
+                id: String(item.imdb_id),
+                type: item.mediatype === "show" ? "series" as const : "movie" as const,
+                name: String(item.title),
+                poster: item.poster,
+              })),
+          };
+        }),
+      );
+      return built.filter((row) => row.items.length);
+    } catch {
+      return [];
+    }
+  });
+
+export const loadFanart = createServerFn({ method: "GET" })
+  .validator((input: { key?: string; imdb?: string }) => ({
+    key: String(input?.key || "").trim().slice(0, 80),
+    imdb: /^tt\d{5,12}$/.test(String(input?.imdb || "")) ? String(input?.imdb) : "",
+  }))
+  .handler(async ({ data }) => {
+    const empty = { logo: "", background: "" };
+    if (!data.key || !data.imdb) return empty;
+    try {
+      const res = await fetch(`https://webservice.fanart.tv/v3/movies/${data.imdb}?api_key=${encodeURIComponent(data.key)}`, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return empty;
+      const json = (await res.json()) as { hdmovielogo?: { url?: string }[]; moviebackground?: { url?: string }[] };
+      return {
+        logo: json.hdmovielogo?.[0]?.url || "",
+        background: json.moviebackground?.[0]?.url || "",
+      };
+    } catch {
+      return empty;
+    }
+  });
+
+export const loadTheme = createServerFn({ method: "GET" })
+  .validator((input: { name?: string }) => ({ name: String(input?.name || "").trim().slice(0, 80) }))
+  .handler(async ({ data }) => {
+    if (data.name.length < 2) return { name: "" };
+    try {
+      const url = new URL("https://api.animethemes.moe/anime");
+      url.searchParams.set("filter[name]", data.name);
+      url.searchParams.set("include", "animethemes.song");
+      url.searchParams.set("page[size]", "1");
+      const res = await fetch(url, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return { name: "" };
+      const json = (await res.json()) as { anime?: { animethemes?: { type?: string; song?: { title?: string } }[] }[] };
+      const themes = json.anime?.[0]?.animethemes || [];
+      const opening = themes.find((theme) => theme.type === "OP") || themes[0];
+      return { name: opening?.song?.title || "" };
+    } catch {
+      return { name: "" };
+    }
+  });
+
+export const loadSequel = createServerFn({ method: "GET" })
+  .validator((input: { id?: string; name?: string }) => ({
+    id: String(input?.id || "").replace(/\D/g, "").slice(0, 12),
+    name: String(input?.name || "").trim().slice(0, 80),
+  }))
+  .handler(async ({ data }): Promise<Title | null> => {
+    if (!data.id && data.name.length < 2) return null;
+    const query = data.id
+      ? `query($id:Int){ Media(id:$id, type:ANIME){ relations { edges { relationType node { id title { english romaji } coverImage { large } } } } } }`
+      : `query($search:String){ Media(search:$search, type:ANIME){ relations { edges { relationType node { id title { english romaji } coverImage { large } } } } } }`;
+    try {
+      const res = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ query, variables: data.id ? { id: Number(data.id) } : { search: data.name } }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as { data?: { Media?: { relations?: { edges?: { relationType?: string; node?: { id?: number; title?: { english?: string; romaji?: string }; coverImage?: { large?: string } } }[] } } } };
+      const edge = json.data?.Media?.relations?.edges?.find((row) => row.relationType === "SEQUEL" || row.relationType === "SIDE_STORY");
+      const node = edge?.node;
+      if (!node?.id) return null;
+      return {
+        id: String(node.id),
+        type: "anime",
+        name: node.title?.english || node.title?.romaji || "Sequel",
+        poster: node.coverImage?.large,
+      };
+    } catch {
+      return null;
+    }
+  });
+
 

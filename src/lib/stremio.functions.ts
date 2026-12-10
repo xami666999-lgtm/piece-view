@@ -8,6 +8,7 @@ export type StremioProgress = Title & {
   duration: number;
   season?: number;
   episode?: number;
+  episodeId?: string;
   updatedAt: number;
 };
 
@@ -161,20 +162,21 @@ function mapLibrary(raw: unknown) {
     const position = millis ? rawOffset / 1000 : rawOffset;
     const duration = millis ? rawLength / 1000 : rawLength;
     if (state.flaggedWatched) continue;
-    if (!state.lastWatched) continue;
-    if (!(duration > 60) || !(position > 20)) continue;
-    if (position / duration > 0.9) continue;
+    if (!(position > 8)) continue;
+    if (duration > 60 && position / duration > 0.92) continue;
     if (progress.length >= 40) continue;
-    const parts = String(state.video_id || "").split(":");
+    const videoId = String(state.video_id || "");
+    const parts = videoId.split(":");
     const episode = Number(parts.at(-1));
     const season = Number(parts.at(-2));
     const updatedAt = Date.parse(String(state.lastWatched || item._mtime || "")) || Date.now();
     progress.push({
       ...title,
-      position,
-      duration,
-      season: Number.isFinite(season) && season > 0 ? season : undefined,
-      episode: Number.isFinite(episode) && episode > 0 ? episode : undefined,
+      position: position > 8 ? position : 9,
+      duration: duration > 60 ? duration : Math.max(duration, position + 60, 120),
+      season: Number.isFinite(season) && parts.length >= 3 && season >= 0 ? season : undefined,
+      episode: Number.isFinite(episode) && parts.length >= 2 && episode > 0 ? episode : undefined,
+      episodeId: videoId || undefined,
       updatedAt,
     });
   }

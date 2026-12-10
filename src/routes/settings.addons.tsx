@@ -4,6 +4,8 @@ import { Shell } from "@/components/shell";
 import { desktop } from "@/lib/desktop";
 import { exploreAddons, readManifest, resolveDirectoryAddon, type DirectoryCard } from "@/lib/media.functions";
 import { installSeanimeExtension, seanimeExtensions, type SeanimeExtension } from "@/lib/seanime";
+import { nuvioRepos } from "@/lib/plugins";
+import { readPlugin, type PluginScraper } from "@/lib/plugins.functions";
 import { usePiece } from "@/lib/store";
 
 function healthWord(status?: string) {
@@ -34,7 +36,7 @@ function AddonsPage() {
   const [url, setUrl] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<"explore" | "mine">("explore");
+  const [tab, setTab] = useState<"explore" | "mine" | "plugins">("explore");
   const [cards, setCards] = useState<DirectoryCard[]>([]);
   const [category, setCategory] = useState("");
   const [sort, setSort] = useState("popular");
@@ -42,6 +44,11 @@ function AddonsPage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const lastAddon = usePiece((s) => s.lastAddon);
+  const addonOrder = usePiece((s) => s.addonOrder);
+  const moveAddon = usePiece((s) => s.moveAddon);
+  const xpLeads = usePiece((s) => s.extra.xpLeads);
+  const rowLook = usePiece((s) => s.extra.rowLook);
+  const setExtra = usePiece((s) => s.setExtra);
   const seanime = usePiece((s) => s.seanime);
   const setSeanime = usePiece((s) => s.setSeanime);
   const [host, setHost] = useState(seanime?.url || "http://127.0.0.1:43211");
@@ -99,8 +106,13 @@ function AddonsPage() {
     try {
       const resolved = await resolveDirectoryAddon({ data: { slug } });
       const next = await readManifest({ data: { url: resolved.manifestUrl } });
-      addAddon({ ...next, configure: resolved.configureUrl || undefined });
-      setNote(resolved.configureUrl ? `${next.name} is installed. Configure it if you use a debrid account.` : `${next.name} is installed. Home can use it now.`);
+      addAddon({ ...next, configure: resolved.configureUrl || (next.configurable ? configureFromManifest(next.manifestUrl) : undefined) });
+      if (next.base.includes("xperience-app.com") || next.manifestUrl.includes("xperience-app.com")) {
+        usePiece.getState().setXperience({ manifestUrl: next.manifestUrl });
+        usePiece.getState().setExtra({ xpLeads: true });
+      }
+      if (resolved.configureUrl) openLink(resolved.configureUrl);
+      setNote(resolved.configureUrl ? `${next.name} is installed and its configure page is open. Paste the finished manifest here if the addon gives you a new link.` : `${next.name} is installed. Home can use it now.`);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not install that addon.");
     } finally {
@@ -127,12 +139,17 @@ function AddonsPage() {
     setNote("");
     try {
       const next = await readManifest({ data: { url: raw } });
-      addAddon(next);
+      const configure = next.configurable ? configureFromManifest(next.manifestUrl) : "";
+      addAddon({ ...next, configure: configure || undefined });
       if (next.base.includes("xperience-app.com") || next.manifestUrl.includes("xperience-app.com")) {
         usePiece.getState().setXperience({ manifestUrl: next.manifestUrl });
+        usePiece.getState().setExtra({ xpLeads: true });
       }
       setUrl("");
-      setNote(`${next.name} is installed. Home can use it now.`);
+      if (configure) {
+        openLink(configure);
+        setNote(`${next.name} is installed. Its configure page is open. When it gives you a new manifest, paste that link here and install again.`);
+      } else setNote(`${next.name} is installed. Home can use it now.`);
     } catch (err) {
       setNote(err instanceof Error ? err.message : "Could not install that addon.");
     } finally {
@@ -148,12 +165,13 @@ function AddonsPage() {
         </Link>
         <h1 className="mt-3 text-2xl font-semibold text-fg">Addons</h1>
         <div className="mt-4 flex gap-2">
-          {([["explore", "Explore"], ["mine", "Installed"]] as const).map(([id, label]) => (
+          {([["explore", "Explore"], ["plugins", "Plugins"], ["mine", "Installed"]] as const).map(([id, label]) => (
             <button key={id} type="button" onClick={() => setTab(id)} className={`h-9 rounded-full px-4 text-sm ${tab === id ? "bg-white text-black" : "bg-white/10 text-white"}`}>
               {label}
             </button>
           ))}
         </div>
+        {tab === "plugins" ? <PluginPanel /> : null}
         {tab === "explore" ? (
           <section className="mt-5">
             <p className="text-sm text-muted">From stremio-addons.net. Install adds it here. Configure opens the addon page when it needs a key or a provider list. Paste a finished manifest under Installed.</p>
@@ -235,8 +253,29 @@ function AddonsPage() {
           {busy ? "Installing…" : "Install"}
         </button>
         <ul className="mt-6 grid gap-3">
+          <li className="rounded-2xl border border-white/10 bg-[#161616] p-3">
+            <p className="text-sm font-semibold text-white">Row order</p>
+            <p className="mt-1 text-xs text-zinc-400">This is the order Home asks your addons. Xperience can lead the rows when that addon is installed.</p>
+            <label className="mt-2 flex items-center justify-between text-sm text-white">
+              Xperience leads Home
+              <input type="checkbox" checked={xpLeads} onChange={(event) => setExtra({ xpLeads: event.target.checked })} />
+            </label>
+            <p className="mt-2 text-xs text-zinc-500">When Xperience is installed and this is on, its rows replace the built-in home rows. Continue Watching stays.</p>
+            <div className="mt-3 flex gap-2">
+              {(["poster", "wide"] as const).map((look) => (
+                <button key={look} type="button" onClick={() => setExtra({ rowLook: look })} className={`h-8 rounded-full px-3 text-xs capitalize ${rowLook === look ? "bg-white text-black" : "bg-white/10 text-white"}`}>
+                  {look === "wide" ? "Wide rows" : "Poster rows"}
+                </button>
+              ))}
+            </div>
+          </li>
           {addons.length ? (
-            [...addons].sort((a, b) => Number(b.name === lastAddon) - Number(a.name === lastAddon)).map((addon) => (
+            [...addons].sort((a, b) => {
+              const order = addonOrder.length ? addonOrder : addons.map((row) => row.name);
+              const ai = order.indexOf(a.name);
+              const bi = order.indexOf(b.name);
+              return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+            }).map((addon) => (
               <li key={addon.manifestUrl} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#161616] p-3">
                 <span className="grid h-[72px] w-[72px] shrink-0 place-items-center overflow-hidden rounded-2xl bg-black">
                   {addon.logo ? <img src={addon.logo} alt="" referrerPolicy="no-referrer" className="h-full w-full object-contain" /> : <span className="px-1 text-center text-[10px] text-zinc-500">{addon.name.slice(0, 12)}</span>}
@@ -256,6 +295,10 @@ function AddonsPage() {
                   ) : null}
                 </div>
                 <div className="flex shrink-0 flex-col gap-2">
+                  <div className="flex gap-1">
+                    <button type="button" onClick={() => moveAddon(addon.name, -1)} className="h-8 rounded-full bg-white/10 px-2 text-xs text-white">Up</button>
+                    <button type="button" onClick={() => moveAddon(addon.name, 1)} className="h-8 rounded-full bg-white/10 px-2 text-xs text-white">Down</button>
+                  </div>
                   <button type="button" onClick={() => configureInstalled(addon)} className="h-8 rounded-full bg-white/10 px-3 text-xs text-white">Configure</button>
                   <button type="button" onClick={() => removeAddon(addon.manifestUrl)} className="h-8 rounded-full px-3 text-xs text-zinc-400">Remove</button>
                 </div>
@@ -351,5 +394,84 @@ function AddonsPage() {
         ) : null}
       </main>
     </Shell>
+  );
+}
+
+function PluginPanel() {
+  const plugins = usePiece((s) => s.plugins);
+  const addPlugin = usePiece((s) => s.addPlugin);
+  const togglePlugin = usePiece((s) => s.togglePlugin);
+  const removePlugin = usePiece((s) => s.removePlugin);
+  const [url, setUrl] = useState("");
+  const [open, setOpen] = useState("");
+  const [scrapers, setScrapers] = useState<PluginScraper[]>([]);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function add(nextUrl: string, fallback: string) {
+    setBusy(true);
+    setNote("");
+    try {
+      const info = await readPlugin({ data: { url: nextUrl } });
+      addPlugin({ name: info.name || fallback, url: nextUrl });
+      setScrapers(info.scrapers);
+      setOpen(nextUrl);
+      setNote(info.scrapers.length ? `${info.name} is saved. ${info.scrapers.length} scrapers listed. Piece View does not run their code.` : `${info.name} is saved. The list had no scrapers.`);
+      setUrl("");
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "Could not read that plugin.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="mt-5">
+      <p className="text-sm text-muted">Nuvio plugin repositories, next to Stremio addons. Adding one saves the manifest and shows the scraper names. The scraper code stays off. It only runs inside Nuvio.</p>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (url.trim()) void add(url.trim(), "Plugin");
+        }}
+      >
+        <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://…/manifest.json" className="h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-black px-3 text-sm outline-none" />
+        <button disabled={busy} className="h-11 rounded-full bg-white px-4 text-sm font-semibold text-black disabled:opacity-60">Add</button>
+      </form>
+      {note ? <p className="mt-3 text-sm text-zinc-300">{note}</p> : null}
+      <ul className="mt-4 grid gap-2">
+        {nuvioRepos.map((repo) => {
+          const saved = plugins.find((row) => row.url === repo.url);
+          return (
+            <li key={repo.url} className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">{repo.name}</p>
+                  <p className="truncate text-xs text-zinc-500">{repo.url}</p>
+                </div>
+                {saved ? (
+                  <button type="button" onClick={() => togglePlugin(repo.url)} className="h-8 rounded-full bg-white/10 px-3 text-xs">{saved.on ? "On" : "Off"}</button>
+                ) : (
+                  <button type="button" disabled={busy} onClick={() => void add(repo.url, repo.name)} className="h-8 rounded-full bg-white px-3 text-xs font-semibold text-black">Add</button>
+                )}
+              </div>
+              {saved ? (
+                <button type="button" className="mt-2 text-xs text-zinc-500" onClick={() => removePlugin(repo.url)}>Remove</button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {open && scrapers.length ? (
+        <ul className="mt-4 overflow-hidden rounded-2xl border border-white/10">
+          {scrapers.map((row) => (
+            <li key={row.id} className="border-t border-white/10 px-4 py-2 first:border-t-0">
+              <p className="text-sm">{row.name}</p>
+              {row.languages ? <p className="text-xs text-zinc-500">{row.languages}</p> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
   );
 }

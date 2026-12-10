@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Shell } from "@/components/shell";
+import { Shell, shrinkPhoto } from "@/components/shell";
 import { anilistViewer } from "@/lib/media.functions";
 import { desktop } from "@/lib/desktop";
 import { importStremioLibrary } from "@/lib/stremio.functions";
@@ -27,7 +27,8 @@ function ProfilePage() {
   const stremio = usePiece((s) => s.stremio);
   const setStremio = usePiece((s) => s.setStremio);
   const importStremio = usePiece((s) => s.importStremio);
-  const [name, setName] = useState(profile?.anilistName || "");
+  const [name, setName] = useState(profile?.name || "");
+  const [picture, setPicture] = useState(profile?.avatar || "");
   const [discord, setDiscord] = useState(profile?.discord || "");
   const [pin, setPin] = useState(profile?.pin || "");
   const [note, setNote] = useState("");
@@ -40,6 +41,12 @@ function ProfilePage() {
   const [password, setPassword] = useState("");
   const [stremioNote, setStremioNote] = useState("");
   const [stremioBusy, setStremioBusy] = useState(false);
+  useEffect(() => {
+    setName((current) => current || profile?.name || "");
+    setPicture((current) => current || profile?.avatar || "");
+    setDiscord((current) => current || profile?.discord || "");
+    setPin((current) => current || profile?.pin || "");
+  }, [profile?.name, profile?.avatar, profile?.discord, profile?.pin]);
 
   async function connectOAuth() {
     setBusy(true);
@@ -98,16 +105,36 @@ function ProfilePage() {
 
   function saveExtras() {
     const current = usePiece.getState().profile;
-    if (!current) {
-      setNote("Sign in with Stremio or AniList first.");
-      return;
-    }
+    const nextName = name.trim().slice(0, 24) || current?.name || "You";
+    const avatar = picture || current?.avatar;
     setProfile({
-      ...current,
+      ...(current || { name: nextName }),
+      name: nextName,
+      avatar,
+      edited: true,
       discord: discord.trim() || undefined,
       pin: pin.trim() || undefined,
     });
-    setNote("Discord and PIN saved on this device.");
+    const watchers = usePiece.getState().watchers;
+    const active = watchers.find((row) => row.id === usePiece.getState().watcherId) || watchers[0];
+    if (active) {
+      usePiece.getState().renameWatcher(active.id, nextName);
+      if (avatar) usePiece.getState().paintWatcher(active.id, avatar);
+    } else usePiece.getState().addWatcher(nextName, avatar);
+    setNote("Name and picture saved on this device.");
+  }
+
+  function readPicture(file: File | undefined) {
+    if (!file) {
+      setNote("Choose a picture.");
+      return;
+    }
+    void shrinkPhoto(file)
+      .then((next) => {
+        setPicture(next);
+        setNote("Picture ready. Press Save name and picture.");
+      })
+      .catch((err: unknown) => setNote(err instanceof Error ? err.message : "That picture could not be used."));
   }
 
   async function pullStremio(authKey?: string) {
@@ -139,9 +166,13 @@ function ProfilePage() {
           AniList is optional. Stremio sign-in is enough to open the app. Discord is only a name stored on this device. It does
           not post what you watch.
         </p>
-        {profile?.avatar ? (
-          <img src={profile.avatar} alt="" className="mt-5 h-16 w-16 rounded-full object-cover" />
+        {picture || profile?.avatar ? (
+          <img src={picture || profile?.avatar} alt="" className="mt-5 h-16 w-16 rounded-full object-cover" />
         ) : null}
+        <label className="mt-4 block text-sm text-muted">
+          Profile picture
+          <input type="file" accept="image/*" onChange={(event) => readPicture(event.target.files?.[0])} className="mt-2 block text-sm text-fg" />
+        </label>
         {inApp || phone ? (
           <button disabled={busy} onClick={() => void connectOAuth()} className="mt-5 h-12 w-full rounded-full bg-white text-sm font-semibold text-black disabled:opacity-60">
             {busy ? "Waiting for AniList…" : "Sign in with AniList"}
@@ -166,7 +197,7 @@ function ProfilePage() {
           </>
         )}
         <label className="mt-5 block text-sm text-muted">
-          AniList username
+          Display name
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -195,7 +226,7 @@ function ProfilePage() {
           onClick={saveExtras}
           className="mt-5 h-12 w-full rounded-full bg-chip-on text-sm font-semibold text-chip-on-fg"
         >
-          Save Discord and PIN
+          Save name and picture
         </button>
         {profile ? (
           <button onClick={() => setProfile(null)} className="mt-3 h-11 w-full text-sm text-muted">

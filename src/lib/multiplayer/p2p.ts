@@ -235,6 +235,25 @@ export class P2PRoom {
 
   // ── per-pair connection ────────────────────────────────────────────────────
 
+  private voice: MediaStream | null = null;
+
+  setVoice(stream: MediaStream | null) {
+    if (!stream) this.voice?.getTracks().forEach((track) => track.stop());
+    this.voice = stream;
+    for (const slot of this.peers.values()) this.pushVoice(slot);
+  }
+
+  private pushVoice(slot: PeerSlot) {
+    const senders = slot.pc.getSenders().filter((sender) => sender.track?.kind === "audio");
+    const track = this.voice?.getAudioTracks()[0] || null;
+    if (track && this.voice) {
+      if (senders[0]) void senders[0].replaceTrack(track);
+      else slot.pc.addTrack(track, this.voice);
+      return;
+    }
+    for (const sender of senders) slot.pc.removeTrack(sender);
+  }
+
   private connectTo(peerId: string, name: string, initiator: boolean): PeerSlot | null {
     if (this.closed) return null;
     const pc = new RTCPeerConnection({
@@ -292,6 +311,12 @@ export class P2PRoom {
       }
     };
     pc.ondatachannel = (e) => this.attachChannel(slot, e.channel);
+    pc.ontrack = (event) => {
+      const audio = new Audio();
+      audio.autoplay = true;
+      audio.srcObject = event.streams[0] || new MediaStream([event.track]);
+    };
+    this.pushVoice(slot);
 
     if (initiator) {
       // Creating the channels triggers negotiationneeded → the offer.

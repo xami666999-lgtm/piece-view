@@ -8,5 +8,9 @@ export function getRouter() {
     routeTree,
     rewrite: previewPathRewrite(),
     defaultErrorComponent: AppErrorComponent,
+    defaultPreload: "intent",
+    defaultPreloadDelay: 40,
+    defaultPendingMs: 8000,
+    defaultPendingMinMs: 0,
   });
 }

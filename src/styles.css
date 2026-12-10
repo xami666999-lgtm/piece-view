@@ -180,6 +180,8 @@
 .row-scroll {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 280px;
 }
 .no-scrollbar {
   scrollbar-width: none;
@@ -187,6 +189,89 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+html[data-skin="jellyflix"] { --color-accent: #e50914; --color-bg: #090909; }
+html[data-skin="blur"] { --color-accent: #8eb4ff; --color-bg: #070b16; --color-surface: #12182a; }
+html[data-skin="elegant"] { --color-accent: #d4b483; --color-bg: #0c0b09; --color-surface: #17140f; }
+html[data-skin="nord"] { --color-accent: #88c0d0; --color-bg: #242933; --color-surface: #2e3440; --color-fg: #eceff4; }
+html[data-skin="scandi"] { --color-accent: #111111; --color-bg: #f6f3ee; --color-fg: #1c1915; --color-muted: #5e584e; --color-surface: #fffdf8; --color-line: #e4ddd2; --color-chip: #efeae2; }
+html[data-skin="jellyskin"] { --color-accent: #00a4dc; --color-bg: #10141f; --color-surface: #182033; }
+html[data-skin="jellytheme"] { --color-accent: #00a4dc; --color-bg: #0b1020; --color-surface: #151b2e; }
+html[data-skin="monochromic"] { --color-accent: #f4f4f5; --color-bg: #000; --color-surface: #111; }
+html[data-skin="kaleidochromic"] { --color-accent: #ff4d8d; --color-bg: #120814; --color-surface: #241028; }
+html[data-skin="novachromic"] { --color-accent: #b388ff; --color-bg: #100818; --color-surface: #1c1030; }
+html[data-skin="ultrachromic"] { --color-accent: #3ee0c5; --color-bg: #041416; --color-surface: #0c2428; }
+html[data-skin="darkgreen"] { --color-accent: #3dd68c; --color-bg: #041208; --color-surface: #0c1f14; }
+html[data-skin="jellyflix"] [class*="bg-[#a050f8]"] { background-color: #e50914 !important; }
+html[data-skin="blur"] [class*="bg-[#a050f8]"] { background-color: #6d95f5 !important; }
+html[data-skin="elegant"] [class*="bg-[#a050f8]"] { background-color: #d4b483 !important; color: #1a140c !important; }
+html[data-skin="nord"] [class*="bg-[#a050f8]"] { background-color: #88c0d0 !important; color: #1b222c !important; }
+html[data-skin="jellyskin"] [class*="bg-[#a050f8]"],
+html[data-skin="jellytheme"] [class*="bg-[#a050f8]"] { background-color: #00a4dc !important; }
+html[data-skin="monochromic"] [class*="bg-[#a050f8]"] { background-color: #fff !important; color: #000 !important; }
+html[data-skin="kaleidochromic"] [class*="bg-[#a050f8]"] { background-color: #ff4d8d !important; }
+html[data-skin="novachromic"] [class*="bg-[#a050f8]"] { background-color: #b388ff !important; color: #14081f !important; }
+html[data-skin="ultrachromic"] [class*="bg-[#a050f8]"] { background-color: #3ee0c5 !important; color: #04211c !important; }
+html[data-skin="darkgreen"] [class*="bg-[#a050f8]"] { background-color: #3dd68c !important; color: #04150c !important; }
+html[data-skin="jellyskin"] .pv-chrome,
+html[data-skin="jellytheme"] .pv-chrome { background: #0e1424 !important; }
+html[data-skin="monochromic"] .pv-chrome { background: #000 !important; }
+html[data-skin="kaleidochromic"] .pv-chrome { background: #160816 !important; }
+html[data-skin="novachromic"] .pv-chrome { background: #14081f !important; }
+html[data-skin="ultrachromic"] .pv-chrome { background: #041416 !important; }
+html[data-skin="darkgreen"] .pv-chrome { background: #041208 !important; }
+html[data-skin="blank"] {
+  --color-accent: #f4f4f5;
+  --color-bg: #000;
+  --color-fg: #f5f5f5;
+  --color-muted: #a3a3a3;
+  --color-surface: #0a0a0a;
+  --color-line: #222;
+  --color-chip: #161616;
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-display: ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+}
+html[data-skin="oled"] { --color-accent: #ffffff; --color-bg: #000; --color-surface: #000; --color-line: #1a1a1a; }
+html[data-skin="cinema"] { --color-accent: #e8d5b5; --color-bg: #070605; --color-surface: #14110e; }
+html[data-skin="vivid"] { --color-accent: #ff2d55; --color-bg: #14040c; --color-surface: #2a0a16; }
+html[data-skin="glass"] { --color-accent: #9ec1ff; --color-bg: #070b14; --color-surface: #121a2e; }
+html[data-skin="catppuccin"] { --color-accent: #cba6f7; --color-bg: #1e1e2e; --color-fg: #cdd6f4; --color-muted: #a6adc8; --color-surface: #313244; --color-line: #45475a; }
+html[data-skin="dracula"] { --color-accent: #bd93f9; --color-bg: #282a36; --color-fg: #f8f8f2; --color-surface: #343746; }
+html[data-skin="tokyo"] { --color-accent: #7aa2f7; --color-bg: #1a1b26; --color-fg: #c0caf5; --color-surface: #24283b; }
+html[data-skin="rose"] { --color-accent: #ebbcba; --color-bg: #191724; --color-fg: #e0def4; --color-surface: #1f1d2e; }
+html[data-skin="gruv"] { --color-accent: #fabd2f; --color-bg: #282828; --color-fg: #ebdbb2; --color-surface: #3c3836; }
+html[data-skin="onedark"] { --color-accent: #61afef; --color-bg: #282c34; --color-fg: #abb2bf; --color-surface: #21252b; }
+html[data-skin="solar"] { --color-accent: #268bd2; --color-bg: #002b36; --color-fg: #eee8d5; --color-surface: #073642; }
+
+html[data-skin="catppuccin"] [class*="bg-[#a050f8]"] { background-color: #cba6f7 !important; color: #1e1e2e !important; }
+html[data-skin="dracula"] [class*="bg-[#a050f8]"] { background-color: #bd93f9 !important; color: #282a36 !important; }
+html[data-skin="tokyo"] [class*="bg-[#a050f8]"] { background-color: #7aa2f7 !important; color: #1a1b26 !important; }
+html[data-skin="oled"] [class*="bg-[#a050f8]"] { background-color: #fff !important; color: #000 !important; }
+html[data-skin="vivid"] [class*="bg-[#a050f8]"] { background-color: #ff2d55 !important; }
+html[data-skin="cinema"] [class*="bg-[#a050f8]"] { background-color: #e8d5b5 !important; color: #1a140c !important; }
+html[data-skin="blank"] [class*="bg-[#a050f8]"] { background-color: #fff !important; color: #000 !important; }
+html[data-skin] [class*="bg-[#a050f8]"] { background-color: var(--color-accent) !important; }
+html[data-skin] [class*="text-[#a050f8]"] { color: var(--color-accent) !important; }
+
+.pv-ken {
+  animation: pv-ken 22s ease-out both;
+  transform-origin: center center;
+}
+@keyframes pv-ken {
+  from { transform: scale(1); }
+  to { transform: scale(1.08); }
+}
+[data-chrome="hide"] .pv-chrome {
+  opacity: 0;
+}
+[data-chrome="hide"] .pv-chrome:hover,
+[data-chrome="hide"] .pv-chrome:focus-within,
+[data-chrome="peek"] .pv-chrome {
+  opacity: 1;
+}
+
+html[data-skin="scandi"] body { background: #f6f3ee; color: #1c1915; }
+html[data-skin="scandi"] .pv-chrome { background: #f6f3ee !important; color: #1c1915 !important; border-color: #e4ddd2 !important; }
 
 .hero {
   position: relative;

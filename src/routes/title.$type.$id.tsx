@@ -2,8 +2,11 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Check, Download, Eye, Menu, Play, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
-import { TitleMark } from "@/components/media";
-import { animeIds, loadBestMeta, loadDetail, loadScores, loadStreams, resolveDebrid, searchTitles, type ScoreCard } from "@/lib/media.functions";
+import { Row, TitleMark } from "@/components/media";
+import { highestRated, ratingLinks, songLinks } from "@/lib/kit";
+import { streamBoost } from "@/lib/house";
+import { UsenetBox } from "@/components/usenet-box";
+import { animeIds, loadBestMeta, loadDetail, loadFanart, loadScores, loadSequel, loadStreams, loadTheme, resolveDebrid, searchTitles, type ScoreCard } from "@/lib/media.functions";
 import { fileLike, playAddons, usePiece } from "@/lib/store";
 import { seanimeEpisodeSources } from "@/lib/seanime";
 import type { CastMember, Detail, Kind, StreamHit, Title, TrailerClip } from "@/lib/types";
@@ -43,18 +46,25 @@ function TitlePage() {
   const prefetch = usePiece((s) => s.prefetch);
   const seanime = usePiece((s) => s.seanime);
   const opener = detail.videos.find((video) => video.season > 0) || detail.videos[0];
+  const savedSpot = progress && (progress.episode != null || progress.episodeId)
+    ? detail.videos.find((video) => (progress.episodeId && video.id === progress.episodeId) || (video.season === Number(progress.season) && video.episode === Number(progress.episode)))
+    : undefined;
   const [trailerId, setTrailerId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [streams, setStreams] = useState<StreamHit[] | null>(null);
   const [sourceOnly, setSourceOnly] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [season, setSeason] = useState(opener?.season || 1);
-  const [episodeId, setEpisodeId] = useState(opener?.id || "");
+  const [season, setSeason] = useState(savedSpot?.season || opener?.season || 1);
+  const [episodeId, setEpisodeId] = useState(savedSpot?.id || opener?.id || "");
   const [epQuery, setEpQuery] = useState("");
   const [epNewest, setEpNewest] = useState(false);
   const [related, setRelated] = useState<Title[]>([]);
+  const [sequel, setSequel] = useState<Title | null>(null);
+  const [themeName, setThemeName] = useState("");
+  const [fanart, setFanart] = useState({ logo: "", background: "" });
   const [playNote, setPlayNote] = useState("");
   const [reviews, setReviews] = useState(false);
+  const [metaReady, setMetaReady] = useState(false);
   const [scores, setScores] = useState<ScoreCard>({});
   const [omdbKey, setOmdbKey] = useState("");
   const trakt = usePiece((s) => s.trakt);
@@ -67,6 +77,7 @@ function TitlePage() {
     return `${video.episode} ${video.title} ${video.overview || ""}`.toLowerCase().includes(q);
   });
   const shown = epNewest ? [...listed].reverse() : listed;
+  const bestRating = highestRated(shown);
   const selected = detail.videos.find((v) => v.id === episodeId) || episodes[0];
   const streamId = detail.type === "movie" ? detail.id : selected?.id || detail.id;
 
@@ -99,23 +110,43 @@ function TitlePage() {
   }, [detail.id, detail.playId, detail.type, trakt]);
 
   useEffect(() => {
+    if (sessionStorage.getItem("pv:open-sources") !== "1") return;
+    sessionStorage.removeItem("pv:open-sources");
+    setOpen(true);
+    setPlayNote("That source had no direct link. Pick another one, or add a debrid key.");
+    void sources(streamId);
+    // The player sent this title back because the link could not start.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail.id]);
+
+  useEffect(() => {
     const pending = sessionStorage.getItem("pv:pending-episode");
-    if (!pending) return;
-    sessionStorage.removeItem("pv:pending-episode");
-    const video = detail.videos.find((item) => item.id === pending);
+    if (pending) {
+      sessionStorage.removeItem("pv:pending-episode");
+      const video = detail.videos.find((item) => item.id === pending);
+      if (video) {
+        setSeason(video.season);
+        setEpisodeId(video.id);
+        return;
+      }
+    }
+    const spot = hintedEpisode() || progress;
+    if (spot?.episode == null && !spot?.episodeId) return;
+    const video = detail.videos.find((item) => (spot.episodeId && item.id === spot.episodeId) || (Number(item.season) === Number(spot.season) && Number(item.episode) === Number(spot.episode)));
     if (!video) return;
     setSeason(video.season);
     setEpisodeId(video.id);
-  }, [detail.id, detail.videos]);
+  }, [detail.id, detail.videos, progress?.season, progress?.episode]);
 
   useEffect(() => {
     const key = `${detail.type}:${detail.id}`;
     if (sessionStorage.getItem("pv:autoplay") !== key) return;
+    if (detail.type !== "movie" && !detail.videos.length && !metaReady) return;
     sessionStorage.removeItem("pv:autoplay");
     void playBest();
-    // The hero asked to play this title once.
+    // Wait until the episode list exists so continue watching does not restart at episode 1.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail.id, detail.type]);
+  }, [detail.id, detail.type, detail.videos.length, metaReady]);
 
   useEffect(() => {
     const addons = usePiece.getState().addons;
@@ -130,6 +161,9 @@ function TitlePage() {
       })
       .catch(() => {
         if (!cancel) setFromAddon(null);
+      })
+      .finally(() => {
+        if (!cancel) setMetaReady(true);
       });
     return () => {
       cancel = true;
@@ -143,6 +177,33 @@ function TitlePage() {
       .then((rows) => setRelated(rows.filter((r) => r.id !== detail.id).slice(0, 8)))
       .catch(() => setRelated([]));
   }, [detail.id, detail.name]);
+
+  useEffect(() => {
+    const key = usePiece.getState().extra.fanartKey;
+    const imdb = detail.id.startsWith("tt") ? detail.id : detail.playId || "";
+    if (!key || !imdb.startsWith("tt")) return;
+    let cancel = false;
+    void loadFanart({ data: { key, imdb } }).then((art) => {
+      if (!cancel) setFanart(art);
+    }).catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, [detail.id, detail.playId]);
+
+  useEffect(() => {
+    if (detail.type !== "anime") return;
+    let cancel = false;
+    void loadTheme({ data: { name: detail.name } }).then((row) => {
+      if (!cancel) setThemeName(row.name);
+    }).catch(() => undefined);
+    void loadSequel({ data: { id: /^\d+$/.test(detail.id) ? detail.id : "", name: detail.name } }).then((row) => {
+      if (!cancel) setSequel(row);
+    }).catch(() => undefined);
+    return () => {
+      cancel = true;
+    };
+  }, [detail.id, detail.name, detail.type]);
 
   async function sources(forId = streamId, quick = false, only = sourceOnly) {
     setBusy(true);
@@ -179,6 +240,8 @@ function TitlePage() {
             altId,
             timeout: index === 0 ? 8 : Math.max(12, state.addonTimeout),
             slow,
+            prefer: state.extra.preferQuality,
+            boost: streamBoost(state.extra),
             addons: list.slice(index, index + 5),
           },
         });
@@ -190,7 +253,7 @@ function TitlePage() {
           const rest = list.slice(index + 5);
           if (rest.length) {
             void loadStreams({
-              data: { type, id, altId, timeout: Math.max(12, state.addonTimeout), slow, addons: rest },
+              data: { type, id, altId, timeout: Math.max(12, state.addonTimeout), slow, prefer: state.extra.preferQuality, boost: streamBoost(state.extra), addons: rest },
             }).then((more) => {
               setStreams((current) => [...(current || []), ...more.streams]);
             }).catch(() => undefined);
@@ -283,29 +346,104 @@ function TitlePage() {
     }
   }
 
-  function go(hit: StreamHit, video = selected, alts: StreamHit[] = streams || []) {
+  function hintedEpisode() {
+    try {
+      const raw = sessionStorage.getItem("pv:resume");
+      if (!raw) return null;
+      const row = JSON.parse(raw) as { season?: number; episode?: number; episodeId?: string };
+      if (row.episode == null && !row.episodeId) return null;
+      return row;
+    } catch {
+      return null;
+    }
+  }
+
+  function episodeWindow(video?: { id: string; season: number; episode: number; title: string }) {
+    const index = video ? detail.videos.findIndex((item) => item.id === video.id) : 0;
+    const start = Math.max(0, (index < 0 ? 0 : index) - 4);
+    return detail.videos.slice(start, start + 30).map((item) => ({
+      id: item.id,
+      title: item.title,
+      season: item.season,
+      episode: item.episode,
+    }));
+  }
+
+  async function playableAddress(hit: StreamHit) {
+    const direct = hit.url.trim();
+    if (direct.startsWith("http") || direct.startsWith("blob:")) return direct;
+    const hash = (hit.infoHash || "").replace(/[^a-f0-9]/gi, "");
+    if (hash.length < 32) return "";
+    const local = `http://127.0.0.1:11470/${hash}/${hit.fileIdx || 0}`;
+    try {
+      const res = await fetch(local, { headers: { Range: "bytes=0-1" }, signal: AbortSignal.timeout(1200) });
+      if (res.ok || res.status === 206) return local;
+    } catch {
+      /* Stremio is not running on this computer */
+    }
+    return "";
+  }
+
+  async function go(hit: StreamHit, video = selected, alts: StreamHit[] = streams || []) {
+    const url = await playableAddress(hit);
+    if (!url.startsWith("http") && !url.startsWith("blob:")) {
+      setOpen(true);
+      setPlayNote("That source has no direct link. Add a debrid key in Settings, or leave Stremio open so Piece View can use it.");
+      return;
+    }
     if (hit.addon) usePiece.getState().setLastAddon(hit.addon);
-    sessionStorage.setItem(
-      "pv:play",
-      JSON.stringify({
-        url: hit.url,
-        type: detail.type,
-        id: detail.id,
-        name: detail.name,
-        poster: detail.poster,
-        background: detail.background,
-        episodeId: video?.id || streamId,
-        season: video?.season,
-        episode: video?.episode,
-        episodeTitle: video?.title,
-        videos: detail.videos,
-        episodesTotal: detail.videos.length,
-        intro: hit.intro,
-        chapters: hit.chapters,
-        headers: hit.headers,
-        alts: alts.filter((item) => item.url && item.url !== hit.url).map((item) => ({ url: item.url, infoHash: item.infoHash, headers: item.headers })),
-      }),
+    const prior = usePiece.getState().progress.find((row) => row.id === detail.id && row.type === detail.type);
+    const movie = detail.type === "movie";
+    const sameEpisode = Boolean(
+      prior &&
+        video &&
+        ((prior.episodeId && prior.episodeId === video.id) ||
+          (Number(prior.season) === Number(video.season) && Number(prior.episode) === Number(video.episode))),
     );
+    const resumeAt = movie || sameEpisode ? (prior && prior.position > 8 ? prior.position : 0) : 0;
+    saveProgress({
+      id: detail.id,
+      type: detail.type,
+      name: detail.name,
+      poster: detail.poster,
+      background: detail.background,
+      position: resumeAt > 8 ? resumeAt : 12,
+      duration: (movie || sameEpisode) && prior && prior.duration > 60 ? prior.duration : Math.max(prior?.duration || 0, 1000),
+      season: video?.season ?? prior?.season,
+      episode: video?.episode ?? (movie ? prior?.episode : video?.episode),
+      episodeId: video?.id || prior?.episodeId,
+      episodeTitle: video?.title || prior?.episodeTitle,
+      episodesTotal: detail.videos.length,
+      streamUrl: url,
+      updatedAt: Date.now(),
+    });
+    const payload = {
+      url,
+      infoHash: hit.infoHash,
+      fileIdx: hit.fileIdx,
+      type: detail.type,
+      id: detail.id,
+      name: detail.name,
+      poster: detail.poster,
+      background: detail.background,
+      episodeId: video?.id || streamId,
+      season: video?.season,
+      episode: video?.episode,
+      episodeTitle: video?.title,
+      videos: episodeWindow(video),
+      episodesTotal: detail.videos.length,
+      intro: hit.intro,
+      chapters: hit.chapters,
+      headers: hit.headers,
+      resume: resumeAt,
+      alts: alts.filter((item) => item.url && item.url !== url).slice(0, 6).map((item) => ({ url: item.url, infoHash: item.infoHash, headers: item.headers })),
+    };
+    try {
+      sessionStorage.setItem("pv:play", JSON.stringify(payload));
+    } catch {
+      sessionStorage.removeItem("pv:play");
+      sessionStorage.setItem("pv:play", JSON.stringify({ ...payload, videos: episodeWindow(video).slice(0, 8), alts: [] }));
+    }
     void navigate({ to: "/watch/$type/$id", params: { type: detail.type, id: detail.id } });
   }
 
@@ -322,6 +460,10 @@ function TitlePage() {
       const unlocked = await unlock(fallback);
       if (unlocked.url.startsWith("http")) return unlocked;
     }
+    for (const hit of hits.filter((item) => item.infoHash).slice(0, 3)) {
+      const url = await playableAddress(hit);
+      if (url.startsWith("http")) return { ...hit, url };
+    }
     const keys = usePiece.getState().debrid;
     if (!keys.rd && !keys.ad && !keys.pm && !keys.tb) return null;
     for (const hit of hits.filter((item) => item.infoHash && !item.url.startsWith("http")).slice(0, 2)) {
@@ -333,7 +475,16 @@ function TitlePage() {
 
   async function playBest() {
     setPlayNote("Looking for a stream…");
-    const hits = streams?.length ? streams : await sources(streamId, true);
+    const spot = usePiece.getState().progress.find((row) => row.id === detail.id && row.type === detail.type);
+    const hinted = hintedEpisode();
+    const video =
+      detail.videos.find((item) => hinted?.episodeId && item.id === hinted.episodeId) ||
+      detail.videos.find((item) => hinted?.episode != null && item.season === Number(hinted.season) && item.episode === Number(hinted.episode)) ||
+      detail.videos.find((item) => spot?.episodeId && item.id === spot.episodeId) ||
+      detail.videos.find((item) => spot?.episode != null && item.season === Number(spot.season) && item.episode === Number(spot.episode)) ||
+      selected;
+    const forId = detail.type === "movie" ? detail.id : video?.id || streamId;
+    const hits = streams?.length && forId === streamId ? streams : await sources(forId, true);
     const chosen = await firstPlayable(hits);
     if (!chosen) {
       setStreams(hits);
@@ -341,7 +492,7 @@ function TitlePage() {
       setPlayNote(whyNot(hits));
       return;
     }
-    go(chosen, selected, hits);
+    go(chosen, video, hits);
   }
 
   async function playEpisode(forId: string, video: { id: string; season: number; episode: number; title: string }) {
@@ -365,6 +516,8 @@ function TitlePage() {
         altId: streamAlt(detail, forId),
         timeout: Math.max(20, usePiece.getState().addonTimeout),
         slow: usePiece.getState().addons.filter((addon) => usePiece.getState().addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
+        prefer: usePiece.getState().extra.preferQuality,
+        boost: streamBoost(usePiece.getState().extra),
         addons: playAddons(usePiece.getState().addons),
       },
     });
@@ -403,16 +556,16 @@ function TitlePage() {
   return (
     <Shell>
       <main className="relative min-h-[100svh] bg-black pb-16 text-white">
-        {detail.background || detail.poster ? (
-          <img src={detail.background || detail.poster} alt="" className="pointer-events-none fixed inset-0 h-full w-full object-cover object-[center_18%]" />
+        {fanart.background || detail.background || detail.poster ? (
+          <img src={fanart.background || detail.background || detail.poster} alt="" className="pointer-events-none fixed inset-0 h-full w-full object-cover object-[center_18%]" />
         ) : null}
         <div className="pointer-events-none fixed inset-0 bg-gradient-to-r from-black via-black/80 to-black/25" />
         <div className="pointer-events-none fixed inset-0 bg-gradient-to-t from-black via-transparent to-black/40" />
-        <div className="relative z-10 grid min-h-[100svh] items-center gap-8 px-5 py-8 md:grid-cols-[minmax(0,36rem)_minmax(18rem,24rem)] md:px-12">
-          <div className="max-w-xl">
+        <div className="relative z-10 flex min-h-[100svh] flex-col items-start gap-8 px-5 pt-6 pb-16 lg:flex-row lg:justify-between lg:px-10 lg:pt-16">
+          <div className="w-full max-w-xl">
             <button type="button" onClick={() => navigate({ to: "/discover" })} className="text-sm text-zinc-300">← Home</button>
             <div className="mt-4">
-              {titlesAsText ? <h1 className="text-4xl font-semibold text-white md:text-6xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={detail.logo} />}
+              {titlesAsText ? <h1 className="text-4xl font-semibold text-white md:text-6xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={fanart.logo || detail.logo} />}
             </div>
             <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-white">
               {detail.runtime ? <span>{detail.runtime}</span> : null}
@@ -421,7 +574,7 @@ function TitlePage() {
               {scores.tomatoes ? <ScoreBadge value={scores.tomatoes} label="RT" tone="rt" /> : null}
               {scores.metacritic ? <ScoreBadge value={scores.metacritic} label="MC" tone="mc" /> : null}
               {scores.trakt ? <ScoreBadge value={scores.trakt} label="Trakt" tone="trakt" /> : null}
-              {detail.guide ? <span className="rounded border border-white/30 px-1.5 py-0.5 text-[11px]">{detail.guide}</span> : null}
+              {detail.guide ? <span className="rounded border border-white/40 bg-black/50 px-1.5 py-0.5 text-[11px] font-semibold">{detail.guide}</span> : null}
             </p>
             {detail.genres?.length ? (
               <div className="mt-4">
@@ -472,6 +625,7 @@ function TitlePage() {
               {detail.type !== "movie" ? <Round icon={<Eye size={18} />} label="Spoilers" onClick={() => setHideSpoilers(!hideSpoilers)} /> : null}
             </div>
             {playNote ? <p className="mt-3 max-w-md text-sm text-zinc-200">{playNote}</p> : null}
+            <UsenetBox name={detail.name} imdb={detail.id.startsWith("tt") ? detail.id : detail.playId} />
             <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
               {(["love", "like", "no"] as const).map((value) => (
                 <button key={value} type="button" onClick={() => setTaste(detail, value)} className={`h-9 rounded-full px-3 ${taste === value ? "bg-white text-black" : "bg-white/10 text-white"}`}>
@@ -482,7 +636,8 @@ function TitlePage() {
             </div>
           </div>
           {detail.videos.length ? (
-            <aside className="max-h-[78vh] overflow-hidden rounded-2xl bg-black/55 backdrop-blur-md">
+            <aside className="z-20 w-full max-w-md lg:sticky lg:top-20 lg:ml-auto lg:w-[28rem]">
+              <div className="max-h-[78vh] overflow-hidden rounded-2xl border border-white/10 bg-black/70 backdrop-blur-md">
               <div className="flex items-center gap-2 px-3 py-3">
                 <button type="button" className="text-sm text-white/80" onClick={() => {
                   const index = seasons.indexOf(season);
@@ -521,16 +676,26 @@ function TitlePage() {
                       </span>
                       <span className="min-w-0">
                         <span className={`block truncate text-sm font-medium text-white ${hidden ? "blur-[5px] select-none" : ""}`}>{label}</span>
+                        {video.rating ? <span className={`text-xs ${Number(video.rating) === bestRating && bestRating > 0 ? "text-amber-300" : "text-zinc-400"}`}>{video.rating}{Number(video.rating) === bestRating && bestRating > 0 ? " · highest" : ""}</span> : null}
                       </span>
                     </button>
                   );
                 })}
+              </div>
               </div>
             </aside>
           ) : null}
         </div>
         <div className="relative z-10 bg-gradient-to-b from-transparent to-black">
           <CastStrip people={detail.people} />
+          <div className="flex flex-wrap gap-3 px-5 pt-4 text-sm text-zinc-300 md:px-12">
+            {songLinks(detail.name, detail.type === "anime").map(([label, href]) => (
+              <a key={label} href={href} target="_blank" rel="noreferrer" className="underline">{label}</a>
+            ))}
+            {themeName ? <span>Opening · {themeName}</span> : null}
+          </div>
+          {sequel ? <Row title="Sequel" items={[sequel]} /> : null}
+          {related.length ? <Row title="More like this" items={related} /> : null}
           <TrailerStrip clips={detail.trailers} onOpen={setTrailerId} />
           <FactList
             title={detail.type === "movie" ? "Movie details" : "Show details"}
@@ -606,6 +771,11 @@ function TitlePage() {
               <ScoreRow label="Letterboxd" value="" />
               <ScoreRow label="Trakt" value={scores.trakt} />
             </ul>
+            <div className="mt-3 flex flex-wrap gap-2 text-xs text-zinc-300">
+              {ratingLinks(detail.name).map(([label, href]) => (
+                <a key={label} href={href} target="_blank" rel="noreferrer" className="underline">{label}</a>
+              ))}
+            </div>
             <div className="mt-4 flex flex-wrap gap-2">
               {detail.id.startsWith("tt") ? <a className="rounded-md bg-white/10 px-3 py-2 text-xs" href={`https://www.imdb.com/title/${detail.id}/`} target="_blank" rel="noreferrer">IMDb</a> : null}
               <a className="rounded-md bg-white/10 px-3 py-2 text-xs" href={`https://www.rottentomatoes.com/search?search=${encodeURIComponent(detail.name)}`} target="_blank" rel="noreferrer">Rotten Tomatoes</a>

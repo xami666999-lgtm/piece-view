@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Search as SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { PosterLink } from "@/components/media";
+import { PosterLink, HeroSlide } from "@/components/media";
 import { Shell } from "@/components/shell";
 import { loadHome, searchTitles } from "@/lib/media.functions";
 import { usePiece } from "@/lib/store";
@@ -13,10 +13,12 @@ export const Route = createFileRoute("/search")({
 
 type KindFilter = "all" | "movie" | "series" | "anime";
 
+let searchCache: Title[] = [];
+
 function SearchPage() {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Title[] | null>(null);
-  const [grid, setGrid] = useState<Title[]>([]);
+  const [grid, setGrid] = useState<Title[]>(searchCache);
   const [kind, setKind] = useState<KindFilter>("movie");
   const [genre, setGenre] = useState("All Genres");
   const [sort, setSort] = useState("Popular");
@@ -60,14 +62,14 @@ function SearchPage() {
         if (cancel) return;
         const rows = [...data.anime, ...data.popularMovies, ...data.popularSeries, ...data.topMovies, ...data.topSeries];
         const seen = new Set<string>();
-        setGrid(
-          rows.filter((item) => {
-            const key = `${item.type}:${item.id}`;
-            if (seen.has(key)) return false;
-            seen.add(key);
-            return true;
-          }),
-        );
+        const unique = rows.filter((item) => {
+          const key = `${item.type}:${item.id}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+        searchCache = unique;
+        setGrid(unique);
       })
       .catch(() => undefined);
     return () => {
@@ -119,6 +121,15 @@ function SearchPage() {
             />
           </label>
         </form>
+        {shown[0] ? (
+          <section className="relative mt-4 h-72 overflow-hidden rounded-xl bg-[#111] md:h-80">
+            <HeroSlide key={`${shown[0].type}-${shown[0].id}-${shown[0].background || shown[0].poster || ""}`} item={shown[0]} active kicker={busy ? "SEARCHING" : hits ? "TOP RESULT" : "DISCOVER"}>
+              <p className="mt-3 text-xs text-zinc-300">{busy ? "Updating the banner…" : shown[0].name}</p>
+            </HeroSlide>
+          </section>
+        ) : (
+          <div className="mt-4 h-72 animate-pulse rounded-xl bg-white/5" />
+        )}
         <h2 className="mt-8 text-[1.7rem] font-semibold tracking-tight text-white">{hits ? "Results" : "Discover"}</h2>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <select value={kind} onChange={(event) => setKind(event.target.value as KindFilter)} className="h-8 rounded-md border border-white/10 bg-[#1a1a1a] px-2.5 text-sm text-white">

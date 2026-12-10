@@ -2,10 +2,12 @@ import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-ro
 import { Bookmark, Calendar, Cast, ChevronLeft, Download, House, Power, Puzzle, Search, Settings, Trophy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BootIntro } from "@/components/boot-intro";
+import { SetupWizard } from "@/components/setup";
 import { desktop } from "@/lib/desktop";
 import { anilistViewer, readManifest } from "@/lib/media.functions";
 import { importStremioLibrary, stremioLogin } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
+import { skins } from "@/lib/skins";
 
 const rail = [
   { to: "/discover", label: "Home", icon: House },
@@ -25,6 +27,43 @@ const dock = [
   { to: "/remote", label: "Remote", icon: Cast },
 ] as const;
 
+let shellReadyOnce = false;
+let stremioSynced = "";
+
+export function shrinkPhoto(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error("Use a picture file."));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("That picture could not be read."));
+    reader.onload = () => {
+      const src = typeof reader.result === "string" ? reader.result : "";
+      const image = new Image();
+      image.onload = () => {
+        const size = 256;
+        const canvas = document.createElement("canvas");
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Could not save that picture."));
+          return;
+        }
+        const scale = Math.max(size / image.width, size / image.height);
+        const width = image.width * scale;
+        const height = image.height * scale;
+        ctx.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      image.onerror = () => reject(new Error("That picture could not be read."));
+      image.src = src;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function addonLink(text: string) {
   let value = text.trim();
   if (value.startsWith("stremio://")) value = `https://${value.slice("stremio://".length)}`;
@@ -41,12 +80,54 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const textScale = usePiece((s) => s.textScale);
   const closeToTray = usePiece((s) => s.closeToTray);
   const openAtLogin = usePiece((s) => s.openAtLogin);
+  const alwaysOnTop = usePiece((s) => s.extra.alwaysOnTop);
+  const theme = usePiece((s) => s.extra.theme);
+  const setupDone = usePiece((s) => s.setupDone);
+  const hideChrome = usePiece((s) => s.extra.hideChrome);
+  const customCss = usePiece((s) => s.extra.customCss);
+  const kenBurns = usePiece((s) => s.extra.kenBurns);
+  const [chromePeek, setChromePeek] = useState(false);
+  useEffect(() => {
+    const id = skins.some((skin) => skin.id === theme) ? theme : "blank";
+    document.documentElement.dataset.skin = id;
+    document.documentElement.dataset.ken = kenBurns ? "1" : "";
+    const skin = skins.find((item) => item.id === id);
+    const root = document.documentElement;
+    const ink = skin?.ink;
+    if (!ink) return;
+    root.style.setProperty("--color-accent", ink.accent);
+    root.style.setProperty("--color-bg", ink.bg);
+    root.style.setProperty("--color-fg", ink.fg);
+    root.style.setProperty("--color-muted", ink.muted);
+    root.style.setProperty("--color-faint", ink.faint);
+    root.style.setProperty("--color-surface", ink.surface);
+    root.style.setProperty("--color-surface-2", ink.surface2);
+    root.style.setProperty("--color-line", ink.line);
+    root.style.setProperty("--color-chip", ink.chip);
+    root.style.setProperty("--color-chip-on", ink.chipOn);
+    root.style.setProperty("--color-chip-on-fg", ink.chipOnFg);
+  }, [theme, kenBurns]);
+  useEffect(() => {
+    const nodeId = "pv-custom-css";
+    const css = customCss.replace(/<\/?style/gi, "").replace(/@import/gi, "").replace(/javascript:/gi, "").trim();
+    let node = document.getElementById(nodeId);
+    if (!css) {
+      node?.remove();
+      return;
+    }
+    if (!node) {
+      node = document.createElement("style");
+      node.id = nodeId;
+      document.head.appendChild(node);
+    }
+    node.textContent = css;
+  }, [customCss]);
   useEffect(() => {
     document.documentElement.style.fontSize = `${Math.round((textScale / 100) * 16)}px`;
   }, [textScale]);
   useEffect(() => {
-    void desktop()?.windowPrefs?.({ closeToTray, openAtLogin });
-  }, [closeToTray, openAtLogin]);
+    void desktop()?.windowPrefs?.({ closeToTray, openAtLogin, alwaysOnTop });
+  }, [closeToTray, openAtLogin, alwaysOnTop]);
   const stremio = usePiece((s) => s.stremio);
   const ready = usePiece((s) => s.ready);
   const posterScale = usePiece((s) => s.posterScale);
@@ -60,26 +141,38 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [railQuery, setRailQuery] = useState("");
   const [pasteNote, setPasteNote] = useState("");
   const [who, setWho] = useState("");
+  const [whoReady, setWhoReady] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const [draftPic, setDraftPic] = useState("");
   const watchers = usePiece((s) => s.watchers);
   const watcherId = usePiece((s) => s.watcherId);
   const watching = path.startsWith("/watch/");
   const activeWatcher = watchers.find((row) => row.id === watcherId) || watchers[0] || null;
 
   useEffect(() => {
+    if (shellReadyOnce) {
+      setReady(true);
+      try {
+        setWho(sessionStorage.getItem("pv:who") || "");
+      } catch {
+        setWho("");
+      }
+      setWhoReady(true);
+      return;
+    }
     let live = true;
     void Promise.resolve(usePiece.persist.rehydrate()).finally(() => {
       if (!live) return;
       try {
-        if (localStorage.getItem("pv:session") !== "21") {
+        if (localStorage.getItem("pv:session") !== "22") {
           localStorage.removeItem("pv:auth");
-          localStorage.setItem("pv:session", "21");
-          const profile = usePiece.getState().profile;
+          localStorage.setItem("pv:session", "22");
+          const current = usePiece.getState();
           usePiece.setState({
             stremio: null,
-            trakt: null,
-            xperience: null,
-            addons: [],
-            profile: profile ? { name: profile.name, avatar: profile.avatar, discord: profile.discord } : null,
+            setupDone: false,
+            extra: { ...current.extra, theme: "blank" },
           });
         }
       } catch {
@@ -98,6 +191,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         }
       }
       usePiece.getState().dropFakeProgress();
+      shellReadyOnce = true;
       setReady(true);
       if (usePiece.getState().profile?.pin) setUnlocked(false);
       try {
@@ -105,6 +199,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       } catch {
         setWho("");
       }
+      setWhoReady(true);
     });
     const bridge = desktop();
     if (!bridge?.updateStatus) return () => { live = false; };
@@ -128,13 +223,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [setReady, setUnlocked]);
 
   useEffect(() => {
-    if (!ready || profile?.name || !stremio?.email) return;
+    if (!ready || profile?.name || profile?.edited || !stremio?.email) return;
     const name = stremio.email.split("@")[0] || "Stremio";
     usePiece.getState().setProfile({ ...(profile || { name }), name });
   }, [ready, profile, stremio?.email]);
 
   useEffect(() => {
-    if (!ready || !stremio?.authKey) return;
+    if (!ready || !stremio?.authKey || stremioSynced === stremio.authKey) return;
+    stremioSynced = stremio.authKey;
     let cancel = false;
     void importStremioLibrary({ data: { authKey: stremio.authKey, email: stremio.email } })
       .then(async (pull) => {
@@ -156,11 +252,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
         if (cancel) return;
         const name = pull.name || usePiece.getState().profile?.name || stremio.email.split("@")[0] || "You";
         const current = usePiece.getState().profile;
-        usePiece.getState().setProfile({ ...(current || { name }), name, avatar: avatar || current?.avatar });
-        if (!usePiece.getState().watchers.length) usePiece.getState().addWatcher(name, avatar);
-        else if (avatar) {
+        if (!current?.edited) {
+          usePiece.getState().setProfile({ ...(current || { name }), name, avatar: avatar || current?.avatar });
+        }
+        if (!usePiece.getState().watchers.length) usePiece.getState().addWatcher(current?.edited ? current.name : name, avatar);
+        else if (avatar && !current?.edited) {
           const first = usePiece.getState().watchers[0];
-          if (first) usePiece.getState().paintWatcher(first.id, avatar);
+          if (first && !first.custom) usePiece.getState().paintWatcher(first.id, avatar);
         }
       })
       .catch(() => undefined);
@@ -170,34 +268,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [ready, stremio?.authKey, stremio?.email]);
 
   if (!ready) return <div className="min-h-screen bg-black" />;
-  if (!stremio?.authKey) {
-    return (
-      <>
-        <BootIntro disabled={watching} />
-        <AnilistGate />
-        {update ? (
-          <div className="fixed bottom-24 left-3 z-50 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl md:bottom-6 md:left-6">
-            <span className="font-semibold">{updateStatus === "downloading" ? `Downloading ${update}…` : updateStatus === "installing" ? `Installing ${update}…` : `Update ${update} ready`}</span>
-            <button
-              type="button"
-              disabled={updating}
-              onClick={() => {
-                setUpdating(true);
-                void desktop()?.installUpdate?.();
-              }}
-              className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-black disabled:opacity-60"
-            >
-              {updateStatus === "downloading" ? "Downloading…" : updating ? "Installing…" : "Update"}
-            </button>
-          </div>
-        ) : null}
-      </>
-    );
-  }
+  if (!setupDone) return <SetupWizard />;
   return (
-    <div className="min-h-screen bg-bg text-fg" style={{ ["--poster-scale" as string]: String(posterScale) }}>
+    <div
+      className="min-h-screen bg-bg text-fg"
+      style={{ ["--poster-scale" as string]: String(posterScale) }}
+      data-chrome={hideChrome ? (chromePeek ? "peek" : "hide") : "show"}
+      onMouseLeave={() => setChromePeek(false)}
+    >
+      {hideChrome ? <div className="fixed inset-y-0 left-0 z-50 w-3" onMouseEnter={() => setChromePeek(true)} /> : null}
       <BootIntro disabled={watching} />
-      <aside className={`fixed inset-y-0 left-0 z-40 hidden w-16 flex-col items-center gap-1 border-r border-white/10 bg-black py-3 md:flex ${watching ? "!hidden" : ""}`}>
+      <aside className={`pv-chrome fixed top-3 bottom-3 left-3 z-40 hidden w-14 flex-col items-center gap-1 rounded-3xl border border-white/10 bg-black/45 py-3 backdrop-blur-xl md:flex ${watching ? "!hidden" : ""}`}>
         <Link to="/discover" aria-label="Piece View" className="mb-2 grid h-10 w-10 place-items-center">
           <img src="/app-icon.png" alt="" className="h-9 w-9 rounded-lg object-cover" />
         </Link>
@@ -205,9 +286,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <Link
             key={item.to}
             to={item.to}
+            preload="render"
             aria-label={item.label}
             title={item.label}
-            className={`grid h-10 w-10 place-items-center rounded-xl ${path === item.to || (item.to !== "/settings" && path.startsWith(item.to)) ? "bg-[#a050f8] text-white" : "text-zinc-300"}`}
+            className={`grid h-10 w-10 place-items-center rounded-xl ${path === item.to || (item.to !== "/settings" && path.startsWith(item.to)) ? "bg-accent text-black" : "text-zinc-300"}`}
           >
             <item.icon size={18} strokeWidth={1.75} />
           </Link>
@@ -216,7 +298,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <Power size={18} />
         </button>
       </aside>
-      <header className={`fixed inset-x-0 top-0 z-20 flex h-14 items-center gap-3 border-b border-white/5 bg-black px-3 md:left-16 md:px-5 ${watching || path === "/search" ? "hidden" : ""}`}>
+      <header className={`pv-chrome fixed inset-x-0 top-0 z-20 flex h-14 items-center gap-3 px-3 md:left-20 md:px-5 ${watching || path === "/search" ? "hidden" : ""} ${path === "/discover" ? "border-transparent bg-gradient-to-b from-black/70 to-transparent" : "border-b border-white/5 bg-bg/80 backdrop-blur"}`}>
         <Link to="/discover" aria-label="Piece View" className="grid h-9 w-9 shrink-0 place-items-center md:hidden">
           <img src="/app-icon.png" alt="" className="h-8 w-8 rounded-lg object-cover" />
         </Link>
@@ -261,16 +343,26 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </label>
         </form>
         )}
-        <Link to="/settings/profile" aria-label="Profile" className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-white/15 text-xs text-white">
+        <button
+          type="button"
+          aria-label="Edit profile"
+          onClick={() => {
+            const current = activeWatcher || profile;
+            setDraftName(current?.name || "");
+            setDraftPic(current?.avatar || "");
+            setProfileOpen(true);
+          }}
+          className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-white/15 text-xs text-white"
+        >
           <Avatar profile={activeWatcher || profile} />
-        </Link>
+        </button>
         <button type="button" aria-label="Exit" onClick={() => void desktop()?.quit?.()} className="hidden h-8 w-8 shrink-0 place-items-center text-zinc-400 md:grid">
           <Power size={16} />
         </button>
       </header>
       {pasteNote && !watching ? <p className="fixed bottom-40 left-3 z-40 max-w-xs rounded-lg bg-black/90 px-3 py-2 text-xs text-white md:bottom-24 md:left-6">{pasteNote}</p> : null}
 
-      <div className={watching ? "" : path === "/search" ? "md:pl-16" : "pt-14 md:pl-16"}>{children}</div>
+      <div className={watching ? "" : path === "/search" || path === "/discover" ? "md:pl-20" : "pt-14 md:pl-20"}>{children}</div>
       {update ? (
         <div className="fixed bottom-24 left-3 z-40 flex max-w-sm items-center gap-3 rounded-2xl border border-white/20 bg-black px-5 py-3 text-sm text-white shadow-2xl md:bottom-6 md:left-6">
           <span className="font-semibold">{updateStatus === "downloading" ? `Downloading ${update}…` : updateStatus === "installing" ? `Installing ${update}…` : `Update ${update} ready`}</span>
@@ -309,7 +401,31 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </nav>
 
       {pin && !unlocked ? <PinGate pin={pin} onUnlock={() => setUnlocked(true)} /> : null}
-      {!watching && watchers.length && who !== watcherId ? (
+      {profileOpen ? (
+        <ProfileEditor
+          name={draftName}
+          picture={draftPic}
+          onName={setDraftName}
+          onPicture={setDraftPic}
+          onClose={() => setProfileOpen(false)}
+          onSave={() => {
+            const next = draftName.trim().slice(0, 24);
+            if (!next) return;
+            const avatar = draftPic || undefined;
+            const current = usePiece.getState().profile;
+            usePiece.getState().setProfile({ ...(current || { name: next }), name: next, avatar: avatar || current?.avatar, edited: true });
+            const active = usePiece.getState().watchers.find((row) => row.id === usePiece.getState().watcherId) || usePiece.getState().watchers[0];
+            if (active) {
+              usePiece.setState((state) => ({
+                watchers: state.watchers.map((row) => (row.id === active.id ? { ...row, name: next, avatar: avatar || row.avatar, custom: true } : row)),
+              }));
+            } else usePiece.getState().addWatcher(next, avatar);
+            setPasteNote("Name and picture saved.");
+            setProfileOpen(false);
+          }}
+        />
+      ) : null}
+      {whoReady && !watching && watchers.length && who !== watcherId ? (
         <WhoIsWatching
           onPick={(id) => {
             usePiece.getState().setWatcher(id);
@@ -340,41 +456,44 @@ function nativeAnilist() {
 function WhoIsWatching({ onPick }: { onPick: (id: string) => void }) {
   const watchers = usePiece((s) => s.watchers);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState("");
   const [name, setName] = useState("");
+  const [picture, setPicture] = useState("");
+
+  function readPicture(file: File | undefined) {
+    if (!file) return;
+    void shrinkPhoto(file).then(setPicture).catch(() => setPicture(""));
+  }
+
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center bg-black px-6 text-white">
       <div className="w-full max-w-3xl">
         <h1 className="text-center text-[2.6rem] font-medium tracking-tight">Who's watching?</h1>
         <div className="mt-10 flex flex-wrap items-start justify-center gap-8">
           {watchers.map((row) => (
-            <button key={row.id} type="button" onClick={() => onPick(row.id)} className="group w-28 text-center">
-              <span className="mx-auto grid h-28 w-28 overflow-hidden rounded-md bg-[#1c1c1c] text-4xl font-medium outline outline-transparent group-hover:outline-white">
-                {row.avatar ? <img src={row.avatar} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : row.name.slice(0, 1).toUpperCase()}
-              </span>
-              <span className="mt-3 block truncate text-sm text-zinc-400 group-hover:text-white">{row.name}</span>
-              {watchers.length < 5 ? (
-                <span
-                  role="button"
-                  tabIndex={0}
-                  className="mt-1 block text-[11px] text-zinc-500 hover:text-white"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    usePiece.getState().copyWatcher(row.id);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.stopPropagation();
-                      usePiece.getState().copyWatcher(row.id);
-                    }
-                  }}
-                >
-                  Copy
+            <div key={row.id} className="w-28 text-center">
+              <button type="button" onClick={() => onPick(row.id)} className="group w-full">
+                <span className="mx-auto grid h-28 w-28 overflow-hidden rounded-md bg-[#1c1c1c] text-4xl font-medium outline outline-transparent group-hover:outline-white">
+                  {row.avatar ? <img src={row.avatar} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : row.name.slice(0, 1).toUpperCase()}
                 </span>
-              ) : null}
-            </button>
+                <span className="mt-3 block truncate text-sm text-zinc-400 group-hover:text-white">{row.name}</span>
+              </button>
+              <button
+                type="button"
+                className="mt-1 text-[11px] text-zinc-500 hover:text-white"
+                onClick={() => {
+                  setEditing(row.id);
+                  setName(row.name);
+                  setPicture(row.avatar || "");
+                  setAdding(false);
+                }}
+              >
+                Edit
+              </button>
+            </div>
           ))}
           {watchers.length < 5 ? (
-            <button type="button" onClick={() => setAdding((open) => !open)} className="w-28 text-center">
+            <button type="button" onClick={() => { setAdding((open) => !open); setEditing(""); }} className="w-28 text-center">
               <span className="mx-auto grid h-28 w-28 place-items-center rounded-md border border-dashed border-white/25 text-4xl text-zinc-400">+</span>
               <span className="mt-3 block text-sm text-zinc-400">Add profile</span>
             </button>
@@ -387,16 +506,108 @@ function WhoIsWatching({ onPick }: { onPick: (id: string) => void }) {
               event.preventDefault();
               const next = name.trim();
               if (!next) return;
-              usePiece.getState().addWatcher(next);
+              usePiece.getState().addWatcher(next, picture || undefined);
+              const added = usePiece.getState().watchers.at(-1);
+              if (added) usePiece.setState((state) => ({ watchers: state.watchers.map((row) => (row.id === added.id ? { ...row, custom: true } : row)) }));
               setName("");
               setAdding(false);
             }}
           >
             <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Name" className="h-11 min-w-0 flex-1 rounded-md bg-[#1c1c1c] px-3 text-sm outline-none" />
+            <label className="grid h-11 place-items-center rounded-md bg-[#1c1c1c] px-2 text-[11px] text-zinc-300">
+              Photo
+              <input type="file" accept="image/*" className="hidden" onChange={(event) => readPicture(event.target.files?.[0])} />
+            </label>
             <button className="h-11 rounded-md bg-white px-4 text-sm font-semibold text-black">Add</button>
           </form>
         ) : null}
+        {editing ? (
+          <form
+            className="mx-auto mt-8 max-w-sm"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const next = name.trim();
+              if (!next) return;
+              usePiece.setState((state) => ({
+                watchers: state.watchers.map((row) => (row.id === editing ? { ...row, name: next, avatar: picture || row.avatar, custom: true } : row)),
+                profile: state.profile
+                  ? { ...state.profile, name: next, avatar: picture || state.profile.avatar, edited: true }
+                  : { name: next, avatar: picture || undefined, edited: true },
+              }));
+              setEditing("");
+            }}
+          >
+            <p className="text-sm text-zinc-300">Edit this profile. The picture stays on this device.</p>
+            <div className="mt-3 flex items-center gap-3">
+              <span className="grid h-14 w-14 overflow-hidden rounded-md bg-[#1c1c1c] text-lg">
+                {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : name.slice(0, 1).toUpperCase()}
+              </span>
+              <label className="text-xs text-zinc-400">
+                Picture
+                <input type="file" accept="image/*" className="mt-1 block text-xs" onChange={(event) => readPicture(event.target.files?.[0])} />
+              </label>
+            </div>
+            <input value={name} onChange={(event) => setName(event.target.value)} className="mt-3 h-11 w-full rounded-md bg-[#1c1c1c] px-3 text-sm outline-none" />
+            <div className="mt-3 flex gap-2">
+              <button className="h-11 flex-1 rounded-md bg-white text-sm font-semibold text-black">Save</button>
+              <button type="button" className="h-11 flex-1 rounded-md text-sm text-zinc-300" onClick={() => { usePiece.getState().removeWatcher(editing); setEditing(""); }}>Remove</button>
+            </div>
+          </form>
+        ) : null}
       </div>
+    </div>
+  );
+}
+
+function ProfileEditor({
+  name,
+  picture,
+  onName,
+  onPicture,
+  onSave,
+  onClose,
+}: {
+  name: string;
+  picture: string;
+  onName: (value: string) => void;
+  onPicture: (value: string) => void;
+  onSave: () => void;
+  onClose: () => void;
+}) {
+  function readPicture(file: File | undefined) {
+    if (!file) return;
+    void shrinkPhoto(file).then(onPicture).catch(() => undefined);
+  }
+  return (
+    <div className="fixed inset-0 z-[80] grid place-items-center bg-black/80 px-4">
+      <form
+        className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#141414] p-5 text-white"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave();
+        }}
+      >
+        <h2 className="text-lg font-semibold">Edit profile</h2>
+        <p className="mt-1 text-sm text-zinc-400">Change the name and the picture. This stays on this device.</p>
+        <div className="mt-4 flex items-center gap-3">
+          <span className="grid h-16 w-16 overflow-hidden rounded-full bg-white/10 text-xl">
+            {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : (name || "P").slice(0, 1).toUpperCase()}
+          </span>
+          <label className="cursor-pointer rounded-full bg-white px-3 py-2 text-sm font-semibold text-black">
+            Change picture
+            <input type="file" accept="image/*" className="hidden" onChange={(event) => readPicture(event.target.files?.[0])} />
+          </label>
+        </div>
+        <label className="mt-4 block text-sm text-zinc-300">
+          Name
+          <input value={name} onChange={(event) => onName(event.target.value)} className="mt-2 h-11 w-full rounded-xl bg-black px-3 text-white outline-none" />
+        </label>
+        <div className="mt-4 flex gap-2">
+          <button className="h-11 flex-1 rounded-full bg-white text-sm font-semibold text-black">Save</button>
+          <button type="button" onClick={onClose} className="h-11 flex-1 rounded-full text-sm text-zinc-300">Cancel</button>
+        </div>
+        <Link to="/settings/profile" className="mt-3 block text-center text-xs text-zinc-500">More profile settings</Link>
+      </form>
     </div>
   );
 }
@@ -424,7 +635,7 @@ function DockLink({
       to={to}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={`grid h-11 w-11 place-items-center rounded-full ${active ? "bg-[#a050f8] text-white" : "text-fg"}`}
+      className={`grid h-11 w-11 place-items-center rounded-full ${active ? "bg-accent text-black" : "text-fg"}`}
     >
       <Icon size={20} strokeWidth={1.75} />
     </Link>

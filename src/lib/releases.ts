@@ -5,6 +5,7 @@ export type SiteRelease = {
   name: string;
   published: string;
   windows?: SiteFile;
+  windowsArm?: SiteFile;
   iphone?: SiteFile;
 };
 

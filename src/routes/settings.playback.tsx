@@ -124,7 +124,139 @@ function PlaybackPage() {
         <p className="mt-2 text-sm leading-relaxed text-muted">
           Translate uses this key on the English subtitle. An xai- key talks to xAI. An sk- key talks to OpenAI. It stays on this device.
         </p>
+        <Quality />
+        <House />
+        <Keys />
       </main>
     </Shell>
+  );
+}
+
+function Quality() {
+  const extra = usePiece((s) => s.extra);
+  const setExtra = usePiece((s) => s.setExtra);
+  return (
+    <div className="mt-6">
+      <h2 className="text-lg font-semibold text-fg">Picture and sound</h2>
+      <label className="mt-3 block text-sm text-muted">
+        When an addon offers more than one file
+        <select value={extra.preferQuality} onChange={(event) => setExtra({ preferQuality: event.target.value as typeof extra.preferQuality })} className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg">
+          <option value="auto">Automatic</option>
+          <option value="2160">Prefer 4K</option>
+          <option value="1080">Prefer 1080p</option>
+          <option value="small">Prefer a smaller file</option>
+        </select>
+      </label>
+      <label className="mt-4 block text-sm text-muted">
+        Color
+        <select value={extra.visual} onChange={(event) => setExtra({ visual: event.target.value as typeof extra.visual })} className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg">
+          <option value="original">Original</option>
+          <option value="vivid">Vivid</option>
+          <option value="cinema">Cinema</option>
+        </select>
+      </label>
+      <label className="mt-4 block text-sm text-muted">
+        Eye filter
+        <select value={extra.eye} onChange={(event) => setExtra({ eye: event.target.value as typeof extra.eye })} className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg">
+          <option value="off">Off</option>
+          <option value="dim">Dim</option>
+          <option value="bw">Black and white</option>
+          <option value="grain">Grain</option>
+        </select>
+      </label>
+      <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+        Clock on the picture
+        <input type="checkbox" checked={extra.clockOn} onChange={(event) => setExtra({ clockOn: event.target.checked })} />
+      </label>
+      <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+        Private viewing. Do not save progress
+        <input type="checkbox" checked={extra.privateView} onChange={(event) => setExtra({ privateView: event.target.checked })} />
+      </label>
+      <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+        Keep the Windows window on top
+        <input type="checkbox" checked={extra.alwaysOnTop} onChange={(event) => setExtra({ alwaysOnTop: event.target.checked })} />
+      </label>
+    </div>
+  );
+}
+
+function House() {
+  const extra = usePiece((s) => s.extra);
+  const setExtra = usePiece((s) => s.setExtra);
+  const fields: { key: "mpvPath" | "castHost" | "clearkey" | "newznabUrl" | "newznabKey" | "sabUrl" | "sabKey" | "nzbUrl" | "nzbUser" | "nzbPass"; label: string; placeholder: string }[] = [
+    { key: "mpvPath", label: "MPV program", placeholder: "Leave empty to search Program Files" },
+    { key: "castHost", label: "Chromecast address", placeholder: "192.168.1.40" },
+    { key: "clearkey", label: "ClearKey", placeholder: "kid:key as hex, or a JSON license" },
+    { key: "newznabUrl", label: "Newznab or Prowlarr address", placeholder: "https://indexer.example/api" },
+    { key: "newznabKey", label: "Newznab key", placeholder: "API key" },
+    { key: "sabUrl", label: "SABnzbd address", placeholder: "http://127.0.0.1:8080" },
+    { key: "sabKey", label: "SABnzbd key", placeholder: "API key" },
+    { key: "nzbUrl", label: "NZBGet address", placeholder: "http://127.0.0.1:6789" },
+    { key: "nzbUser", label: "NZBGet user", placeholder: "nzbget" },
+    { key: "nzbPass", label: "NZBGet password", placeholder: "tegbzn6789" },
+  ];
+  return (
+    <div className="mt-6">
+      <h2 className="text-lg font-semibold text-fg">Picture services</h2>
+      <p className="mt-1 text-sm leading-relaxed text-muted">
+        The browser player cannot pass TrueHD or DTS through, and it cannot run SVP. Those open in MPV on the Windows app. If SVP 4 is installed, Piece View uses SVP’s own MPV. Dolby Vision plays its HDR base here, and the full layer in MPV. Piece View does not download MPV, SVP, or a Chromecast app.
+      </p>
+      <label className="mt-4 block text-sm text-muted">
+        Motion
+        <select value={extra.motion} onChange={(event) => setExtra({ motion: event.target.value as typeof extra.motion })} className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg">
+          <option value="off">Off in MPV</option>
+          <option value="mpv">MPV smooth motion</option>
+          <option value="svp">SVP, if it is installed</option>
+        </select>
+      </label>
+      <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+        TrueHD and DTS passthrough in MPV
+        <input type="checkbox" checked={extra.passthrough} onChange={(event) => setExtra({ passthrough: event.target.checked })} />
+      </label>
+      <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+        Prefer Dolby Vision when an addon offers it
+        <input type="checkbox" checked={extra.preferDv} onChange={(event) => setExtra({ preferDv: event.target.checked })} />
+      </label>
+      <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+        Prefer TrueHD, DTS, or Atmos
+        <input type="checkbox" checked={extra.preferHdAudio} onChange={(event) => setExtra({ preferHdAudio: event.target.checked })} />
+      </label>
+      {fields.map((field) => (
+        <label key={field.key} className="mt-4 block text-sm text-muted">
+          {field.label}
+          <input value={extra[field.key]} onChange={(event) => setExtra({ [field.key]: event.target.value })} placeholder={field.placeholder} autoComplete="off" className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none" />
+        </label>
+      ))}
+      <p className="mt-2 text-sm leading-relaxed text-muted">Discord status needs the desktop app, Discord open, and your own application id below. Live TV recording is the Record button in the player.</p>
+    </div>
+  );
+}
+
+function Keys() {
+  const extra = usePiece((s) => s.extra);
+  const setExtra = usePiece((s) => s.setExtra);
+  const fields: { key: "fanartKey" | "simklClient" | "simklToken" | "mdblistKey" | "discordAppId" | "wyzieKey" | "jellyfinUrl" | "jellyfinToken" | "plexUrl" | "plexToken"; label: string; placeholder: string }[] = [
+    { key: "fanartKey", label: "Fanart.tv key", placeholder: "Clearer logos" },
+    { key: "simklClient", label: "Simkl client id", placeholder: "From your Simkl app" },
+    { key: "simklToken", label: "Simkl access token", placeholder: "Scrobbles what you finish" },
+    { key: "mdblistKey", label: "MDBList key", placeholder: "Shows your lists on Home" },
+    { key: "discordAppId", label: "Discord application id", placeholder: "Numbers only" },
+    { key: "wyzieKey", label: "Wyzie subtitle key", placeholder: "Free key from sub.wyzie.io" },
+    { key: "jellyfinUrl", label: "Jellyfin address", placeholder: "https://jellyfin.example" },
+    { key: "jellyfinToken", label: "Jellyfin token", placeholder: "API key" },
+    { key: "plexUrl", label: "Plex address", placeholder: "http://127.0.0.1:32400" },
+    { key: "plexToken", label: "Plex token", placeholder: "X-Plex-Token" },
+  ];
+  return (
+    <div className="mt-6">
+      <h2 className="text-lg font-semibold text-fg">Your keys</h2>
+      <p className="mt-1 text-sm text-muted">These stay on this device. Empty fields do nothing.</p>
+      {fields.map((field) => (
+        <label key={field.key} className="mt-4 block text-sm text-muted">
+          {field.label}
+          <input value={extra[field.key]} onChange={(event) => setExtra({ [field.key]: event.target.value })} placeholder={field.placeholder} autoComplete="off" className="mt-2 h-12 w-full rounded-2xl border border-line bg-surface px-4 text-fg outline-none" />
+        </label>
+      ))}
+    </div>
   );
 }

@@ -1,8 +1,9 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, Tray } from "electron";
 import http from "node:http";
 import { spawn, execFile } from "node:child_process";
-import { createWriteStream, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
+import { createWriteStream, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createConnection, createServer } from "node:net";
+import tls from "node:tls";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -30,6 +31,12 @@ function newerVersion(latest, current) {
   return false;
 }
 
+function pickAsset(assets) {
+  const exes = (assets || []).filter((item) => String(item.name || "").toLowerCase().endsWith(".exe") && item.browser_download_url);
+  const arm = process.arch === "arm64";
+  return exes.find((item) => (arm ? /arm64/i.test(item.name) : !/arm64/i.test(item.name))) || exes.find((item) => !/arm64/i.test(item.name)) || exes[0] || null;
+}
+
 async function checkForUpdate() {
   if (!app.isPackaged) return null;
   if (pendingUpdate?.started) return { version: pendingUpdate.version, status: pendingUpdate.status || "downloading" };
@@ -46,7 +53,7 @@ async function checkForUpdate() {
     const current = app.getVersion();
     console.log("update check", current, "vs", tag);
     if (!newerVersion(tag, current)) return null;
-    const asset = (release.assets || []).find((item) => String(item.name || "").endsWith(".exe"));
+    const asset = pickAsset(release.assets);
     if (!asset?.browser_download_url) return null;
     pendingUpdate = { version: tag.replace(/^v/i, ""), url: asset.browser_download_url, name: asset.name, status: "ready" };
     win?.webContents.send("update-available", { version: pendingUpdate.version, status: pendingUpdate.status });
@@ -490,6 +497,7 @@ ipcMain.handle("window-prefs", (_event, prefs) => {
   } catch {
     /* login items are a desktop setting */
   }
+  if (win) win.setAlwaysOnTop(Boolean(prefs?.alwaysOnTop));
   if (closeToTray) ensureTray();
   else if (tray) {
     tray.destroy();
@@ -497,6 +505,455 @@ ipcMain.handle("window-prefs", (_event, prefs) => {
   }
   return true;
 });
+
+function boundsFile() {
+  return path.join(app.getPath("userData"), "window.json");
+}
+
+function savedBounds() {
+  try {
+    const raw = JSON.parse(readFileSync(boundsFile(), "utf8"));
+    const width = Number(raw.width);
+    const height = Number(raw.height);
+    if (width >= 960 && height >= 640 && width < 8000 && height < 8000) {
+      return { width, height, x: Number(raw.x), y: Number(raw.y) };
+    }
+  } catch {
+    /* first launch */
+  }
+  return { width: 1280, height: 800 };
+}
+
+function rememberBounds() {
+  if (!win) return;
+  const box = win.getBounds();
+  try {
+    writeFileSync(boundsFile(), JSON.stringify(box));
+  } catch {
+    /* the window can still close */
+  }
+}
+
+ipcMain.handle("presence", async (_event, body) => {
+  const appId = String(body?.appId || "").replace(/\D/g, "");
+  if (!appId) return false;
+  return discordActivity(appId, body?.clear ? null : {
+    title: String(body?.title || "Piece View").slice(0, 80),
+    state: String(body?.state || "Watching").slice(0, 80),
+    paused: Boolean(body?.paused),
+    started: Number(body?.started) || Math.floor(Date.now() / 1000),
+  });
+});
+
+let discordPipe = null;
+let discordApp = "";
+
+function discordFrame(client, op, data) {
+  const body = Buffer.from(JSON.stringify(data));
+  const header = Buffer.alloc(8);
+  header.writeInt32LE(op, 0);
+  header.writeInt32LE(body.length, 4);
+  client.write(Buffer.concat([header, body]));
+}
+
+function discordActivity(appId, activity) {
+  return new Promise((resolve) => {
+    const writeActivity = (client) => {
+      if (!activity) {
+        discordFrame(client, 1, { cmd: "SET_ACTIVITY", args: { pid: process.pid }, nonce: "clear" });
+        setTimeout(() => {
+          client.destroy();
+          if (discordPipe === client) discordPipe = null;
+          resolve(true);
+        }, 200);
+        return;
+      }
+      discordFrame(client, 1, {
+        cmd: "SET_ACTIVITY",
+        nonce: String(Date.now()),
+        args: {
+          pid: process.pid,
+          activity: {
+            details: activity.title,
+            state: activity.paused ? `Paused · ${activity.state}` : activity.state,
+            timestamps: activity.paused ? undefined : { start: activity.started },
+            assets: { large_text: "Piece View" },
+            instance: false,
+          },
+        },
+      });
+      resolve(true);
+    };
+    if (discordPipe && discordApp === appId && !discordPipe.destroyed) {
+      writeActivity(discordPipe);
+      return;
+    }
+    const pipes = process.platform === "win32"
+      ? ["\\\\.\\pipe\\discord-ipc-0", "\\\\.\\pipe\\discord-ipc-1", "\\\\.\\pipe\\discord-ipc-2"]
+      : [0, 1, 2].map((n) => path.join(process.env.XDG_RUNTIME_DIR || process.env.TMPDIR || "/tmp", `discord-ipc-${n}`));
+    let settled = false;
+    const fail = () => {
+      if (settled) return;
+      settled = true;
+      resolve(false);
+    };
+    const tryPipe = (index) => {
+      if (index >= pipes.length) return fail();
+      const client = createConnection(pipes[index]);
+      const timer = setTimeout(() => {
+        client.destroy();
+        tryPipe(index + 1);
+      }, 700);
+      client.on("connect", () => {
+        clearTimeout(timer);
+        discordPipe = client;
+        discordApp = appId;
+        discordFrame(client, 0, { v: 1, client_id: appId });
+        client.once("data", () => {
+          if (settled) return;
+          settled = true;
+          writeActivity(client);
+        });
+      });
+      client.on("error", () => {
+        clearTimeout(timer);
+        if (discordPipe === client) discordPipe = null;
+        tryPipe(index + 1);
+      });
+      client.on("close", () => {
+        if (discordPipe === client) discordPipe = null;
+      });
+    };
+    tryPipe(0);
+  });
+}
+
+function protoVarint(value) {
+  const bytes = [];
+  let n = value >>> 0;
+  while (n > 127) {
+    bytes.push((n & 0x7f) | 0x80);
+    n >>>= 7;
+  }
+  bytes.push(n);
+  return Buffer.from(bytes);
+}
+
+function protoString(field, value) {
+  const bytes = Buffer.from(String(value), "utf8");
+  return Buffer.concat([protoVarint((field << 3) | 2), protoVarint(bytes.length), bytes]);
+}
+
+function castFrame(source, dest, namespace, payload) {
+  const body = Buffer.concat([
+    protoVarint(8),
+    protoVarint(0),
+    protoString(2, source),
+    protoString(3, dest),
+    protoString(4, namespace),
+    protoVarint(40),
+    protoVarint(0),
+    protoString(6, typeof payload === "string" ? payload : JSON.stringify(payload)),
+  ]);
+  const frame = Buffer.alloc(4 + body.length);
+  frame.writeUInt32BE(body.length, 0);
+  body.copy(frame, 4);
+  return frame;
+}
+
+function castHostOk(raw) {
+  const host = String(raw || "").trim();
+  if (!/^[a-zA-Z0-9.-]{1,80}$/.test(host)) return "";
+  if (host === "169.254.169.254" || host === "metadata.google.internal") return "";
+  return host;
+}
+
+function castMedia(host, mediaUrl, title, live) {
+  return new Promise((resolve) => {
+    const socket = tls.connect({ host, port: 8009, rejectUnauthorized: false, servername: host });
+    let buf = Buffer.alloc(0);
+    let request = 1;
+    let transport = "";
+    let finished = false;
+    const done = (result) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      try { socket.destroy(); } catch { /* already closed */ }
+      resolve(result);
+    };
+    const timer = setTimeout(() => done({ ok: false, note: "The Chromecast did not answer." }), 12000);
+    const send = (dest, namespace, payload) => socket.write(castFrame("sender-0", dest, namespace, payload));
+    socket.on("secureConnect", () => {
+      send("receiver-0", "urn:x-cast:com.google.cast.tp.connection", { type: "CONNECT", origin: {} });
+      send("receiver-0", "urn:x-cast:com.google.cast.receiver", { type: "LAUNCH", requestId: request++, appId: "CC1AD845" });
+    });
+    const beat = setInterval(() => {
+      try { send("receiver-0", "urn:x-cast:com.google.cast.tp.heartbeat", { type: "PING" }); } catch { /* socket closing */ }
+    }, 4000);
+    socket.on("close", () => clearInterval(beat));
+    socket.on("data", (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      while (buf.length >= 4) {
+        const len = buf.readUInt32BE(0);
+        if (len <= 0 || len > 1000000 || buf.length < 4 + len) break;
+        const msg = buf.subarray(4, 4 + len).toString("utf8");
+        buf = buf.subarray(4 + len);
+        const start = msg.indexOf("{");
+        const end = msg.lastIndexOf("}");
+        if (start < 0 || end <= start) continue;
+        let json;
+        try { json = JSON.parse(msg.slice(start, end + 1)); } catch { continue; }
+        if (json.type === "RECEIVER_STATUS") {
+          const apps = json.status?.applications || [];
+          const appRow = apps.find((item) => item.appId === "CC1AD845") || apps[0];
+          if (appRow?.transportId && appRow.transportId !== transport) {
+            transport = appRow.transportId;
+            send(transport, "urn:x-cast:com.google.cast.tp.connection", { type: "CONNECT", origin: {} });
+            const contentType = /\.m3u8(\?|$)/i.test(mediaUrl) ? "application/x-mpegurl" : /\.mpd(\?|$)/i.test(mediaUrl) ? "application/dash+xml" : "video/mp4";
+            send(transport, "urn:x-cast:com.google.cast.media", {
+              type: "LOAD",
+              requestId: request++,
+              sessionId: appRow.sessionId || "",
+              media: {
+                contentId: mediaUrl,
+                contentType,
+                streamType: live ? "LIVE" : "BUFFERED",
+                metadata: { type: 0, metadataType: 0, title: title || "Piece View" },
+              },
+            });
+          }
+        }
+        if (json.type === "MEDIA_STATUS") done({ ok: true, note: "Playing on Chromecast." });
+        if (json.type === "LOAD_FAILED") done({ ok: false, note: "Chromecast could not open that link." });
+      }
+    });
+    socket.on("error", () => done({ ok: false, note: "Could not reach that Chromecast." }));
+  });
+}
+
+function mpvBinary(mode, custom) {
+  const given = String(custom || "");
+  if (given && existsSync(given)) return given;
+  const svp = [
+    "C:\\Program Files (x86)\\SVP 4\\mpv64\\mpv.exe",
+    "C:\\Program Files\\SVP 4\\mpv64\\mpv.exe",
+  ];
+  if (mode === "svp") return svp.find((item) => existsSync(item)) || "";
+  const found = [
+    "C:\\Program Files\\mpv\\mpv.exe",
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "mpv", "mpv.exe") : "",
+    ...svp,
+  ].filter(Boolean).find((item) => existsSync(item));
+  return found || "mpv";
+}
+
+function guardPlayUrl(raw) {
+  const url = String(raw || "");
+  if (/^https?:\/\//i.test(url)) return url;
+  if (url.startsWith("file:")) return url;
+  return "";
+}
+
+ipcMain.handle("play-external", async (_event, body) => {
+  const url = guardPlayUrl(body?.url);
+  if (!url) return { ok: false, note: "MPV can open an http or file link." };
+  const mode = body?.mode === "svp" ? "svp" : "mpv";
+  const binary = mpvBinary(mode, body?.mpvPath);
+  if (!binary) return { ok: false, note: "SVP 4 is not installed. Piece View does not download it." };
+  const args = [url, "--force-window=immediate", "--keep-open=yes", `--title=${String(body?.name || "Piece View").slice(0, 80)}`, "--vo=gpu-next"];
+  const position = Number(body?.position);
+  if (position > 3) args.push(`--start=${Math.floor(position)}`);
+  if (body?.passthrough) args.push("--audio-spdif=ac3,eac3,dts,dts-hd,truehd", "--audio-exclusive=yes");
+  if (body?.dolby) args.push("--target-colorspace-hint=yes", "--hdr-compute-peak=auto");
+  if (body?.smooth && mode !== "svp") args.push("--interpolation=yes", "--video-sync=display-resample", "--tscale=oversample");
+  return new Promise((resolve) => {
+    const child = spawn(binary, args, { detached: true, stdio: "ignore" });
+    child.once("error", () => resolve({ ok: false, note: "MPV is not installed. Piece View does not download it." }));
+    child.once("spawn", () => {
+      child.unref();
+      resolve({ ok: true, note: mode === "svp" ? "Opened in SVP’s MPV." : "Opened in MPV." });
+    });
+  });
+});
+
+ipcMain.handle("cast-media", async (_event, body) => {
+  const host = castHostOk(body?.host);
+  const url = String(body?.url || "");
+  if (!host) return { ok: false, note: "Add the Chromecast address in Playback." };
+  if (!/^https?:\/\//i.test(url)) return { ok: false, note: "Chromecast can only open an http link." };
+  return castMedia(host, url, String(body?.name || "Piece View").slice(0, 80), Boolean(body?.live));
+});
+
+ipcMain.handle("fetch-text", async (_event, body) => {
+  let url;
+  try {
+    const parsed = new URL(String(body?.url || ""));
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("bad");
+    const host = parsed.hostname.toLowerCase();
+    if (host === "169.254.169.254" || host === "metadata.google.internal") throw new Error("bad");
+    url = parsed.toString();
+  } catch {
+    return { ok: false, status: 0, text: "" };
+  }
+  const method = body?.method === "POST" ? "POST" : "GET";
+  const headers = {};
+  if (body?.headers && typeof body.headers === "object") {
+    for (const [key, value] of Object.entries(body.headers)) {
+      if (typeof key === "string" && typeof value === "string" && key.length < 40) headers[key] = value.slice(0, 400);
+    }
+  }
+  try {
+    const res = await fetch(url, {
+      method,
+      headers,
+      body: method === "POST" ? String(body?.body || "").slice(0, 20000) : undefined,
+      signal: AbortSignal.timeout(15000),
+    });
+    const text = (await res.text()).slice(0, 400000);
+    return { ok: res.ok, status: res.status, text };
+  } catch {
+    return { ok: false, status: 0, text: "" };
+  }
+});
+
+ipcMain.handle("magpie", async () => {
+  const roots = [
+    process.env.LOCALAPPDATA,
+    process.env.ProgramFiles,
+    process.env["ProgramFiles(x86)"],
+  ].filter(Boolean);
+  const candidates = roots.flatMap((root) => [path.join(root, "Magpie", "Magpie.exe"), path.join(root, "Magpie.exe")]);
+  const file = candidates.find((item) => existsSync(item));
+  if (!file) return { ok: false, note: "Magpie is not installed. Piece View does not download it." };
+  try {
+    spawn(file, [], { detached: true, stdio: "ignore" }).unref();
+    win?.show();
+    win?.focus();
+    win?.setAlwaysOnTop(true);
+    return { ok: true, note: "Magpie is open. Use its scale shortcut on this window." };
+  } catch {
+    return { ok: false, note: "Magpie is installed, but it did not start." };
+  }
+});
+
+ipcMain.handle("save-stream", async (_event, body) => {
+  const url = String(body?.url || "");
+  if (!url.startsWith("https://")) return { ok: false, note: "Only a direct https file can be saved." };
+  if (/\.m3u8(\?|$)/i.test(url)) return { ok: false, note: "This is a playlist, not one video file." };
+  const picked = await dialog.showSaveDialog(win, { defaultPath: `${String(body?.name || "video").replace(/[<>:"/\\|?*]/g, "").slice(0, 80) || "video"}.mp4` });
+  if (picked.canceled || !picked.filePath) return { ok: false, note: "Save cancelled." };
+  try {
+    const res = await fetch(url);
+    if (!res.ok || !res.body) return { ok: false, note: "The file did not download." };
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(picked.filePath));
+    return { ok: true, note: "Saved." };
+  } catch {
+    return { ok: false, note: "The file did not download." };
+  }
+});
+
+function serverOrigin(raw) {
+  const url = new URL(String(raw || ""));
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("Use http or https.");
+  return url.origin;
+}
+
+ipcMain.handle("browse-server", async (_event, body) => {
+  try {
+    return await libraryItems(String(body?.kind || ""), String(body?.url || ""), String(body?.token || ""));
+  } catch (err) {
+    throw new Error(err instanceof Error ? err.message : "That server did not answer.");
+  }
+});
+
+ipcMain.handle("intro-skip", async (_event, body) => {
+  try {
+    return await introSkip(String(body?.url || ""), String(body?.token || ""), String(body?.name || ""), Number(body?.season) || 0, Number(body?.episode) || 0);
+  } catch {
+    return { intro: null, outro: null };
+  }
+});
+
+function asSeconds(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n > 100000 ? n / 10000000 : n;
+}
+
+async function introSkip(raw, token, name, season, episode) {
+  const empty = { intro: null, outro: null };
+  const origin = serverOrigin(raw);
+  const key = token.trim();
+  if (key.length < 4 || name.trim().length < 2) return empty;
+  const media = await fetch(`${origin}/Items?SearchTerm=${encodeURIComponent(name)}&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=12&api_key=${encodeURIComponent(key)}`, { headers: { accept: "application/json" } });
+  if (!media.ok) return empty;
+  const rows = (await media.json())?.Items || [];
+  const hit = rows.find((item) => {
+    if (episode && item.Type === "Episode") return Number(item.ParentIndexNumber) === (season || 1) && Number(item.IndexNumber) === episode;
+    if (!episode) return item.Type === "Movie";
+    return false;
+  }) || rows[0];
+  if (!hit?.Id) return empty;
+  const res = await fetch(`${origin}/Episode/${hit.Id}/IntroTimestamps/v1?api_key=${encodeURIComponent(key)}`, { headers: { accept: "application/json" } });
+  if (res.ok) {
+    const json = await res.json();
+    const spanOf = (row) => {
+      if (!row || row.Valid === false) return null;
+      const start = asSeconds(row.Start);
+      const end = asSeconds(row.End);
+      if (start == null || end == null || end <= start) return null;
+      return { start, end };
+    };
+    const intro = spanOf(json.Introduction || json.Intro);
+    const outro = spanOf(json.Credits);
+    if (intro || outro) return { intro, outro };
+  }
+  const segments = await fetch(`${origin}/MediaSegments/${hit.Id}?api_key=${encodeURIComponent(key)}`, { headers: { accept: "application/json" } });
+  if (!segments.ok) return empty;
+  const bag = await segments.json();
+  const segmentRows = Array.isArray(bag?.Items) ? bag.Items : Array.isArray(bag) ? bag : [];
+  const spanType = (type) => {
+    const row = segmentRows.find((item) => String(item.Type || "").toLowerCase() === type);
+    if (!row) return null;
+    const start = asSeconds(row.StartTicks ?? row.Start);
+    const end = asSeconds(row.EndTicks ?? row.End);
+    if (start == null || end == null || end <= start) return null;
+    return { start, end };
+  };
+  return { intro: spanType("intro"), outro: spanType("outro") || spanType("credits") };
+}
+
+async function libraryItems(kind, raw, token) {
+  const origin = serverOrigin(raw);
+  const key = token.trim();
+  if (key.length < 4) throw new Error("Paste the server token.");
+  if (kind === "plex") {
+    const sections = await fetch(`${origin}/library/sections?X-Plex-Token=${encodeURIComponent(key)}`, { headers: { accept: "application/json" } });
+    if (!sections.ok) throw new Error("Plex did not accept that token.");
+    const json = await sections.json();
+    const dirs = json?.MediaContainer?.Directory || [];
+    const first = dirs[0];
+    if (!first?.key) return [];
+    const all = await fetch(`${origin}/library/sections/${first.key}/all?X-Plex-Token=${encodeURIComponent(key)}`, { headers: { accept: "application/json" } });
+    const items = (await all.json())?.MediaContainer?.Metadata || [];
+    return items.slice(0, 40).map((item) => {
+      const part = item?.Media?.[0]?.Part?.[0]?.key;
+      return { name: String(item.title || "Title"), play: part ? `${origin}${part}?X-Plex-Token=${encodeURIComponent(key)}` : "" };
+    }).filter((item) => item.play);
+  }
+  const users = await fetch(`${origin}/Users?api_key=${encodeURIComponent(key)}`, { headers: { accept: "application/json" } });
+  if (!users.ok) throw new Error("Jellyfin did not accept that token.");
+  const list = await users.json();
+  const user = Array.isArray(list) ? list[0]?.Id : "";
+  if (!user) return [];
+  const media = await fetch(`${origin}/Users/${user}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Limit=40&api_key=${encodeURIComponent(key)}`, { headers: { accept: "application/json" } });
+  const rows = (await media.json())?.Items || [];
+  return rows.map((item) => ({
+    name: String(item.Name || "Title"),
+    play: `${origin}/Videos/${item.Id}/stream.mp4?static=true&api_key=${encodeURIComponent(key)}`,
+  }));
+}
 
 function ensureTray() {
   if (tray) return;
@@ -535,9 +992,12 @@ ipcMain.handle("media-headers", (_event, body) => {
 });
 
 async function openWindow(url) {
+  const box = savedBounds();
   win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    width: box.width,
+    height: box.height,
+    x: Number.isFinite(box.x) ? box.x : undefined,
+    y: Number.isFinite(box.y) ? box.y : undefined,
     minWidth: 960,
     minHeight: 640,
     show: false,
@@ -550,9 +1010,12 @@ async function openWindow(url) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webSecurity: false,
     },
   });
   win.setMenuBarVisibility(false);
+  win.on("resize", rememberBounds);
+  win.on("move", rememberBounds);
   win.once("ready-to-show", () => win?.show());
   win.on("close", (event) => {
     if (!closeToTray || app.isQuitting) return;

@@ -11,7 +11,6 @@ export const Route = createFileRoute("/calendar")({
 });
 
 type Filter = "all" | "shows" | "movies" | "sports" | "following";
-type View = "list" | "week" | "month";
 
 function asTitle(item: CalendarItem): Title {
   return { id: item.id, type: item.type, name: item.name, poster: item.poster };
@@ -34,7 +33,6 @@ function CalendarPage() {
   const [sports, setSports] = useState<CalendarItem[]>([]);
   const [note, setNote] = useState("Loading the next few days…");
   const [filter, setFilter] = useState<Filter>("all");
-  const [view, setView] = useState<View>("list");
   const [cursor, setCursor] = useState(() => new Date());
 
   useEffect(() => {
@@ -43,7 +41,7 @@ function CalendarPage() {
       setNote("Add an addon before the schedule shows titles.");
       return;
     }
-    void loadCalendar({ data: { days: 7 } })
+    void loadCalendar({ data: { days: 36, back: 8 } })
       .then((rows) => {
         setItems(rows);
         setNote(rows.length ? "" : "No upcoming episodes came back.");
@@ -81,27 +79,17 @@ function CalendarPage() {
     return [...shows, ...games].sort((a, b) => +new Date(a.when) - +new Date(b.when));
   }, [items, sports]);
 
-  const visible = merged.filter((item) => {
-    if (filter === "shows") return item.bucket === "shows";
-    if (filter === "sports") return item.bucket === "sports";
-    if (filter === "movies") return item.type === "movie";
-    if (filter === "following") return followedIds.has(item.id) || reminders.some((row) => row.id === item.id);
-    return true;
-  });
+  const visible = merged.filter((item) => item.type === "movie");
 
-  const weekStart = new Date(cursor);
-  weekStart.setDate(cursor.getDate() - cursor.getDay());
-  const weekDays = Array.from({ length: 7 }, (_, i) => {
-    const day = new Date(weekStart);
-    day.setDate(weekStart.getDate() + i);
-    return day;
-  });
   const monthStart = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
+  const lead = (monthStart.getDay() + 6) % 7;
   const monthDays = Array.from({ length: 42 }, (_, i) => {
     const day = new Date(monthStart);
-    day.setDate(1 - monthStart.getDay() + i);
+    day.setDate(1 - lead + i);
     return day;
   });
+  const weekNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+  const railDays = monthDays.filter((day) => day.getMonth() === cursor.getMonth());
 
   function remind(item: CalendarItem) {
     if (reminders.some((row) => row.id === item.id)) removeReminder(item.id);
@@ -110,126 +98,69 @@ function CalendarPage() {
 
   return (
     <Shell>
-      <main className="mx-auto max-w-5xl px-4 pt-8 pb-32">
-        <Link to="/discover" className="text-sm text-muted">
-          Discover
-        </Link>
-        <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-3xl font-semibold text-fg">Calendar</h1>
-            <p className="mt-2 max-w-xl text-sm text-muted">Shows from the public schedule, plus games only when a sports addon sends a date. Times are on this device. Reminders do not ring if Piece View is closed.</p>
+      <main className="flex min-h-[calc(100vh-3.5rem)] bg-[#070b18] text-white">
+        <section className="min-w-0 flex-1 px-4 pt-3 pb-28 md:px-8">
+          <div className="mb-3 flex items-center justify-center gap-6">
+            <button type="button" aria-label="Previous month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="text-lg text-zinc-400">‹</button>
+            <p className="text-center">
+              <span className="block text-[11px] text-zinc-500">{cursor.getFullYear()}</span>
+              <span className="text-xl font-semibold text-white">{cursor.toLocaleString(undefined, { month: "long" })}</span>
+            </p>
+            <button type="button" aria-label="Next month" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="text-lg text-zinc-400">›</button>
           </div>
-          <div className="flex gap-2">
-            {(["list", "week", "month"] as const).map((id) => (
-              <button key={id} type="button" onClick={() => setView(id)} className={`h-9 rounded-full px-3 text-sm capitalize ${view === id ? "bg-chip-on text-chip-on-fg" : "bg-chip text-fg"}`}>
-                {id}
-              </button>
+          {note && !items.length ? <p className="mb-3 text-center text-sm text-zinc-400">{note}</p> : null}
+          <div className="grid grid-cols-7 text-center text-[12px] text-zinc-500">
+            {weekNames.map((name) => (
+              <p key={name} className="py-2">{name}</p>
             ))}
           </div>
-        </div>
-        <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto">
-          {(["all", "shows", "movies", "sports", "following"] as const).map((id) => (
-            <button key={id} type="button" onClick={() => setFilter(id)} className={`h-9 shrink-0 rounded-full px-3 text-sm capitalize ${filter === id ? "bg-chip-on text-chip-on-fg" : "bg-chip text-fg"}`}>
-              {id}
-            </button>
-          ))}
-          <Link to="/sports" className="grid h-9 shrink-0 place-items-center rounded-full bg-chip px-3 text-sm text-fg">
-            Sports hub
-          </Link>
-        </div>
-        {note && !items.length ? <p className="mt-4 text-sm text-muted">{note}</p> : null}
-        {filter === "movies" ? <p className="mt-4 text-sm text-muted">Movie dates show only when a catalog entry includes one. None of the current rows did.</p> : null}
-        {reminders.length ? (
-          <p className="mt-4 text-sm text-fg">
-            Reminders: {reminders.map((row) => `${row.name} ${new Date(row.when).toLocaleString()}`).join(" · ")}
-          </p>
-        ) : null}
-
-        {view === "list" ? (
-          <ul className="mt-4 grid gap-3">
-            {visible.map((item) => (
-              <li key={`${item.id}-${item.detail}`} className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-3">
-                {item.id.startsWith("tt") ? (
-                  <div className="w-14 shrink-0">
-                    <PosterLink item={asTitle(item)} />
-                  </div>
-                ) : item.poster ? (
-                  <img src={item.poster} alt="" className="h-16 w-14 rounded-xl object-cover" />
-                ) : null}
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-fg">{item.name}</p>
-                  <p className="truncate text-xs text-muted">{item.detail}</p>
-                  <p className="text-xs text-faint">{new Date(item.when).toLocaleString()}</p>
-                </div>
-                <button type="button" onClick={() => remind(item)} className="h-9 rounded-full bg-chip px-3 text-xs text-fg">
-                  {reminders.some((row) => row.id === item.id) ? "Reminded" : "Remind"}
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-
-        {view === "week" ? (
-          <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-7">
-            {weekDays.map((day) => {
+          <div className="grid grid-cols-7">
+            {monthDays.map((day) => {
               const key = day.toLocaleDateString("en-CA");
               const rows = visible.filter((item) => dayKey(item.when) === key);
+              const inMonth = day.getMonth() === cursor.getMonth();
+              const today = day.toDateString() === new Date().toDateString();
               return (
-                <section key={key} className="rounded-2xl border border-line bg-surface p-2">
-                  <p className="text-xs text-faint">{day.toLocaleDateString(undefined, { weekday: "short", day: "numeric" })}</p>
-                  {rows.slice(0, 4).map((item) => (
-                    <p key={`${item.id}-${item.detail}`} className="mt-2 line-clamp-2 text-xs text-fg">
-                      {new Date(item.when).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} {item.name}
-                    </p>
-                  ))}
-                  {rows.length > 4 ? <p className="mt-1 text-xs text-muted">+{rows.length - 4}</p> : null}
-                </section>
+                <div key={key} className={`min-h-28 border-t border-white/5 p-1.5 md:min-h-36 ${inMonth ? "" : "opacity-30"}`}>
+                  <p className={`text-[12px] ${today ? "font-semibold text-[#7aa2ff]" : "text-zinc-500"}`}>{day.getDate()}</p>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {rows.slice(0, 4).map((item) => (
+                      <Link key={`${item.id}-${item.detail}`} to="/title/$type/$id" params={{ type: item.type, id: item.id }} title={`${item.name} · ${item.detail}`} className="block w-12 overflow-hidden rounded-[3px] md:w-16">
+                        {item.poster ? <img src={item.poster} alt="" referrerPolicy="no-referrer" className="aspect-[2/3] w-full object-cover" /> : <span className="block aspect-[2/3] bg-zinc-800 text-[8px] text-white">{item.name}</span>}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
               );
             })}
           </div>
-        ) : null}
-
-        {view === "month" ? (
-          <div className="mt-4">
-            <div className="mb-2 flex items-center justify-between text-sm text-fg">
-              <button type="button" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))} className="h-9 rounded-full bg-chip px-3">
-                Prev
-              </button>
-              {cursor.toLocaleString(undefined, { month: "long", year: "numeric" })}
-              <button type="button" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))} className="h-9 rounded-full bg-chip px-3">
-                Next
-              </button>
-            </div>
-            <div className="grid grid-cols-7 gap-1">
-              {monthDays.map((day) => {
-                const key = day.toLocaleDateString("en-CA");
-                const rows = visible.filter((item) => dayKey(item.when) === key);
-                const inMonth = day.getMonth() === cursor.getMonth();
-                return (
-                  <div key={key} className={`min-h-16 rounded-xl border border-line p-1 ${inMonth ? "bg-surface" : "opacity-40"}`}>
-                    <p className="text-[11px] text-faint">{day.getDate()}</p>
-                    {rows.slice(0, 2).map((item) => (
-                      <p key={`${item.id}-${item.detail}`} className="truncate text-[10px] text-fg">
-                        {item.name}
-                      </p>
-                    ))}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-
-        <h2 className="mt-8 text-lg font-semibold text-fg">Episodes left</h2>
-        <ul className="mt-3 grid gap-2">
-          {progress
-            .filter((item) => item.episode && item.episodesTotal)
-            .map((item) => (
-              <li key={item.id} className="text-sm text-fg">
-                {item.name}: {Math.max(0, (item.episodesTotal || 0) - (item.episode || 0))} aired episodes after this one in the catalog
-              </li>
-            ))}
-        </ul>
+        </section>
+        <aside className="hidden w-[22rem] shrink-0 overflow-y-auto border-l border-white/10 bg-[#0b1020] px-3 py-4 lg:block">
+          {railDays.map((day) => {
+            const key = day.toLocaleDateString("en-CA");
+            const rows = visible.filter((item) => dayKey(item.when) === key);
+            if (!rows.length) return null;
+            return (
+              <section key={key} className="mb-5">
+                <p className="text-sm font-semibold text-white">{day.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</p>
+                <ul className="mt-2 grid gap-2">
+                  {rows.slice(0, 4).map((item) => (
+                    <li key={`${item.id}-${item.detail}`}>
+                      <Link to="/title/$type/$id" params={{ type: item.type, id: item.id }} className="flex items-center gap-3 rounded-2xl bg-[#171d33] p-2">
+                        {item.poster ? <img src={item.poster} alt="" referrerPolicy="no-referrer" className="h-14 w-24 rounded-lg object-cover" /> : <span className="h-14 w-24 rounded-lg bg-zinc-800" />}
+                        <span className="min-w-0">
+                          <span className="block truncate text-xs font-medium text-white">{item.name}</span>
+                          <span className="mt-0.5 block truncate text-[11px] text-zinc-400">{item.detail}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+          {!visible.length && !note ? <p className="px-2 text-sm text-zinc-400">No movies on this month. Theatrical dates land here.</p> : null}
+        </aside>
       </main>
     </Shell>
   );
