@@ -19,6 +19,8 @@ type DesktopBridge = {
   xperienceSignIn?: () => Promise<{ manifestUrl?: string }>;
   stremioBrowser?: () => Promise<{ authKey?: string; closed?: boolean }>;
   mediaHeaders?: (rows: { url: string; headers?: Record<string, string> }[]) => Promise<boolean>;
+  openExternal?: (url: string) => Promise<boolean>;
+  windowPrefs?: (prefs: { closeToTray?: boolean; openAtLogin?: boolean }) => Promise<boolean>;
 };
 
 export function desktop(): DesktopBridge | null {

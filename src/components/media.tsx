@@ -65,6 +65,7 @@ export function PosterLink({ item, plain = false }: { item: Title; onPreview?: (
           ) : (
             <span className="flex h-full items-end p-2 text-xs text-white">{item.name}</span>
           )}
+          {done ? <span className="absolute top-1.5 right-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-black/75 px-1 text-[11px] text-white">✓</span> : null}
         </span>
         <span className="mt-1.5 block max-w-full truncate text-[13px] font-medium leading-4 text-white">{item.name}</span>
         <span className="mt-0.5 block max-w-full truncate text-[12px] leading-4 text-zinc-500">
@@ -90,11 +91,13 @@ export function Row({
   title,
   items,
   onPreview,
+  onHide,
 }: {
   id?: string;
   title?: string;
   items: Title[];
   onPreview?: (item: Title) => void;
+  onHide?: () => void;
 }) {
   if (!items.length) return null;
   return (
@@ -102,6 +105,11 @@ export function Row({
       {title ? (
         <div className="flex items-center justify-between px-4 md:px-8">
           <h2 className="text-[1.25rem] font-semibold tracking-tight text-white">{title}</h2>
+          {onHide ? (
+            <button type="button" onClick={onHide} className="text-xs text-zinc-500 hover:text-white">
+              Hide
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div className="row-scroll no-scrollbar mt-2.5 flex items-start gap-3 overflow-x-auto px-4 pt-1 pb-4 md:px-8" onWheel={scrollRow}>

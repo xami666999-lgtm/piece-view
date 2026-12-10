@@ -38,6 +38,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const navigate = useNavigate();
   const profile = usePiece((s) => s.profile);
+  const textScale = usePiece((s) => s.textScale);
+  const closeToTray = usePiece((s) => s.closeToTray);
+  const openAtLogin = usePiece((s) => s.openAtLogin);
+  useEffect(() => {
+    document.documentElement.style.fontSize = `${Math.round((textScale / 100) * 16)}px`;
+  }, [textScale]);
+  useEffect(() => {
+    void desktop()?.windowPrefs?.({ closeToTray, openAtLogin });
+  }, [closeToTray, openAtLogin]);
   const stremio = usePiece((s) => s.stremio);
   const ready = usePiece((s) => s.ready);
   const posterScale = usePiece((s) => s.posterScale);
@@ -343,6 +352,25 @@ function WhoIsWatching({ onPick }: { onPick: (id: string) => void }) {
                 {row.avatar ? <img src={row.avatar} alt="" referrerPolicy="no-referrer" className="h-full w-full object-cover" /> : row.name.slice(0, 1).toUpperCase()}
               </span>
               <span className="mt-3 block truncate text-sm text-zinc-400 group-hover:text-white">{row.name}</span>
+              {watchers.length < 5 ? (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  className="mt-1 block text-[11px] text-zinc-500 hover:text-white"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    usePiece.getState().copyWatcher(row.id);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.stopPropagation();
+                      usePiece.getState().copyWatcher(row.id);
+                    }
+                  }}
+                >
+                  Copy
+                </span>
+              ) : null}
             </button>
           ))}
           {watchers.length < 5 ? (

@@ -154,6 +154,8 @@ export type AddonInfo = {
   base: string;
   manifestUrl: string;
   resources: string[];
+  logo?: string;
+  configure?: string;
 };
 
 export type SportFixture = {

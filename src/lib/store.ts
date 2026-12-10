@@ -33,6 +33,7 @@ export type SubStyle = {
   font: string;
   arabicFont: string;
   delay: number;
+  thickness: number;
 };
 
 export const defaultSub: SubStyle = {
@@ -45,6 +46,7 @@ export const defaultSub: SubStyle = {
   font: "Segoe UI",
   arabicFont: "Amiri",
   delay: 0,
+  thickness: 3,
 };
 
 export const defaultRows = ["anime", "popular-movies", "popular-series", "top-movies", "top-series"];
@@ -113,6 +115,24 @@ type PieceState = {
   setAddonHealth: (rows: { name: string; ms: number; status: "ok" | "slow" | "down" }[]) => void;
   autoNext: boolean;
   setAutoNext: (v: boolean) => void;
+  nextDelay: number;
+  setNextDelay: (v: number) => void;
+  skipSeconds: number;
+  setSkipSeconds: (v: number) => void;
+  autoFullscreen: boolean;
+  setAutoFullscreen: (v: boolean) => void;
+  textScale: number;
+  setTextScale: (v: number) => void;
+  closeToTray: boolean;
+  setCloseToTray: (v: boolean) => void;
+  openAtLogin: boolean;
+  setOpenAtLogin: (v: boolean) => void;
+  lastAddon: string;
+  setLastAddon: (v: string) => void;
+  hiddenRows: string[];
+  hideRow: (id: string) => void;
+  librarySort: "added" | "name" | "year" | "rating";
+  setLibrarySort: (v: "added" | "name" | "year" | "rating") => void;
   layout: LayoutMode;
   setLayout: (v: LayoutMode) => void;
   posterScale: number;
@@ -136,6 +156,7 @@ type PieceState = {
   watchers: Watcher[];
   watcherId: string | null;
   addWatcher: (name: string, avatar?: string) => void;
+  copyWatcher: (id: string) => void;
   setWatcher: (id: string) => void;
   paintWatcher: (id: string, avatar: string) => void;
   importStremio: (pull: { library: Title[]; progress: Progress[]; addons?: AddonInfo[] }, mode?: "replace" | "sync") => void;
@@ -235,6 +256,27 @@ export const usePiece = create<PieceState>()(
         }),
       autoNext: true,
       setAutoNext: (autoNext) => set({ autoNext }),
+      nextDelay: 0,
+      setNextDelay: (nextDelay) => set({ nextDelay: Math.max(0, Math.min(60, Math.round(nextDelay))) }),
+      skipSeconds: 10,
+      setSkipSeconds: (skipSeconds) => set({ skipSeconds: Math.max(5, Math.min(30, Math.round(skipSeconds / 5) * 5)) }),
+      autoFullscreen: false,
+      setAutoFullscreen: (autoFullscreen) => set({ autoFullscreen }),
+      textScale: 100,
+      setTextScale: (textScale) => set({ textScale: Math.max(90, Math.min(140, Math.round(textScale))) }),
+      closeToTray: false,
+      setCloseToTray: (closeToTray) => set({ closeToTray }),
+      openAtLogin: false,
+      setOpenAtLogin: (openAtLogin) => set({ openAtLogin }),
+      lastAddon: "",
+      setLastAddon: (lastAddon) => set({ lastAddon: lastAddon.slice(0, 80) }),
+      hiddenRows: [],
+      hideRow: (id) =>
+        set((s) => ({
+          hiddenRows: s.hiddenRows.includes(id) ? s.hiddenRows.filter((row) => row !== id) : [...s.hiddenRows, id].slice(0, 40),
+        })),
+      librarySort: "added",
+      setLibrarySort: (librarySort) => set({ librarySort }),
       layout: "cinema",
       setLayout: (layout) => set({ layout }),
       posterScale: 100,
@@ -270,6 +312,13 @@ export const usePiece = create<PieceState>()(
         set((s) => {
           const row = { id: Math.random().toString(36).slice(2, 10), name: name.slice(0, 24) || "Profile", avatar };
           return { watchers: [...s.watchers, row].slice(0, 5), watcherId: s.watcherId || row.id };
+        }),
+      copyWatcher: (id) =>
+        set((s) => {
+          const src = s.watchers.find((row) => row.id === id);
+          if (!src || s.watchers.length >= 5) return s;
+          const row = { id: Math.random().toString(36).slice(2, 10), name: `${src.name} 2`.slice(0, 24), avatar: src.avatar };
+          return { watchers: [...s.watchers, row] };
         }),
       setWatcher: (watcherId) => set({ watcherId }),
       paintWatcher: (id, avatar) =>
@@ -395,6 +444,15 @@ export const usePiece = create<PieceState>()(
         translateKey: s.translateKey,
         debrid: s.debrid,
         autoNext: s.autoNext,
+        nextDelay: s.nextDelay,
+        skipSeconds: s.skipSeconds,
+        autoFullscreen: s.autoFullscreen,
+        textScale: s.textScale,
+        closeToTray: s.closeToTray,
+        openAtLogin: s.openAtLogin,
+        lastAddon: s.lastAddon,
+        hiddenRows: s.hiddenRows,
+        librarySort: s.librarySort,
         layout: s.layout,
         posterScale: s.posterScale,
         hideSpoilers: s.hideSpoilers,

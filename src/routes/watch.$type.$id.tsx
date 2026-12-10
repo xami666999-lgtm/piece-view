@@ -79,6 +79,9 @@ function WatchPage() {
   const saveProgress = usePiece((s) => s.saveProgress);
   const addons = usePiece((s) => s.addons);
   const autoNext = usePiece((s) => s.autoNext);
+  const skipSeconds = usePiece((s) => s.skipSeconds);
+  const [nextIn, setNextIn] = useState(0);
+  const nextTimer = useRef<number | null>(null);
   const subLangs = usePiece((s) => s.subLangs);
   const style = usePiece((s) => s.subStyle);
   const setSubStyle = usePiece((s) => s.setSubStyle);
@@ -480,6 +483,27 @@ function WatchPage() {
     persist(false);
   }
 
+  function queueNext() {
+    if (nextTimer.current) window.clearInterval(nextTimer.current);
+    if (!autoNext) return;
+    const delay = usePiece.getState().nextDelay;
+    if (delay <= 0) {
+      void nextEpisode();
+      return;
+    }
+    const started = Date.now();
+    setNextIn(delay);
+    nextTimer.current = window.setInterval(() => {
+      const left = delay - Math.round((Date.now() - started) / 1000);
+      if (left <= 0) {
+        if (nextTimer.current) window.clearInterval(nextTimer.current);
+        nextTimer.current = null;
+        setNextIn(0);
+        void nextEpisode();
+      } else setNextIn(left);
+    }, 250);
+  }
+
   async function nextEpisode() {
     if (!payload?.videos?.length || payload.episode == null) return;
     const idx = payload.videos.findIndex((v) => v.season === payload.season && v.episode === payload.episode);
@@ -656,12 +680,13 @@ function WatchPage() {
       if (!video || !payload) return;
       if (event.key === "ArrowLeft") {
         event.preventDefault();
-        video.currentTime = Math.max(0, video.currentTime - 10);
-        pushParty();
+        skipBy(-usePiece.getState().skipSeconds);
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
-        const end = Number.isFinite(video.duration) ? video.duration : video.currentTime + 10;
-        video.currentTime = Math.min(end, video.currentTime + 10);
+        skipBy(usePiece.getState().skipSeconds);
+      } else if (/^[0-9]$/.test(event.key) && Number.isFinite(video.duration)) {
+        event.preventDefault();
+        video.currentTime = (Number(event.key) / 10) * video.duration;
         pushParty();
       } else if (event.code === "Space" || event.key === " ") {
         event.preventDefault();
@@ -705,7 +730,7 @@ function WatchPage() {
               }}
             >
             <div className={mate ? "grid h-full grid-cols-2" : "h-full"}>
-              <video ref={videoRef} playsInline className="h-full w-full bg-black" style={{ objectFit: fit > 100 ? "cover" : "contain", transform: fit > 100 ? `scale(${fit / 100})` : undefined }} onClick={(event) => { event.stopPropagation(); flipPlay(); }} onPlay={() => { setPaused(false); poke(); pushParty(); }} onPause={() => {
+              <video ref={videoRef} playsInline className="h-full w-full bg-black" style={{ objectFit: fit > 100 ? "cover" : "contain", transform: fit > 100 ? `scale(${fit / 100})` : undefined }} onClick={(event) => { event.stopPropagation(); flipPlay(); }} onPlay={() => { setPaused(false); poke(); pushParty(); if (usePiece.getState().autoFullscreen && !document.fullscreenElement) void videoRef.current?.requestFullscreen?.(); }} onPause={() => {
                 setPaused(true);
                 setChrome(true);
                 persist(true);
@@ -722,7 +747,13 @@ function WatchPage() {
                   });
                 }
                 pushParty();
-              }} onError={failOver} onTimeUpdate={tick} onEnded={() => { persist(true); if (autoNext) nextEpisode(); }} />
+              }} onError={failOver} onTimeUpdate={tick} onEnded={() => { persist(true); queueNext(); }} />
+              {nextIn > 0 ? (
+                <div className="absolute right-4 bottom-28 z-30 flex items-center gap-3 rounded-lg bg-black/80 px-3 py-2 text-sm text-white">
+                  Next episode in {nextIn}s
+                  <button type="button" className="text-zinc-300" onClick={() => { if (nextTimer.current) window.clearInterval(nextTimer.current); nextTimer.current = null; setNextIn(0); }}>Cancel</button>
+                </div>
+              ) : null}
               {mate ? <MateVideo name={mate.name} url={mate.url} onClose={() => setMate(null)} /> : null}
             </div>
               <video ref={previewRef} muted playsInline preload="none" className="hidden" />
@@ -732,7 +763,7 @@ function WatchPage() {
                 </p>
               ) : null}
               {line ? (
-                <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${style.position}%`, fontSize: `${style.size / 90}rem`, color: style.color, fontFamily: `"${arabic ? style.arabicFont : style.font}", "Segoe UI", sans-serif`, opacity: style.brightness / 100, textShadow: style.outline ? "0 0 4px #000, 0 0 4px #000" : "none", background: style.background === "none" ? "transparent" : style.background }}>
+                <p className="pointer-events-none absolute inset-x-6 text-center" style={{ bottom: `${chrome ? Math.min(46, style.position + 12) : style.position}%`, fontSize: `${style.size / 90}rem`, color: style.color, fontFamily: `"${arabic ? style.arabicFont : style.font}", "Segoe UI", sans-serif`, opacity: style.brightness / 100, textShadow: style.outline ? `0 0 ${style.thickness || 3}px #000, 0 0 ${(style.thickness || 3) + 1}px #000` : "none", background: style.background === "none" ? "transparent" : style.background }}>
                   {line}
                 </p>
               ) : null}
@@ -787,7 +818,7 @@ function WatchPage() {
               <div data-controls className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black via-black/90 to-transparent px-4 pt-8 pb-4 transition-opacity md:px-6 ${chrome || panel ? "opacity-100" : "pointer-events-none opacity-0"}`}>
                 <div className="mb-1 flex items-center justify-between text-xs tabular-nums text-white/90">
                   <span>{clock(hover?.time ?? now)}</span>
-                  <span>{total ? clock(Math.max(0, total - (hover?.time ?? now)), true) : ""}</span>
+                  <span>{total ? `${clock(Math.max(0, total - (hover?.time ?? now)), true)} · ends ${new Date(Date.now() + Math.max(0, total - now) * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : ""}</span>
                 </div>
                 <div
                   className="group h-4 cursor-pointer"
@@ -811,10 +842,10 @@ function WatchPage() {
                   <button type="button" aria-label={paused ? "Play" : "Pause"} onClick={() => { const v = videoRef.current; if (!v) return; if (v.paused) void v.play(); else v.pause(); }} className="grid h-10 w-10 place-items-center text-white">
                     {paused ? <Play size={22} fill="currentColor" /> : <Pause size={22} fill="currentColor" />}
                   </button>
-                  <button type="button" aria-label="Back 10 seconds" onClick={() => skipBy(-10)} className="grid h-10 w-10 place-items-center text-white">
+                  <button type="button" aria-label={`Back ${skipSeconds} seconds`} onClick={() => skipBy(-skipSeconds)} className="grid h-10 w-10 place-items-center text-white">
                     <RotateCcw size={18} />
                   </button>
-                  <button type="button" aria-label="Forward 10 seconds" onClick={() => skipBy(10)} className="grid h-10 w-10 place-items-center text-white">
+                  <button type="button" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => skipBy(skipSeconds)} className="grid h-10 w-10 place-items-center text-white">
                     <RotateCw size={18} />
                   </button>
                   <label className="hidden items-center gap-1 text-white sm:flex">
@@ -976,6 +1007,7 @@ function WatchPage() {
                   ))}
                 </div>
                 <button type="button" onClick={() => setSubStyle({ outline: !style.outline })} className="text-left">Outline {style.outline ? "on" : "off"}</button>
+                <label>Outline thickness {style.thickness || 3}<input className="mt-1 w-full" type="range" min={1} max={8} value={style.thickness || 3} onChange={(e) => setSubStyle({ thickness: Number(e.target.value), outline: true })} /></label>
                 <button type="button" onClick={() => setSubStyle({ background: style.background === "none" ? "#000000aa" : "none" })} className="text-left">Background {style.background === "none" ? "none" : "dark"}</button>
                 <label className="md:col-span-2">
                   Font · {subtitleFonts.length} open faces. Import a .ttf or .otf you downloaded if you want another one.

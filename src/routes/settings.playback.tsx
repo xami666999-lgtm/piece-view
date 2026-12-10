@@ -19,13 +19,32 @@ function PlaybackPage() {
   const setTranslateKey = usePiece((s) => s.setTranslateKey);
   const autoNext = usePiece((s) => s.autoNext);
   const setAutoNext = usePiece((s) => s.setAutoNext);
+  const nextDelay = usePiece((s) => s.nextDelay);
+  const setNextDelay = usePiece((s) => s.setNextDelay);
+  const skipSeconds = usePiece((s) => s.skipSeconds);
+  const setSkipSeconds = usePiece((s) => s.setSkipSeconds);
+  const autoFullscreen = usePiece((s) => s.autoFullscreen);
+  const setAutoFullscreen = usePiece((s) => s.setAutoFullscreen);
+  const closeToTray = usePiece((s) => s.closeToTray);
+  const setCloseToTray = usePiece((s) => s.setCloseToTray);
+  const openAtLogin = usePiece((s) => s.openAtLogin);
+  const setOpenAtLogin = usePiece((s) => s.setOpenAtLogin);
   const langs = [
     ["en", "English"],
-    ["es", "Spanish"],
-    ["ja", "Japanese"],
-    ["ar", "Arabic"],
-    ["fr", "French"],
-    ["de", "German"],
+    ["es", "Español"],
+    ["pt", "Português"],
+    ["fr", "Français"],
+    ["de", "Deutsch"],
+    ["it", "Italiano"],
+    ["nl", "Nederlands"],
+    ["ja", "日本語"],
+    ["ko", "한국어"],
+    ["zh", "中文"],
+    ["ar", "العربية"],
+    ["hi", "हिन्दी"],
+    ["tr", "Türkçe"],
+    ["pl", "Polski"],
+    ["ru", "Русский"],
   ];
   function setSlot(index: 0 | 1 | 2, value: string) {
     const next: [string, string, string] = [...subLangs];
@@ -62,6 +81,26 @@ function PlaybackPage() {
         <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
           Next episode when one ends
           <input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} />
+        </label>
+        <label className="mt-4 block text-sm text-muted">
+          Wait {nextDelay}s before the next episode
+          <input className="mt-2 w-full" type="range" min={0} max={30} step={5} value={nextDelay} onChange={(e) => setNextDelay(Number(e.target.value))} />
+        </label>
+        <label className="mt-4 block text-sm text-muted">
+          Skip buttons and arrow keys: {skipSeconds}s
+          <input className="mt-2 w-full" type="range" min={5} max={30} step={5} value={skipSeconds === 5 || skipSeconds === 15 ? skipSeconds : skipSeconds} onChange={(e) => setSkipSeconds(Number(e.target.value))} />
+        </label>
+        <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+          Full screen when playback starts
+          <input type="checkbox" checked={autoFullscreen} onChange={(e) => setAutoFullscreen(e.target.checked)} />
+        </label>
+        <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+          Close the Windows app to the tray
+          <input type="checkbox" checked={closeToTray} onChange={(e) => setCloseToTray(e.target.checked)} />
+        </label>
+        <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+          Open Piece View when Windows starts
+          <input type="checkbox" checked={openAtLogin} onChange={(e) => setOpenAtLogin(e.target.checked)} />
         </label>
         <label className="mt-4 flex items-center justify-between rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
           Find sources before Play

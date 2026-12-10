@@ -1558,6 +1558,114 @@ export const translateCues = createServerFn({ method: "POST" })
     return { ok: true as const, text: text.replace(/^```[a-z]*\n?/i, "").replace(/```$/, "") };
   });
 
+export type DirectoryCard = {
+  slug: string;
+  name: string;
+  description: string;
+  logo: string;
+  version: string;
+  stars: string;
+};
+
+const DIRECTORY = "https://stremio-addons.net";
+
+function decodeEntities(text: string) {
+  return text
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/\u0026amp;/g, "\u0026")
+    .replace(/\u0026quot;/g, '"')
+    .replace(/\u0026lt;/g, "<")
+    .replace(/\u0026gt;/g, ">");
+}
+
+function parseDirectory(html: string): DirectoryCard[] {
+  const out: DirectoryCard[] = [];
+  const re = /<a[^>]*href="\/addons\/([a-z0-9][a-z0-9-]*)"[^>]*>([\s\S]*?)<\/a>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html))) {
+    const body = match[2] || "";
+    const name = decodeEntities(body.match(/<h3[^>]*>([^<]+)<\/h3>/)?.[1]?.trim() || "");
+    if (!name) continue;
+    const logo = body.match(/<img[^>]+src="(https:[^"]+)"/)?.[1] || "";
+    const description = decodeEntities((body.match(/<p[^>]*>([^<]*)<\/p>/)?.[1] || "").replace(/\s+/g, " ").trim());
+    const stars = body.match(/<\/svg><span>([^<]+)<\/span>/)?.[1]?.trim() || "";
+    const version = body.match(/<span>\s*v(?:<!-- -->)?([0-9][^<]{0,24})<\/span>/)?.[1]?.trim() || "";
+    if (out.some((row) => row.slug === match?.[1])) continue;
+    out.push({ slug: match[1] || "", name, description: description.slice(0, 220), logo, version, stars });
+  }
+  return out;
+}
+
+async function directoryHtml(path: string) {
+  const res = await fetch(`${DIRECTORY}${path}`, {
+    headers: {
+      accept: "text/html",
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) throw new Error("The addon directory did not answer.");
+  return res.text();
+}
+
+export const exploreAddons = createServerFn({ method: "GET" })
+  .validator((input: { category?: string; sort?: string; page?: number; q?: string }) => {
+    const sort = String(input?.sort || "popular");
+    const category = String(input?.category || "").toLowerCase().replace(/[^a-z0-9 +]/g, "").trim().slice(0, 40);
+    return {
+      category,
+      sort: sort === "new" || sort === "updatedAt" ? sort : "popular",
+      page: Math.min(20, Math.max(1, Number(input?.page) || 1)),
+      q: String(input?.q || "").trim().slice(0, 60),
+    };
+  })
+  .handler(async ({ data }): Promise<DirectoryCard[]> => {
+    const pages = data.q ? [1, 2, 3, 4] : [data.page];
+    const htmls = await Promise.all(
+      pages.map((page) => {
+        const params = new URLSearchParams();
+        params.set("sort", data.sort);
+        params.set("page", String(page));
+        if (data.category) params.set("categories", data.category);
+        return directoryHtml(`/addons?${params.toString()}`).catch(() => "");
+      }),
+    );
+    const found = htmls.flatMap((html) => (html ? parseDirectory(html) : []));
+    const q = data.q.toLowerCase();
+    const rows = q ? found.filter((row) => `${row.name} ${row.description}`.toLowerCase().includes(q)) : found;
+    const seen = new Set<string>();
+    return rows.filter((row) => (seen.has(row.slug) ? false : Boolean(seen.add(row.slug)))).slice(0, 30);
+  });
+
+function directorySource(html: string) {
+  return html.replace(/\\"/g, '"').replace(/\\u002F/gi, "/");
+}
+
+export const resolveDirectoryAddon = createServerFn({ method: "GET" })
+  .validator((input: { slug?: string }) => {
+    const slug = String(input?.slug || "").toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{0,80}$/.test(slug)) throw new Error("Unknown addon.");
+    return { slug };
+  })
+  .handler(async ({ data }): Promise<{ manifestUrl: string; configureUrl: string }> => {
+    const html = directorySource(await directoryHtml(`/addons/${data.slug}`));
+    const manifests = [...html.matchAll(/"manifestUrl":"(https:\/\/[^"]+)"/g)]
+      .map((row) => row[1] || "")
+      .filter((url) => /\/manifest\.json(?:$|\?)/.test(url));
+    const manifestUrl = manifests.find((url) => !url.includes("stremio.ru")) || manifests[0] || "";
+    if (!manifestUrl.startsWith("https://")) throw new Error("That listing has no install link.");
+    let configureUrl = html.match(/https:\/\/[^"'<\s]+\/configure/)?.[0] || "";
+    if (!configureUrl && /"configurable":\s*true/.test(html)) {
+      try {
+        const next = new URL("configure", manifestUrl);
+        configureUrl = next.protocol === "https:" ? next.toString() : "";
+      } catch {
+        configureUrl = "";
+      }
+    }
+    return { manifestUrl, configureUrl };
+  });
+
 const STOP = new Set(["the", "a", "an", "and", "or", "but", "with", "without", "like", "film", "films", "movie", "movies", "show", "shows", "for", "from", "that", "this", "into", "about"]);
 
 export const scoutAsk = createServerFn({ method: "POST" })

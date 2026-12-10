@@ -35,6 +35,8 @@ function Home() {
   const [studio, setStudio] = useState(false);
   const familyNight = usePiece((s) => s.familyNight);
   const setFamilyNight = usePiece((s) => s.setFamilyNight);
+  const hiddenRows = usePiece((s) => s.hiddenRows);
+  const hideRow = usePiece((s) => s.hideRow);
   const addons = usePiece((s) => s.addons);
   const removeProgress = usePiece((s) => s.removeProgress);
   const trakt = usePiece((s) => s.trakt);
@@ -414,9 +416,16 @@ function Home() {
           </div>
         ) : null}
 
-        {freshAddonRows(addonRows).map((row) => (
-          <Row key={`${row.addon}-${row.title}`} title={`${row.addon} · ${row.title}`} items={row.items} onPreview={preview} />
+        {freshAddonRows(addonRows)
+          .filter((row) => !hiddenRows.includes(`${row.addon} · ${row.title}`))
+          .map((row) => (
+          <Row key={`${row.addon}-${row.title}`} title={`${row.addon} · ${row.title}`} items={row.items} onPreview={preview} onHide={() => hideRow(`${row.addon} · ${row.title}`)} />
         ))}
+        {hiddenRows.length ? (
+          <button type="button" onClick={() => hiddenRows.forEach((id) => hideRow(id))} className="mx-4 mt-4 text-xs text-zinc-500 md:mx-8">
+            Show {hiddenRows.length} hidden {hiddenRows.length === 1 ? "row" : "rows"}
+          </button>
+        ) : null}
         {coming.length ? (
           <section className="mt-6">
             <h2 className="px-4 text-[1.35rem] font-semibold tracking-tight text-white md:px-8">Upcoming</h2>

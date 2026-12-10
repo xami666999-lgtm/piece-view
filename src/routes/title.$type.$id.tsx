@@ -51,6 +51,7 @@ function TitlePage() {
   const [season, setSeason] = useState(opener?.season || 1);
   const [episodeId, setEpisodeId] = useState(opener?.id || "");
   const [epQuery, setEpQuery] = useState("");
+  const [epNewest, setEpNewest] = useState(false);
   const [related, setRelated] = useState<Title[]>([]);
   const [playNote, setPlayNote] = useState("");
   const [reviews, setReviews] = useState(false);
@@ -65,6 +66,7 @@ function TitlePage() {
     if (!q) return true;
     return `${video.episode} ${video.title} ${video.overview || ""}`.toLowerCase().includes(q);
   });
+  const shown = epNewest ? [...listed].reverse() : listed;
   const selected = detail.videos.find((v) => v.id === episodeId) || episodes[0];
   const streamId = detail.type === "movie" ? detail.id : selected?.id || detail.id;
 
@@ -282,6 +284,7 @@ function TitlePage() {
   }
 
   function go(hit: StreamHit, video = selected, alts: StreamHit[] = streams || []) {
+    if (hit.addon) usePiece.getState().setLastAddon(hit.addon);
     sessionStorage.setItem(
       "pv:play",
       JSON.stringify({
@@ -497,9 +500,10 @@ function TitlePage() {
               </div>
               <label className="block px-3 pb-2">
                 <input value={epQuery} onChange={(event) => setEpQuery(event.target.value)} placeholder="Search episodes" className="h-9 w-full rounded-lg border border-white/10 bg-black/40 px-3 text-sm outline-none" />
+                <button type="button" onClick={() => setEpNewest((value) => !value)} className="mt-2 text-xs text-zinc-400">{epNewest ? "Newest first" : "Oldest first"}</button>
               </label>
               <div className="no-scrollbar max-h-[calc(78vh-6.5rem)] overflow-y-auto px-2 pb-3">
-                {listed.map((video) => {
+                {shown.map((video) => {
                   const hidden = hideSpoilers;
                   const label = hidden ? `Episode ${video.episode}` : video.title || `Episode ${video.episode}`;
                   return (

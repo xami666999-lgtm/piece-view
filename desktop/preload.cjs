@@ -31,4 +31,10 @@ contextBridge.exposeInMainWorld("pieceViewDesktop", {
   mediaHeaders(rows) {
     return ipcRenderer.invoke("media-headers", rows);
   },
+  openExternal(url) {
+    return ipcRenderer.invoke("open-external", url);
+  },
+  windowPrefs(prefs) {
+    return ipcRenderer.invoke("window-prefs", prefs);
+  },
 });

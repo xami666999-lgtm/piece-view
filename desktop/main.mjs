@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, Tray } from "electron";
 import http from "node:http";
 import { spawn, execFile } from "node:child_process";
 import { createWriteStream, writeFileSync } from "node:fs";
@@ -16,6 +16,8 @@ const START_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!doctype
 
 let server;
 let win;
+let tray = null;
+let closeToTray = false;
 let pendingUpdate = null;
 
 function newerVersion(latest, current) {
@@ -471,6 +473,52 @@ function installMediaSession() {
   });
 }
 
+ipcMain.handle("open-external", (_event, raw) => {
+  try {
+    const url = new URL(String(raw || ""));
+    if (url.protocol !== "https:") return false;
+    return shell.openExternal(url.toString()).then(() => true);
+  } catch {
+    return false;
+  }
+});
+
+ipcMain.handle("window-prefs", (_event, prefs) => {
+  closeToTray = Boolean(prefs?.closeToTray);
+  try {
+    app.setLoginItemSettings({ openAtLogin: Boolean(prefs?.openAtLogin) });
+  } catch {
+    /* login items are a desktop setting */
+  }
+  if (closeToTray) ensureTray();
+  else if (tray) {
+    tray.destroy();
+    tray = null;
+  }
+  return true;
+});
+
+function ensureTray() {
+  if (tray) return;
+  try {
+    const icon = path.join(path.dirname(fileURLToPath(import.meta.url)), "icon.png");
+    tray = new Tray(icon);
+    tray.setToolTip("Piece View");
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: "Open Piece View", click: () => { win?.show(); win?.focus(); } },
+        { label: "Quit", click: () => { app.isQuitting = true; app.quit(); } },
+      ]),
+    );
+    tray.on("click", () => {
+      win?.show();
+      win?.focus();
+    });
+  } catch {
+    tray = null;
+  }
+}
+
 ipcMain.handle("media-headers", (_event, body) => {
   mediaHeaderRules.length = 0;
   const rows = Array.isArray(body) ? body.slice(0, 8) : [];
@@ -506,6 +554,11 @@ async function openWindow(url) {
   });
   win.setMenuBarVisibility(false);
   win.once("ready-to-show", () => win?.show());
+  win.on("close", (event) => {
+    if (!closeToTray || app.isQuitting) return;
+    event.preventDefault();
+    win?.hide();
+  });
   await win.loadURL(START_HTML);
   await waitFor(url);
   await win.loadURL(url);
@@ -542,10 +595,12 @@ if (!gotLock) {
   });
 
   app.on("window-all-closed", () => {
+    if (closeToTray) return;
     server?.kill();
     app.quit();
   });
   app.on("before-quit", () => {
+    app.isQuitting = true;
     server?.kill();
   });
 }

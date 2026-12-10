@@ -13,6 +13,8 @@ function AppearancePage() {
   const setTitlesAsText = usePiece((s) => s.setTitlesAsText);
   const hideSpoilers = usePiece((s) => s.hideSpoilers);
   const setHideSpoilers = usePiece((s) => s.setHideSpoilers);
+  const textScale = usePiece((s) => s.textScale);
+  const setTextScale = usePiece((s) => s.setTextScale);
   return (
     <Shell>
       <main className="mx-auto max-w-lg px-4 pt-8 pb-32">
@@ -35,6 +37,10 @@ function AppearancePage() {
         <label className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
           Titles as text
           <input type="checkbox" checked={titlesAsText} onChange={(e) => setTitlesAsText(e.target.checked)} />
+        </label>
+        <label className="mt-4 block rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
+          Text size {textScale}%
+          <input className="mt-2 w-full" type="range" min={90} max={140} step={5} value={textScale} onChange={(event) => setTextScale(Number(event.target.value))} />
         </label>
         <label className="mt-4 flex items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-4 py-3 text-sm text-fg">
           Blur episode photos and text, and name them Ep 1, Ep 2
