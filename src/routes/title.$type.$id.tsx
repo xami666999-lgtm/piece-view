@@ -3,7 +3,7 @@ import { Check, Download, Eye, Menu, Play, Plus } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Shell } from "@/components/shell";
 import { TitleMark } from "@/components/media";
-import { animeIds, loadAddonMeta, loadDetail, loadScores, loadStreams, resolveDebrid, searchTitles, type ScoreCard } from "@/lib/media.functions";
+import { animeIds, loadBestMeta, loadDetail, loadScores, loadStreams, resolveDebrid, searchTitles, type ScoreCard } from "@/lib/media.functions";
 import { fileLike, playAddons, usePiece } from "@/lib/store";
 import { seanimeEpisodeSources } from "@/lib/seanime";
 import type { CastMember, Detail, Kind, StreamHit, Title, TrailerClip } from "@/lib/types";
@@ -117,10 +117,12 @@ function TitlePage() {
 
   useEffect(() => {
     const addons = usePiece.getState().addons;
-    const xp = addons.find((addon) => addon.base.includes("xperience-app.com"));
-    if (!xp) return;
+    const bases = [loaded.from || "", ...addons.map((addon) => addon.base)].filter(
+      (base, index, all) => base.startsWith("https://") && all.indexOf(base) === index,
+    );
+    if (!bases.length) return;
     let cancel = false;
-    void loadAddonMeta({ data: { base: xp.base, type: streamResource(loaded), id: loaded.id } })
+    void loadBestMeta({ data: { id: loaded.id, type: streamResource(loaded), bases } })
       .then((meta) => {
         if (!cancel) setFromAddon(meta);
       })
@@ -130,7 +132,7 @@ function TitlePage() {
     return () => {
       cancel = true;
     };
-  }, [loaded.id, loaded.type, loaded.streamType]);
+  }, [loaded.id, loaded.type, loaded.streamType, loaded.from]);
 
   useEffect(() => {
     const q = detail.name.replace(/\s+\d+$/, "").replace(/:\s+.*/, "");
@@ -819,7 +821,7 @@ function streamAlt(detail: { id: string; playId?: string }, forId: string) {
   return forId === detail.id ? imdb : "";
 }
 
-function rememberCard<T extends { id: string; type: string; name: string; poster?: string; background?: string; logo?: string; description?: string; year?: string; imdbRating?: string; genres?: string[]; streamType?: string; trailer?: string; playId?: string }>(detail: T): T {
+function rememberCard<T extends { id: string; type: string; name: string; poster?: string; background?: string; logo?: string; description?: string; year?: string; imdbRating?: string; genres?: string[]; streamType?: string; trailer?: string; playId?: string; from?: string }>(detail: T): T {
   if (typeof sessionStorage === "undefined") return detail;
   try {
     const raw = sessionStorage.getItem("pv:card");
@@ -840,6 +842,7 @@ function rememberCard<T extends { id: string; type: string; name: string; poster
       streamType: card.streamType || detail.streamType,
       trailer: detail.trailer || card.trailer,
       playId: detail.playId || card.playId,
+      from: detail.from || card.from,
     };
   } catch {
     return detail;

@@ -21,6 +21,8 @@ export type Title = {
   trailer?: string;
   /** IMDb id stream addons understand, when the catalog id is different. */
   playId?: string;
+  /** Addon base that published this card, so the title page can ask it for episodes. */
+  from?: string;
 };
 
 export type Episode = {

@@ -356,15 +356,16 @@ async function gatherSearch(q: string, addons: { name: string; base: string }[])
         const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 3000, "Addon");
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
         const picked = (catalogs as { type?: string; id?: string; extra?: { name?: string }[] }[])
-          .filter((catalog) => catalog.id && (catalog.type === "movie" || catalog.type === "series"))
+          .filter((catalog) => catalog.id && (catalog.type === "movie" || catalog.type === "series" || catalog.type === "anime"))
           .filter((catalog) => (catalog.extra || []).some((extra) => extra.name === "search"))
-          .slice(0, 2);
+          .slice(0, 3);
         const found = await Promise.all(
           picked.map(async (catalog) => {
             try {
               const json = await catalogJson(addon.base, catalog.type || "movie", catalog.id || "", `search=${encodeURIComponent(q)}`);
               const catalogType = String(catalog.type || "movie");
-              return take(json, catalogType === "series" ? "series" : "movie", catalogType);
+              const kind: Kind = catalogType === "series" ? "series" : catalogType === "anime" ? "anime" : "movie";
+              return take(json, kind, catalogType).map((item) => ({ ...item, from: addon.base }));
             } catch {
               return [];
             }
@@ -451,6 +452,17 @@ export const loadDetail = createServerFn({ method: "GET" })
     return { type, id };
   })
   .handler(async ({ data }): Promise<Detail> => {
+    if (data.type === "anime" && !/^\d{1,12}$/.test(data.id)) {
+      return {
+        id: data.id,
+        type: "anime",
+        name: data.id,
+        videos: [],
+        cast: [],
+        people: [],
+        trailers: [],
+      };
+    }
     if (data.type === "anime") {
       const query = `query($id:Int){ Media(id:$id, type:ANIME){ id title { english romaji } description(asHtml:false) coverImage { extraLarge large } bannerImage genres averageScore seasonYear episodes duration } }`;
       const res = await fetch("https://graphql.anilist.co", {
@@ -458,10 +470,12 @@ export const loadDetail = createServerFn({ method: "GET" })
         headers: { "content-type": "application/json", accept: "application/json" },
         body: JSON.stringify({ query, variables: { id: Number(data.id) } }),
       });
-      if (!res.ok) throw new Error("AniList did not return this title.");
+      if (!res.ok) {
+        return { id: data.id, type: "anime", name: data.id, videos: [], cast: [], people: [], trailers: [] };
+      }
       const json = (await res.json()) as { data?: { Media?: Record<string, unknown> } };
       const m = json.data?.Media;
-      if (!m) throw new Error("AniList did not return this title.");
+      if (!m) return { id: data.id, type: "anime", name: data.id, videos: [], cast: [], people: [], trailers: [] };
       const title = (m.title || {}) as { english?: string; romaji?: string };
       const cover = (m.coverImage || {}) as { extraLarge?: string; large?: string };
       const count = Number(m.episodes || 0);
@@ -670,13 +684,14 @@ export const loadAddonMeta = createServerFn({ method: "POST" })
       if (!base) return null;
       const videosRaw = Array.isArray(meta.videos) ? meta.videos : [];
       const videos = videosRaw
-        .slice(0, 200)
+        .slice(0, 800)
         .map((v) => {
           const row = v as Record<string, unknown>;
+          const season = row.season == null || row.season === "" ? 1 : Number(row.season);
           return {
             id: String(row.id ?? ""),
             title: String(row.title || row.name || "Episode"),
-            season: Number(row.season || 1),
+            season: Number.isFinite(season) ? season : 1,
             episode: Number(row.episode || 0),
             thumbnail: row.thumbnail ? String(row.thumbnail) : undefined,
             overview: row.overview || row.description ? String(row.overview || row.description) : undefined,
@@ -689,6 +704,64 @@ export const loadAddonMeta = createServerFn({ method: "POST" })
     } catch {
       return null;
     }
+  });
+
+export const loadBestMeta = createServerFn({ method: "POST" })
+  .validator((input: { id?: string; type?: string; bases?: string[] }) => {
+    const id = String(input?.id || "");
+    const type = String(input?.type || "series").toLowerCase();
+    const bases = (Array.isArray(input?.bases) ? input.bases : [])
+      .map((base) => String(base || ""))
+      .filter((base, index, all) => base.startsWith("https://") && all.indexOf(base) === index)
+      .slice(0, 16);
+    if (!id || id.length > 180 || !/^[a-z0-9._-]{1,32}$/.test(type)) throw new Error("Unknown title.");
+    return { id, type, bases };
+  })
+  .handler(async ({ data }): Promise<Detail | null> => {
+    const types = [data.type, "series", "anime", "movie"].filter((type, index, all) => /^[a-z0-9._-]{1,32}$/.test(type) && all.indexOf(type) === index);
+    const read = async (base: string, type: string) => {
+      const json = await getJson(addonJoin(base, `meta/${pathPart(type)}/${pathPart(data.id)}.json`), 7000, "Details");
+      const meta = (json.meta || {}) as Record<string, unknown>;
+      const kind: Kind = type === "series" || type === "tv" ? "series" : type === "anime" ? "anime" : "movie";
+      const card = slim(meta, kind, type);
+      if (!card) return null;
+      const videosRaw = Array.isArray(meta.videos) ? meta.videos : [];
+      const videos = videosRaw
+        .slice(0, 800)
+        .map((v) => {
+          const row = v as Record<string, unknown>;
+          const season = row.season == null || row.season === "" ? 1 : Number(row.season);
+          return {
+            id: String(row.id ?? ""),
+            title: String(row.title || row.name || "Episode"),
+            season: Number.isFinite(season) ? season : 1,
+            episode: Number(row.episode || 0),
+            thumbnail: row.thumbnail ? String(row.thumbnail) : undefined,
+            overview: row.overview || row.description ? String(row.overview || row.description) : undefined,
+            released: row.released ? String(row.released) : undefined,
+            rating: row.rating != null ? String(row.rating) : undefined,
+          };
+        })
+        .filter((v) => v.id);
+      return { ...card, from: base, videos, cast: [], people: [], trailers: card.trailer ? [{ id: card.trailer, name: "Trailer" }] : [] };
+    };
+    const ask = async (type: string) => {
+      const found = await mapPool(data.bases, 6, async (base) => {
+        try {
+          return await read(base, type);
+        } catch {
+          return null;
+        }
+      });
+      return found.filter((row): row is NonNullable<typeof row> => Boolean(row)).sort((a, b) => b.videos.length - a.videos.length)[0] || null;
+    };
+    let named: Detail | null = null;
+    for (const type of types) {
+      const detail = await ask(type);
+      if (detail?.videos.length) return detail;
+      if (detail && detail.name && detail.name !== detail.id && !named) named = detail;
+    }
+    return named;
   });
 
 function catalogExtra(extra: { name?: string; isRequired?: boolean; options?: string[] }[] | undefined) {
@@ -721,14 +794,14 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
         const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { name?: string; isRequired?: boolean; options?: string[] }[] }[])
           .map((catalog) => ({ catalog, extra: catalogExtra(catalog.extra) }))
           .filter((row) => row.extra !== null && row.catalog.id && row.catalog.type && allowed(String(row.catalog.type)))
-          .slice(0, xp ? 8 : 5);
+          .slice(0, 4);
         const found = await Promise.all(
           picked.map(async ({ catalog, extra }) => {
             try {
               const catalogType = String(catalog.type || "movie");
               const json = await catalogJson(addon.base, catalogType, catalog.id || "", extra || undefined, xp ? 8000 : 7000);
               const kind: Kind = catalogType === "series" ? "series" : catalogType === "anime" ? "anime" : "movie";
-              const items = take(json, kind, catalogType);
+              const items = take(json, kind, catalogType).map((item) => ({ ...item, from: addon.base }));
               if (!items.length) return null;
               return { title: String(catalog.name || catalog.id || "Catalog"), addon: addon.name, items };
             } catch {
@@ -742,8 +815,18 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
       }
       return rows;
     });
-    const rows = (await Promise.all(jobs)).flat();
-    return rows.slice(0, 16);
+    const grouped = await Promise.all(jobs);
+    const rows: { title: string; addon: string; items: Title[] }[] = [];
+    const longest = grouped.reduce((max, group) => Math.max(max, group.length), 0);
+    for (let index = 0; index < longest && rows.length < 24; index += 1) {
+      for (const group of grouped) {
+        const row = group[index];
+        if (!row) continue;
+        rows.push(row);
+        if (rows.length >= 24) break;
+      }
+    }
+    return rows;
   });
 
 export const animeIds = createServerFn({ method: "GET" })

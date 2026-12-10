@@ -45,7 +45,7 @@ export function PosterLink({ item, plain = false }: { item: Title; onPreview?: (
   if (watchedMode === "hide" && done) return null;
 
   return (
-    <div className={plain ? "tile w-full min-w-0" : "w-[10.6rem] shrink-0"}>
+    <div className={plain ? "tile w-full min-w-0" : "w-[11rem] shrink-0"}>
       <Link
         to="/title/$type/$id"
         params={{ type: item.type, id: item.id }}
@@ -81,8 +81,8 @@ function scrollRow(event: WheelEvent<HTMLDivElement>) {
   const row = event.currentTarget;
   if (row.scrollWidth <= row.clientWidth) return;
   if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+  if (!event.shiftKey) return;
   row.scrollLeft += event.deltaY;
-  event.preventDefault();
 }
 
 export function Row({
@@ -98,13 +98,13 @@ export function Row({
 }) {
   if (!items.length) return null;
   return (
-    <section id={id} className="mt-8">
+    <section id={id} className="mt-7">
       {title ? (
         <div className="flex items-center justify-between px-4 md:px-8">
-          <h2 className="text-[1.15rem] font-semibold tracking-tight text-white">{title}</h2>
+          <h2 className="text-[1.25rem] font-semibold tracking-tight text-white">{title}</h2>
         </div>
       ) : null}
-      <div className="no-scrollbar mt-3 flex items-start gap-3 overflow-x-auto px-4 pt-1 pb-6 md:px-8" onWheel={scrollRow}>
+      <div className="row-scroll no-scrollbar mt-2.5 flex items-start gap-3 overflow-x-auto px-4 pt-1 pb-4 md:px-8" onWheel={scrollRow}>
         {items.map((item) => (
           <PosterLink key={`${item.type}-${item.id}`} item={item} onPreview={onPreview} />
         ))}

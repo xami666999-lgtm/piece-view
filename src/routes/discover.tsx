@@ -480,7 +480,7 @@ function freshAddonRows(rows: { title: string; addon: string; items: Title[] }[]
       seen.add(key);
       return true;
     });
-    if (items.length < 4) continue;
+    if (items.length < 1) continue;
     titles.add(rowKey);
     next.push({ ...row, items: items.slice(0, 24) });
     if (next.length >= 12) break;

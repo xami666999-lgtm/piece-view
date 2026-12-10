@@ -177,6 +177,10 @@
   }
 }
 
+.row-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
 .no-scrollbar {
   scrollbar-width: none;
 }
