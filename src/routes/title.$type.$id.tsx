@@ -563,32 +563,32 @@ function TitlePage() {
         <div className="pointer-events-none fixed inset-0 bg-gradient-to-t from-black via-transparent to-black/40" />
         <div className="relative z-10 flex min-h-[100svh] flex-col items-start gap-8 px-5 pt-6 pb-16 lg:flex-row lg:justify-between lg:px-10 lg:pt-16">
           <div className="w-full max-w-xl">
-            <button type="button" onClick={() => navigate({ to: "/discover" })} className="text-sm text-zinc-300">← Home</button>
-            <div className="mt-4">
-              {titlesAsText ? <h1 className="text-4xl font-semibold text-white md:text-6xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={fanart.logo || detail.logo} />}
+            <button type="button" onClick={() => navigate({ to: "/discover" })} className="text-sm text-white/60">← Home</button>
+            <div className="mt-6">
+              {titlesAsText ? <h1 className="text-5xl font-semibold tracking-tight text-white md:text-7xl">{detail.name}</h1> : <TitleMark name={detail.name} logo={fanart.logo || detail.logo} className="max-h-28 md:max-h-36" />}
             </div>
-            <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-white">
+            <p className="mt-5 flex flex-wrap items-center gap-2 text-sm text-white/90">
               {detail.runtime ? <span>{detail.runtime}</span> : null}
               {detail.year ? <span>{String(detail.year).slice(0, 4)}</span> : null}
               {detail.imdbRating ? <ScoreBadge value={detail.imdbRating} label="IMDb" tone="imdb" /> : null}
               {scores.tomatoes ? <ScoreBadge value={scores.tomatoes} label="RT" tone="rt" /> : null}
               {scores.metacritic ? <ScoreBadge value={scores.metacritic} label="MC" tone="mc" /> : null}
-              {scores.trakt ? <ScoreBadge value={scores.trakt} label="Trakt" tone="trakt" /> : null}
-              {detail.guide ? <span className="rounded border border-white/40 bg-black/50 px-1.5 py-0.5 text-[11px] font-semibold">{detail.guide}</span> : null}
+              {scores.trakt ? <ScoreBadge value={scores.trakt} label="TRAKT" tone="trakt" /> : null}
+              {detail.guide ? <span className="rounded border border-white/30 px-1.5 py-0.5 text-[11px] font-semibold">{detail.guide}</span> : null}
             </p>
             {detail.genres?.length ? (
-              <div className="mt-4">
-                <p className="text-xs font-medium text-white/70">Genres</p>
+              <div className="mt-5">
+                <p className="text-[11px] font-semibold tracking-[0.18em] text-white/50">GENRES</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {detail.genres.slice(0, 6).map((genre) => (
-                    <span key={genre} className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-sm">{genre}</span>
+                    <span key={genre} className="rounded-full border border-white/20 bg-black/35 px-3 py-1 text-sm">{genre}</span>
                   ))}
                 </div>
               </div>
             ) : null}
             {(detail.people.length || detail.cast.length) ? (
               <div className="mt-4">
-                <p className="text-xs font-medium text-white/70">Cast</p>
+                <p className="text-[11px] font-semibold tracking-[0.18em] text-white/50">CAST</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {(detail.people.length ? detail.people.map((person) => person.name) : detail.cast).slice(0, 8).map((name) => (
                     <Link key={name} to="/person/$name" params={{ name }} className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-sm">{name}</Link>
@@ -598,7 +598,7 @@ function TitlePage() {
             ) : null}
             {detail.director ? (
               <div className="mt-4">
-                <p className="text-xs font-medium text-white/70">Directors</p>
+                <p className="text-[11px] font-semibold tracking-[0.18em] text-white/50">DIRECTORS</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {detail.director.split(",").slice(0, 4).map((name) => (
                     <span key={name} className="rounded-full border border-white/25 bg-black/40 px-3 py-1 text-sm">{name.trim()}</span>
@@ -736,6 +736,7 @@ function TitlePage() {
                 </button>
               ))}
             </div>
+            {playNote ? <p className="mt-3 text-sm text-amber-100">{playNote}</p> : null}
             {busy ? <p className="mt-4 text-sm text-muted">Checking addons…</p> : null}
             {!busy && streams && !streams.length ? (
               <p className="mt-4 text-sm text-muted">No playable links. Paste a stream addon in Settings.</p>
@@ -745,7 +746,7 @@ function TitlePage() {
                 <li key={group.addon} className="border-t border-line py-2">
                   <p className="text-xs font-semibold tracking-wide text-[#a050f8]">{group.addon}</p>
                   {group.hits.map((stream, index) => (
-                    <button key={`${stream.url}-${stream.infoHash || index}`} onClick={() => void unlock(stream).then((hit) => go(hit))} className="block w-full py-2 text-left">
+                    <button key={`${stream.url}-${stream.infoHash || index}`} onClick={() => { void unlock(stream).then((hit) => go(hit)).catch(() => setPlayNote("That source did not open. Try the next one.")); }} className="block w-full rounded-lg px-1 py-2 text-left hover:bg-white/5">
                       <p className="text-sm text-fg">{stream.name}</p>
                       <p className="text-xs text-faint">{stream.url.startsWith("http") ? "Play this link" : "Torrent · needs your debrid key"}</p>
                     </button>
@@ -843,11 +844,12 @@ function EpisodeThumb({ src, fallback }: { src?: string; fallback?: string }) {
 }
 
 function ScoreBadge({ value, label, tone }: { value: string; label: string; tone: "imdb" | "rt" | "mc" | "trakt" }) {
-  const toneClass = tone === "imdb" ? "bg-[#f5c518] text-black" : tone === "rt" ? "bg-[#fa320a] text-white" : tone === "mc" ? "bg-[#6c3] text-white" : "bg-[#ed1c24] text-white";
+  const toneClass =
+    tone === "imdb" ? "bg-[#f5c518] text-black" : tone === "rt" ? "bg-[#1f7a3a] text-white" : tone === "mc" ? "bg-[#2f6f4e] text-white" : "bg-[#00b34a] text-white";
   return (
-    <span className="inline-flex items-center gap-1 text-sm font-semibold text-white">
+    <span className={`inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[11px] font-black tracking-wide ${toneClass}`}>
       <span className="tabular-nums">{value}</span>
-      <span className={`rounded-[3px] px-1 py-px text-[10px] leading-none font-black tracking-wide ${toneClass}`}>{label}</span>
+      <span className="font-black">{label}</span>
     </span>
   );
 }

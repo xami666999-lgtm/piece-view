@@ -303,21 +303,24 @@ export function HeroSlide({
           onError={() => setArt("")}
         />
       ) : null}
-      <div className="absolute inset-0 bg-gradient-to-r from-black via-black/55 to-black/10" />
-      <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/20" />
-      <div className="absolute inset-x-0 bottom-0 z-[2] px-5 pb-16 md:px-12 md:pb-20">
+      <div className="absolute inset-0 bg-gradient-to-r from-black via-black/75 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black via-black/10 to-black/25" />
+      <div className="absolute inset-x-0 top-[26%] z-[2] px-5 md:top-[30%] md:px-14">
         <div className="max-w-xl text-left">
-          {kicker ? <p className="mb-2 text-xs font-semibold tracking-[0.16em] text-accent">{kicker}</p> : null}
+          {kicker ? <p className="mb-2 text-xs font-semibold tracking-[0.16em] text-white/70">{kicker}</p> : null}
           {titlesAsText ? (
-            <h1 className="text-3xl font-semibold text-white md:text-5xl">{item.name}</h1>
+            <h1 className="text-4xl font-semibold tracking-tight text-white md:text-6xl">{item.name}</h1>
           ) : (
             <TitleMark name={item.name} logo={item.logo} />
           )}
-          <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-200">
+          <p className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-white/90">
+            {item.year ? <span>{String(item.year).slice(0, 4)}</span> : null}
+            {item.year ? <span className="text-white/40">·</span> : null}
             <ImdbMark rating={item.imdbRating} />
-            <span>{[item.year, kindLabel(item.type), item.runtime, item.genres?.slice(0, 2).join(", ")].filter(Boolean).join(" · ")}</span>
+            {item.genres?.length ? <span className="text-white/40">·</span> : null}
+            {item.genres?.length ? <span>{item.genres.slice(0, 3).join(", ")}</span> : null}
           </p>
-          {item.description ? <p className="mt-3 line-clamp-2 max-w-lg text-sm leading-snug text-zinc-200">{item.description}</p> : null}
+          {item.description ? <p className="mt-3 line-clamp-3 max-w-lg text-sm leading-relaxed text-white/80">{item.description}</p> : null}
           {children}
         </div>
       </div>

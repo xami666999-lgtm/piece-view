@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Shell } from "@/components/shell";
+import { useRef } from "react";
+import { ThemeCard } from "@/components/theme-card";
 import { skins } from "@/lib/skins";
 import { usePiece, type WatchedMode } from "@/lib/store";
 
@@ -18,6 +20,7 @@ function AppearancePage() {
   const setTextScale = usePiece((s) => s.setTextScale);
   const theme = usePiece((s) => s.extra.theme);
   const setExtra = usePiece((s) => s.setExtra);
+  const kept = useRef(theme);
   const rowLook = usePiece((s) => s.extra.rowLook);
   return (
     <Shell>
@@ -26,18 +29,22 @@ function AppearancePage() {
           Settings
         </Link>
         <h1 className="mt-3 text-2xl font-semibold text-fg">Appearance</h1>
-        <p className="mt-2 text-sm text-muted">Plain is the blank start. Jellyfin names are the Skin Manager catalog. Those stylesheets were written for Jellyfin, so Piece View draws the same palettes here instead of pasting that CSS. Your own CSS below still applies on top.</p>
-        <div className="mt-4 grid gap-2">
+        <p className="mt-2 text-sm text-muted">Hover a look to preview it on this page. Click to keep it. The first row is the AIOStreams community catalog, drawn with the same colours.</p>
+        <div
+          className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2"
+          onMouseLeave={() => setExtra({ theme: kept.current })}
+        >
           {skins.map((skin) => (
-            <button key={skin.id} type="button" onClick={() => setExtra({ theme: skin.id })} className={`rounded-2xl border px-4 py-3 text-left ${theme === skin.id ? "border-white bg-white text-black" : "border-line bg-surface text-fg"}`}>
-              <span className="block text-sm font-semibold">{skin.name}</span>
-              <span className={`mt-1 block text-xs ${theme === skin.id ? "text-black/70" : "text-muted"}`}>{skin.group}. {skin.note}</span>
-              <span className="mt-2 flex gap-1" aria-hidden="true">
-                <i className="h-3 w-3 rounded-full border border-black/10" style={{ background: skin.ink.bg }} />
-                <i className="h-3 w-3 rounded-full border border-black/10" style={{ background: skin.ink.surface }} />
-                <i className="h-3 w-3 rounded-full border border-black/10" style={{ background: skin.ink.accent }} />
-              </span>
-            </button>
+            <ThemeCard
+              key={skin.id}
+              skin={skin}
+              active={theme === skin.id}
+              onPreview={(id) => setExtra({ theme: id })}
+              onChoose={(id) => {
+                kept.current = id;
+                setExtra({ theme: id });
+              }}
+            />
           ))}
         </div>
         <label className="mt-4 block text-sm text-muted">

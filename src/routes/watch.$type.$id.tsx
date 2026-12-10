@@ -302,10 +302,11 @@ function WatchPage() {
     };
     const origin = safeOrigin(url);
     const bag = headers && Object.keys(headers).length ? headers : origin ? { Referer: origin } : undefined;
-    void desktop()?.mediaHeaders?.([
+    const ready = desktop()?.mediaHeaders?.([
       { url, headers: bag },
       ...(payload.alts || []).filter((item) => item.headers).map((item) => ({ url: item.url, headers: item.headers })),
-    ]).finally(() => {
+    ]);
+    void Promise.resolve(ready).finally(() => {
       if (dead) return;
       if (url.includes(".m3u8") && video.canPlayType("application/vnd.apple.mpegurl") === "") {
         void import("hls.js").then(({ default: Hls }) => {
@@ -343,6 +344,9 @@ function WatchPage() {
         });
       } else {
         video.addEventListener("loadedmetadata", start, { once: true });
+        video.addEventListener("error", () => {
+          if (!dead) failOver();
+        }, { once: true });
         video.src = url;
         if (video.readyState >= 1) start();
       }
@@ -500,7 +504,7 @@ function WatchPage() {
   function openInMpv(mode: "mpv" | "svp") {
     if (!payload) return;
     const saved = usePiece.getState().extra;
-    void desktop()?.playExternal?.({
+    const handoff = desktop()?.playExternal?.({
       url: payload.url,
       name: payload.name,
       position: videoRef.current?.currentTime || 0,
@@ -509,7 +513,8 @@ function WatchPage() {
       dolby: saved.preferDv,
       smooth: mode === "svp" || saved.motion !== "off",
       mpvPath: saved.mpvPath,
-    }).then((result) => setFailNote(result?.note || "MPV opens from the Windows app.")).catch(() => setFailNote("MPV opens from the Windows app. It is not bundled."));
+    });
+    void Promise.resolve(handoff).then((result) => setFailNote(result?.note || "MPV opens from the Windows app.")).catch(() => setFailNote("MPV opens from the Windows app. It is not bundled."));
   }
 
   function castNow() {

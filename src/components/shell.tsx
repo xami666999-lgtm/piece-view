@@ -298,11 +298,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <Power size={18} />
         </button>
       </aside>
-      <header className={`pv-chrome fixed inset-x-0 top-0 z-20 flex h-14 items-center gap-3 px-3 md:left-20 md:px-5 ${watching || path === "/search" ? "hidden" : ""} ${path === "/discover" ? "border-transparent bg-gradient-to-b from-black/70 to-transparent" : "border-b border-white/5 bg-bg/80 backdrop-blur"}`}>
+      <header className={`pv-chrome fixed inset-x-0 top-0 z-20 flex h-14 items-center gap-3 px-3 md:left-20 md:px-5 ${watching || path === "/search" ? "hidden" : ""} ${path === "/discover" ? "pointer-events-none border-transparent bg-transparent" : "border-b border-white/5 bg-bg/80 backdrop-blur"}`}>
         <Link to="/discover" aria-label="Piece View" className="grid h-9 w-9 shrink-0 place-items-center md:hidden">
           <img src="/app-icon.png" alt="" className="h-8 w-8 rounded-lg object-cover" />
         </Link>
-        {path === "/search" ? null : (
+        {path === "/search" || path === "/discover" ? null : (
         <form
           className="flex min-w-0 flex-1 items-center md:max-w-xl"
           onSubmit={(event) => {
@@ -352,7 +352,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
             setDraftPic(current?.avatar || "");
             setProfileOpen(true);
           }}
-          className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-white/15 text-xs text-white"
+          className={`pointer-events-auto ml-auto grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-white/15 text-xs text-white ${path === "/discover" ? "" : "ml-0"}`}
         >
           <Avatar profile={activeWatcher || profile} />
         </button>

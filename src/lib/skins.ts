@@ -32,9 +32,63 @@ function mixLine(bg: string) {
   return bg === "#f6f3ee" ? "#e4ddd2" : "#2a2a2a";
 }
 
-/** Palettes drawn for Piece View. The Jellyfin files target another app, so they are not imported. */
+/** Palettes drawn for Piece View. Community CSS targets another app, so each look is painted here and previewed before you keep it. */
 export const skins = [
   { id: "blank", name: "Plain", group: "Start", note: "Black page and the system font.", ink: ink("#f4f4f5", "#000000", "#0a0a0a") },
+  {
+    id: "htpc",
+    name: "HTPC Style",
+    group: "AIOStreams community",
+    note: "Glass panels and a calm couch layout. By SLOKKER.",
+    author: "SLOKKER",
+    shot: "/themes/htpc.webp",
+    ink: ink("#ffffff", "#070707", "#121217", "#e4e4ea", "#9a9aa3", "#6e6e78"),
+  },
+  {
+    id: "notflix",
+    name: "Notflix",
+    group: "AIOStreams community",
+    note: "Rounded hero, glowing cards, a red accent.",
+    author: "Community",
+    shot: "/themes/notflix.webp",
+    ink: ink("#e50914", "#141414", "#181818", "#ffffff", "#b3b3b3", "#808080"),
+  },
+  {
+    id: "cinemaui",
+    name: "Cinema UI",
+    group: "AIOStreams community",
+    note: "Mint highlights on a deep cinema page.",
+    author: "Prokyro",
+    shot: "/themes/cinemaui.webp",
+    ink: ink("#86e3cf", "#0b1014", "#111a20", "#edf4f4", "#9eafb6", "#6d7c84"),
+  },
+  {
+    id: "netflixaio",
+    name: "Netflix",
+    group: "AIOStreams community",
+    note: "Netflix red on #141414, clean player chrome.",
+    author: "danielsdian",
+    shot: "/themes/netflix.webp",
+    ink: ink("#e50914", "#141414", "#232323", "#ffffff", "#e5e5e5", "#a3a3a3"),
+  },
+  {
+    id: "youtube",
+    name: "YouTube Player",
+    group: "AIOStreams community",
+    note: "Dark player chrome with a red accent.",
+    author: "Community",
+    shot: "/themes/youtube.webp",
+    ink: ink("#ff0033", "#0f0f0f", "#212121", "#f1f1f1", "#aaaaaa", "#717171"),
+  },
+  {
+    id: "goldgrey",
+    name: "Gold & Grey",
+    group: "AIOStreams community",
+    note: "Gold marks on a grey page.",
+    author: "Community",
+    shot: "/themes/gold.webp",
+    ink: ink("#d4b483", "#141414", "#242424", "#f3f3f3", "#b5b5b5", "#7a7a7a"),
+  },
   { id: "piece", name: "Piece", group: "Piece View", note: "Black, with a purple accent.", ink: ink("#a050f8", "#000000", "#141414") },
   { id: "oled", name: "OLED black", group: "Community looks", note: "Pure black, for a dark room.", ink: ink("#ffffff", "#000000", "#000000", "#f4f4f5", "#a1a1aa", "#52525b") },
   { id: "cinema", name: "Cinema", group: "Community looks", note: "Warm black and a soft gold accent.", ink: ink("#e8d5b5", "#070605", "#14110e", "#f6f1e7", "#c4b8a4", "#8a7d6b") },
@@ -71,3 +125,7 @@ export const skins = [
 ] as const;
 
 export type SkinId = (typeof skins)[number]["id"];
+
+export function skinById(id: string) {
+  return skins.find((skin) => skin.id === id) || skins[0];
+}

@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { readManifest } from "@/lib/media.functions";
 import { skins } from "@/lib/skins";
+import { ThemeCard } from "@/components/theme-card";
 import { stremioLogin } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 
@@ -179,13 +180,10 @@ export function SetupWizard() {
         {step === "Theme" ? (
           <section className="py-12">
             <h1 className="text-3xl font-medium tracking-tight">Pick a look</h1>
-            <p className="mt-3 text-sm leading-relaxed text-zinc-400">Plain is blank. The rest are Jellyfin skin names and community color looks. They recolor this app. AIOStreams CSS is written for a different app, so these are the same palettes, drawn here.</p>
-            <div className="mt-5 grid max-h-[50vh] gap-2 overflow-y-auto pr-1">
+            <p className="mt-3 text-sm leading-relaxed text-zinc-400">Hover a card to preview it. Click one, then continue. The pictures are the AIOStreams community themes, using the same colours here.</p>
+            <div className="mt-5 grid max-h-[52vh] grid-cols-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2">
               {skins.map((skin) => (
-                <button key={skin.id} type="button" onClick={() => setExtra({ theme: skin.id })} className={`rounded-2xl border px-4 py-3 text-left ${theme === skin.id ? "border-white bg-white text-black" : "border-white/15 bg-white/5"}`}>
-                  <span className="block text-sm font-semibold">{skin.name}</span>
-                  <span className={`mt-1 block text-xs ${theme === skin.id ? "text-black/70" : "text-zinc-400"}`}>{skin.group} · {skin.note}</span>
-                </button>
+                <ThemeCard key={skin.id} skin={skin} active={theme === skin.id} onPreview={(id) => setExtra({ theme: id })} onChoose={(id) => setExtra({ theme: id })} />
               ))}
             </div>
             <button type="button" onClick={() => setStep("Xperience")} className="mt-4 h-12 rounded-full bg-white px-6 text-sm font-semibold text-black">Use this look</button>

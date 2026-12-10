@@ -300,13 +300,13 @@ function Home() {
   return (
     <Shell>
       <main className="pb-24 md:pb-10">
-        <section className={`hero relative overflow-hidden bg-[#111] ${heroCard ? "mx-3 mt-3 rounded-2xl md:mx-8" : ""}`} style={{ height: heroCard ? "62vh" : "78vh", minHeight: "28rem" }}>
+        <section className={`hero relative overflow-hidden bg-[#070707] ${heroCard ? "mx-3 mt-3 rounded-[1.6rem] md:mx-6" : ""}`} style={{ height: heroCard ? "68vh" : "82vh", minHeight: "32rem" }}>
           {shown ? (
-            <HeroSlide item={shown} active kicker={shown.type === "movie" ? "POPULAR - MOVIE" : shown.type === "anime" ? "POPULAR - ANIME" : "POPULAR - SERIES"}>
-              <div className="mt-4 flex items-center gap-2">
+            <HeroSlide item={shown} active>
+              <div className="mt-5 flex items-center gap-2">
                 <button
                   type="button"
-                  className="inline-flex h-11 items-center gap-2 rounded-md bg-white px-5 text-sm font-semibold text-black"
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-white px-5 text-sm font-semibold text-black"
                   onClick={() => {
                     sessionStorage.setItem("pv:card", JSON.stringify(shown));
                     sessionStorage.setItem("pv:autoplay", `${shown.type}:${shown.id}`);
@@ -320,7 +320,7 @@ function Home() {
                   to="/title/$type/$id"
                   params={{ type: shown.type, id: shown.id }}
                   onClick={() => sessionStorage.setItem("pv:card", JSON.stringify(shown))}
-                  className="inline-flex h-11 items-center gap-2 rounded-md bg-white/20 px-5 text-sm font-semibold text-white"
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-white/15 px-5 text-sm font-semibold text-white backdrop-blur"
                 >
                   More info
                 </Link>
@@ -343,7 +343,7 @@ function Home() {
           </div>
         </section>
 
-        <div className="relative z-10">
+        <div className="relative z-10 -mt-28">
         {watching.some((item) => item.type === "movie") ? (
           <section className="relative z-10 mt-6">
             <h2 className="px-4 text-[1.35rem] font-semibold tracking-tight text-white md:px-8">Continue Watching — Movies</h2>
