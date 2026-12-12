@@ -85,7 +85,14 @@ function WatchPage() {
   const scrobbled = useRef("");
   const bytesAt = useRef({ t: 0, n: 0 });
   const [audios, setAudios] = useState<{ index: number; label: string }[]>([]);
-  const hlsRef = useRef<{ audioTrack: number; audioTracks?: { name?: string; lang?: string }[] } | null>(null);
+  const [audioOn, setAudioOn] = useState(-1);
+  const [subOn, setSubOn] = useState("");
+  const [embeddedSubs, setEmbeddedSubs] = useState<{ index: number; label: string }[]>([]);
+  const hlsRef = useRef<{ destroy: () => void; audioTrack: number; subtitleTrack: number; audioTracks?: { name?: string; lang?: string }[]; subtitleTracks?: { name?: string; lang?: string }[] } | null>(null);
+  const scrubRef = useRef<{ time: number; x: number } | null>(null);
+  const seekHold = useRef(false);
+  const audioPicked = useRef(false);
+  const embedOn = useRef(false);
   const [hover, setHover] = useState<{ time: number; x: number } | null>(null);
   const [played, setPlayed] = useState(0);
   const [showSkip, setShowSkip] = useState(false);
@@ -270,34 +277,38 @@ function WatchPage() {
     const video = videoRef.current;
     if (!video) return;
     let dead = false;
-    let hls: { destroy: () => void; audioTrack: number; audioTracks?: { name?: string; lang?: string }[] } | null = null;
+    let hls: { destroy: () => void; audioTrack: number; subtitleTrack: number; audioTracks?: { name?: string; lang?: string }[]; subtitleTracks?: { name?: string; lang?: string }[] } | null = null;
     const url = payload.url;
     const headers = payload.headers;
     let began = false;
+    let placed = false;
+    let opened = false;
+    let resumeAt = 0;
+    seekHold.current = false;
+    audioPicked.current = false;
+    const place = () => {
+      if (!opened || placed || seekHold.current) return;
+      if (!(resumeAt > 8)) {
+        placed = true;
+        return;
+      }
+      if (!Number.isFinite(video.duration) || video.duration < 1) return;
+      const cap = Math.min(resumeAt, Math.max(0, video.duration - 3));
+      if (cap > 1) video.currentTime = cap;
+      placed = true;
+    };
     const start = () => {
       if (began || dead) return;
       began = true;
+      opened = true;
       const prior = usePiece.getState().progress.find((p) => p.id === payload.id && p.type === payload.type);
       const movie = payload.type === "movie" && payload.episode == null;
       const sameSpot = movie || ((prior?.episode || 0) === (payload.episode || 0) && (prior?.season || 0) === (payload.season || 0));
       const hinted = Number(payload.resume || 0);
-      const resume = hinted > 8 ? hinted : prior && sameSpot && prior.position > 8 ? prior.position : 0;
-      const place = () => {
-        if (!(resume > 8) || !Number.isFinite(video.duration) && video.readyState < 1) return;
-        const end = Number.isFinite(video.duration) && video.duration > 5 ? video.duration - 3 : resume + 1;
-        const cap = Math.min(resume, Math.max(0, end));
-        if (cap > 1 && Math.abs(video.currentTime - cap) > 1.5) video.currentTime = cap;
-      };
+      resumeAt = hinted > 8 ? hinted : prior && sameSpot && prior.position > 8 ? prior.position : 0;
       place();
-      video.addEventListener("loadedmetadata", place);
-      video.addEventListener("loadeddata", place);
-      video.addEventListener("canplay", place);
-      const once = () => {
-        if (resume > 8 && video.currentTime < 2) video.currentTime = resume;
-        video.removeEventListener("playing", once);
-      };
-      video.addEventListener("playing", once);
       readNativeAudio(video);
+      readEmbedded(video);
       void video.play().catch(() => undefined);
     };
     const origin = safeOrigin(url);
@@ -327,11 +338,23 @@ function WatchPage() {
             });
             instance.loadSource(url);
             instance.attachMedia(video);
-            instance.on(Hls.Events.MANIFEST_PARSED, () => {
+            const publishAudio = () => {
               const tracks = instance.audioTracks || [];
               setAudios(tracks.map((track, index) => ({ index, label: track.name || track.lang || `Audio ${index + 1}` })));
+              if (typeof instance.audioTrack === "number" && instance.audioTrack >= 0) setAudioOn(instance.audioTrack);
+            };
+            const publishSubs = () => {
+              const tracks = instance.subtitleTracks || [];
+              if (!tracks.length) return;
+              setEmbeddedSubs(tracks.map((track, index) => ({ index, label: track.name || track.lang || `Subtitles ${index + 1}` })));
+            };
+            instance.on(Hls.Events.MANIFEST_PARSED, () => {
+              publishAudio();
+              publishSubs();
               start();
             });
+            instance.on(Hls.Events.AUDIO_TRACKS_UPDATED, publishAudio);
+            instance.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, publishSubs);
             instance.on(Hls.Events.ERROR, (_event, data) => {
               if (data?.fatal) failOver();
             });
@@ -344,6 +367,7 @@ function WatchPage() {
         });
       } else {
         video.addEventListener("loadedmetadata", start, { once: true });
+        video.addEventListener("loadedmetadata", place);
         video.addEventListener("error", () => {
           if (!dead) failOver();
         }, { once: true });
@@ -351,11 +375,18 @@ function WatchPage() {
         if (video.readyState >= 1) start();
       }
     });
+    video.addEventListener("loadedmetadata", place);
+    video.addEventListener("durationchange", place);
     return () => {
       dead = true;
+      video.removeEventListener("loadedmetadata", place);
+      video.removeEventListener("durationchange", place);
+      video.removeEventListener("loadedmetadata", start);
       hls?.destroy();
       hlsRef.current = null;
       setAudios([]);
+      setAudioOn(-1);
+      setEmbeddedSubs([]);
     };
   }, [payload?.url]);
 
@@ -468,8 +499,14 @@ function WatchPage() {
         if (video.paused) void video.play();
         else video.pause();
       }
-      if (msg.cmd === "seek" && typeof msg.time === "number") video.currentTime = msg.time;
-      if (msg.cmd === "skip") video.currentTime = payload.intro?.end || usePiece.getState().introSkip;
+      if (msg.cmd === "seek" && typeof msg.time === "number") {
+        seekHold.current = true;
+        video.currentTime = msg.time;
+      }
+      if (msg.cmd === "skip") {
+        seekHold.current = true;
+        video.currentTime = payload.intro?.end || usePiece.getState().introSkip;
+      }
     };
     const id = window.setInterval(() => {
       const video = videoRef.current;
@@ -489,13 +526,38 @@ function WatchPage() {
   }, [payload]);
 
   async function loadCues(url: string, slot: 1 | 2) {
-    if (slot === 1) rememberSub(id, url);
+    if (slot === 1) {
+      rememberSub(id, url);
+      setSubOn(url);
+      embedOn.current = false;
+      const hls = hlsRef.current;
+      if (hls) hls.subtitleTrack = -1;
+      const video = videoRef.current;
+      if (video?.textTracks) {
+        for (let i = 0; i < video.textTracks.length; i += 1) video.textTracks[i].mode = "disabled";
+      }
+    }
     try {
-      const opened = await openSubtitle({ data: { url, episode: payload?.episode, season: payload?.season } });
-      const parsed = parseVtt(opened.text);
+      let text = "";
+      try {
+        const opened = await openSubtitle({ data: { url, episode: payload?.episode, season: payload?.season } });
+        text = opened.text;
+      } catch {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("That subtitle file did not download.");
+        text = await res.text();
+      }
+      const parsed = parseVtt(text);
+      if (!parsed.length) {
+        setFailNote("That subtitle file had no lines.");
+        return;
+      }
       if (slot === 1) setCues(parsed);
       else setCues2(parsed);
-    } catch {
+      setFailNote(slot === 1 ? `Subtitles on · ${parsed.length} lines` : "Second subtitle on.");
+      setPanel(null);
+    } catch (err) {
+      setFailNote(err instanceof Error ? err.message : "That subtitle did not open.");
       if (slot === 1) setCues([]);
       else setCues2([]);
     }
@@ -646,21 +708,81 @@ function WatchPage() {
     }
   }
 
-  function pickAudio(index: number) {
+  function applyAudio(index: number, user: boolean) {
+    if (user) audioPicked.current = true;
+    setAudioOn(index);
     const hls = hlsRef.current;
-    if (hls?.audioTracks && index < hls.audioTracks.length) {
+    if (hls?.audioTracks && index >= 0 && index < hls.audioTracks.length) {
       hls.audioTrack = index;
       return;
     }
     const list = (videoRef.current as (HTMLVideoElement & { audioTracks?: { length: number; [n: number]: { enabled: boolean } } }) | null)?.audioTracks;
-    if (!list) return;
+    if (!list || index < 0 || index >= list.length) return;
     for (let i = 0; i < list.length; i += 1) list[i].enabled = i === index;
   }
 
   function readNativeAudio(video: HTMLVideoElement) {
-    const list = (video as HTMLVideoElement & { audioTracks?: { length: number; [n: number]: { label?: string; language?: string } } }).audioTracks;
-    if (!list || list.length < 2) return;
-    setAudios(Array.from({ length: list.length }, (_, index) => ({ index, label: list[index]?.label || list[index]?.language || `Audio ${index + 1}` })));
+    const list = (video as HTMLVideoElement & { audioTracks?: { length: number; [n: number]: { label?: string; language?: string; enabled?: boolean } } }).audioTracks;
+    if (!list || list.length < 1) return;
+    const rows = Array.from({ length: list.length }, (_, index) => ({ index, label: list[index]?.label || list[index]?.language || `Audio ${index + 1}` }));
+    setAudios(rows);
+    const on = rows.findIndex((_, index) => list[index]?.enabled !== false);
+    if (on >= 0) setAudioOn(on);
+  }
+
+  function readEmbedded(video: HTMLVideoElement) {
+    const list = video.textTracks;
+    if (!list?.length) return;
+    const rows: { index: number; label: string }[] = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const track = list[i];
+      if (!track || track.kind === "metadata") continue;
+      rows.push({ index: i, label: track.label || track.language || `Subtitles ${i + 1}` });
+    }
+    if (rows.length) setEmbeddedSubs(rows);
+  }
+
+  function pickEmbedded(index: number) {
+    const video = videoRef.current;
+    const hls = hlsRef.current;
+    embedOn.current = true;
+    setSubOn(`embed:${index}`);
+    setCues([]);
+    if (hls && index >= 0) hls.subtitleTrack = index;
+    if (!video?.textTracks) return;
+    for (let i = 0; i < video.textTracks.length; i += 1) {
+      const track = video.textTracks[i];
+      if (!track) continue;
+      track.mode = i === index ? "hidden" : "disabled";
+      if (i === index) {
+        track.oncuechange = () => {
+          const active = track.activeCues;
+          const text = active?.length ? Array.from(active).map((cue) => ("text" in cue ? String(cue.text) : "")).filter(Boolean).join("\n") : "";
+          setLine(text);
+        };
+      }
+    }
+    setFailNote("Subtitles on.");
+    setPanel(null);
+  }
+
+  function subsOff() {
+    embedOn.current = false;
+    setCues([]);
+    setCues2([]);
+    setLine("");
+    setLine2("");
+    setSubOn("");
+    const hls = hlsRef.current;
+    if (hls) hls.subtitleTrack = -1;
+    const video = videoRef.current;
+    if (video?.textTracks) {
+      for (let i = 0; i < video.textTracks.length; i += 1) {
+        const track = video.textTracks[i];
+        if (track) track.mode = "disabled";
+      }
+    }
+    setPanel(null);
   }
 
   async function translateNow() {
@@ -750,9 +872,11 @@ function WatchPage() {
     const video = videoRef.current;
     if (!video || !payload) return;
     const t = video.currentTime - style.delay;
-    const cue = cues.find((c) => t >= c.start && t <= c.end);
+    if (!embedOn.current) {
+      const cue = cues.find((c) => t >= c.start && t <= c.end);
+      setLine(cue?.text || "");
+    }
     const second = cues2.find((c) => t >= c.start && t <= c.end);
-    setLine(cue?.text || "");
     setLine2(second?.text || "");
     setPlayed(video.duration ? (video.currentTime / video.duration) * 100 : 0);
     setNow(video.currentTime || 0);
@@ -877,19 +1001,31 @@ function WatchPage() {
     });
   }
 
+  function seekTo(seconds: number) {
+    const video = videoRef.current;
+    if (!video || !Number.isFinite(seconds)) return;
+    seekHold.current = true;
+    const end = Number.isFinite(video.duration) && video.duration > 1 ? Math.max(0, video.duration - 0.25) : seconds;
+    video.currentTime = Math.max(0, Math.min(end, seconds));
+    pushParty();
+  }
+
   function skipIntro() {
     const video = videoRef.current;
     if (!video || !payload) return;
-    video.currentTime = payload.intro ? payload.intro.end : introSkip;
-    pushParty();
+    const marker = payload.intro;
+    let target = marker && marker.end > marker.start ? marker.end : introSkip;
+    if (video.duration && target > video.duration * 2 && target > 1000) target = target / 1000;
+    if (video.duration && target >= video.duration - 1) target = Math.min(introSkip > 8 ? introSkip : 85, Math.max(10, video.duration * 0.12));
+    seekTo(target);
+    setShowSkip(false);
   }
 
   function skipCredits() {
     const video = videoRef.current;
     if (!video || !payload?.outro) return;
-    video.currentTime = payload.outro.end;
+    seekTo(payload.outro.end);
     setShowCredits(false);
-    pushParty();
   }
 
   async function failOver() {
@@ -918,9 +1054,7 @@ function WatchPage() {
   function skipBy(delta: number) {
     const video = videoRef.current;
     if (!video) return;
-    const end = Number.isFinite(video.duration) ? video.duration : video.currentTime + delta;
-    video.currentTime = Math.max(0, Math.min(end, video.currentTime + delta));
-    pushParty();
+    seekTo(video.currentTime + delta);
   }
 
   function tune(mode: "normal" | "dialogue" | "night") {
@@ -1064,7 +1198,9 @@ function WatchPage() {
     const rect = bar.getBoundingClientRect();
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     const time = ratio * video.duration;
-    setHover({ time, x: ratio * 100 });
+    const next = { time, x: ratio * 100 };
+    scrubRef.current = next;
+    setHover(next);
     const preview = previewRef.current;
     if (preview && payload && !payload.url.includes(".m3u8") && preview.readyState >= 1) {
       const stamp = Math.round(time);
@@ -1101,7 +1237,7 @@ function WatchPage() {
         skipBy(usePiece.getState().skipSeconds);
       } else if (/^[0-9]$/.test(event.key) && Number.isFinite(video.duration)) {
         event.preventDefault();
-        video.currentTime = (Number(event.key) / 10) * video.duration;
+        seekTo((Number(event.key) / 10) * video.duration);
         pushParty();
       } else if (event.code === "Space" || event.key === " ") {
         event.preventDefault();
@@ -1154,9 +1290,10 @@ function WatchPage() {
   }, [extra.mono, extra.audioOffset, volume]);
 
   useEffect(() => {
+    if (audioPicked.current && !extra.preferAd && !extra.hideCommentary) return;
     const labels = audios.map((row) => row.label);
     const index = pickAudioIndex(labels, extra.preferAd, extra.hideCommentary);
-    if (index >= 0) pickAudio(index);
+    if (index >= 0) applyAudio(index, false);
   }, [audios, extra.preferAd, extra.hideCommentary]);
 
   useEffect(() => {
@@ -1250,7 +1387,7 @@ function WatchPage() {
         ) : (
           <div>
             <div
-              className="fixed inset-0 z-40 bg-black"
+              className="pv-player fixed inset-0 z-40 bg-black"
               onMouseMove={poke}
               onClick={(event) => {
                 const target = event.target as HTMLElement;
@@ -1370,10 +1507,10 @@ function WatchPage() {
                   onPointerMove={(e) => onScrub(e.clientX, e.currentTarget)}
                   onPointerLeave={() => setHover(null)}
                   onPointerUp={(e) => {
-                    const video = videoRef.current;
-                    if (video && hover != null) video.currentTime = hover.time;
+                    const stamp = scrubRef.current;
+                    if (stamp) seekTo(stamp.time);
+                    scrubRef.current = null;
                     setHover(null);
-                    pushParty();
                     e.currentTarget.releasePointerCapture?.(e.pointerId);
                   }}
                 >
@@ -1404,6 +1541,9 @@ function WatchPage() {
                   </button>
                   <button type="button" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => skipBy(skipSeconds)} className="grid h-10 w-10 place-items-center text-white">
                     <RotateCw size={18} />
+                  </button>
+                  <button type="button" aria-label="Skip intro" title="Skip intro" onClick={skipIntro} className="h-10 px-2 text-xs font-semibold text-white">
+                    Skip
                   </button>
                   <label className="hidden items-center gap-1 text-white sm:flex">
                     <Volume2 size={16} />
@@ -1492,7 +1632,7 @@ function WatchPage() {
                 {payload.chapters?.length ? (
                   <div className="no-scrollbar mt-2 flex gap-2 overflow-x-auto">
                     {payload.chapters.map((chapter) => (
-                      <button key={`${chapter.start}-${chapter.title}`} type="button" onClick={() => { if (videoRef.current) videoRef.current.currentTime = chapter.start; }} className="h-8 shrink-0 rounded-md bg-white/15 px-3 text-xs text-white">
+                      <button key={`${chapter.start}-${chapter.title}`} type="button" onClick={() => seekTo(chapter.start)} className="h-8 shrink-0 rounded-md bg-white/15 px-3 text-xs text-white">
                         {chapter.title}
                       </button>
                     ))}
@@ -1503,18 +1643,19 @@ function WatchPage() {
             {panel === "subs" ? (
               <div className="fixed inset-x-4 bottom-36 z-50 max-h-80 overflow-auto rounded-xl border border-white/10 bg-black/95 p-3 md:inset-x-auto md:right-6 md:w-80">
                 <p className="px-1 text-xs font-semibold tracking-wide text-[#a050f8]">AUDIO</p>
-                {audios.length > 1 ? (
+                {audios.length ? (
                   <div className="mt-2 flex flex-col">
                     {audios.map((track) => (
-                      <button key={track.index} type="button" onClick={() => pickAudio(track.index)} className="border-t border-white/10 py-2 text-left text-sm text-white">
-                        {track.label}
+                      <button key={track.index} type="button" onClick={() => applyAudio(track.index, true)} className={`border-t border-white/10 py-2 text-left text-sm ${audioOn === track.index ? "text-[#a050f8]" : "text-white"}`}>
+                        {audioOn === track.index ? "● " : ""}{track.label}
                       </button>
                     ))}
                   </div>
                 ) : (
-                  <p className="mt-1 text-xs text-zinc-400">This file has one audio track, or the browser cannot list them.</p>
+                  <p className="mt-1 text-xs text-zinc-400">This file has one audio track, or the browser cannot list them yet. If the stream is HLS, the languages show up once the playlist loads.</p>
                 )}
                 <p className="mt-3 px-1 text-xs font-semibold tracking-wide text-[#a050f8]">SUBTITLES</p>
+                <button type="button" onClick={subsOff} className={`mt-2 w-full rounded-md px-3 py-2 text-left text-sm ${subOn ? "bg-white/10 text-white" : "bg-white text-black"}`}>Off</button>
                 <label className="mt-2 block cursor-pointer rounded-md bg-white/10 px-3 py-2 text-sm text-white">
                   Import SRT, VTT, or ASS
                   <input
@@ -1532,20 +1673,30 @@ function WatchPage() {
                           return;
                         }
                         setCues(parsed);
+                        embedOn.current = false;
+                        setSubOn("file");
+                        setFailNote(`Subtitles on · ${parsed.length} lines`);
                         setPanel(null);
                       });
                     }}
                   />
                 </label>
                 <ul className="mt-2">
+                  {embeddedSubs.map((track) => (
+                    <li key={`embed-${track.index}`}>
+                      <button type="button" onClick={() => pickEmbedded(track.index)} className={`w-full border-t border-white/10 px-2 py-3 text-left text-sm ${subOn === `embed:${track.index}` ? "text-[#a050f8]" : "text-white"}`}>
+                        {subOn === `embed:${track.index}` ? "● " : ""}In the file · {track.label}
+                      </button>
+                    </li>
+                  ))}
                   {subs.length ? subs.map((sub) => (
                     <li key={sub.url}>
                       <span className="flex gap-2">
-                        <button onClick={() => void loadCues(sub.url, 1)} className="flex-1 border-t border-white/10 px-2 py-3 text-left text-sm text-white">{sub.label}</button>
-                        <button onClick={() => void loadCues(sub.url, 2)} className="border-t border-white/10 px-3 text-xs text-zinc-400">2</button>
+                        <button type="button" onClick={() => void loadCues(sub.url, 1)} className={`flex-1 border-t border-white/10 px-2 py-3 text-left text-sm ${subOn === sub.url ? "text-[#a050f8]" : "text-white"}`}>{subOn === sub.url ? "● " : ""}{sub.label}</button>
+                        <button type="button" onClick={() => void loadCues(sub.url, 2)} className="border-t border-white/10 px-3 text-xs text-zinc-400">2</button>
                       </span>
                     </li>
-                  )) : <li className="px-1 py-2 text-sm text-zinc-400">No addon subtitles for this title. Import a file, or pick a language above.</li>}
+                  )) : embeddedSubs.length ? null : <li className="px-1 py-2 text-sm text-zinc-400">No addon subtitles for this title. Import a file, or pick a language above.</li>}
                 </ul>
               </div>
             ) : null}

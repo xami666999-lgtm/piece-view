@@ -334,14 +334,70 @@ html[data-skin="scandi"] .pv-chrome { background: #f6f3ee !important; color: #1c
 }
 
 .dock {
-  background: #141414;
+  background: var(--color-surface);
   border: 1px solid var(--color-line);
 }
 
 .sheet {
-  background: #161616;
+  background: var(--color-surface);
   border: 1px solid var(--color-line);
 }
+
+html[data-skin] .bg-black:not(video) { background-color: var(--color-bg) !important; }
+html[data-skin] .bg-\[\#070707\],
+html[data-skin] .bg-\[\#000\],
+html[data-skin] .bg-\[\#090909\] { background-color: var(--color-bg) !important; }
+html[data-skin] .bg-\[\#141414\],
+html[data-skin] .bg-\[\#1c1c1c\],
+html[data-skin] .bg-zinc-900,
+html[data-skin] .bg-zinc-950 { background-color: var(--color-surface) !important; color: var(--color-fg); }
+html[data-skin] .bg-black\/45,
+html[data-skin] .bg-black\/70,
+html[data-skin] .bg-black\/80,
+html[data-skin] .bg-black\/85,
+html[data-skin] .bg-black\/90,
+html[data-skin] .bg-black\/95 { background-color: color-mix(in srgb, var(--color-surface) 92%, transparent) !important; }
+html[data-skin] .text-white { color: var(--color-fg) !important; }
+html[data-skin] .text-white\/80,
+html[data-skin] .text-white\/90 { color: color-mix(in srgb, var(--color-fg) 86%, transparent) !important; }
+html[data-skin] .text-zinc-300,
+html[data-skin] .text-zinc-400,
+html[data-skin] .text-zinc-500 { color: var(--color-muted) !important; }
+html[data-skin] .border-white\/10,
+html[data-skin] .border-white\/15,
+html[data-skin] .border-white\/20 { border-color: var(--color-line) !important; }
+html[data-skin] .bg-white { background-color: var(--color-accent) !important; color: var(--pv-on-accent) !important; }
+html[data-skin] .bg-white\/10,
+html[data-skin] .bg-white\/15 { background-color: color-mix(in srgb, var(--color-fg) 14%, transparent) !important; }
+html[data-skin] .bg-accent,
+html[data-skin] .bg-\[\#a050f8\] { background-color: var(--color-accent) !important; color: var(--pv-on-accent) !important; }
+html[data-skin] .text-\[\#a050f8\] { color: var(--color-accent) !important; }
+html[data-skin] .accent-\[\#a050f8\] { accent-color: var(--color-accent) !important; }
+html[data-skin] video,
+html[data-skin] canvas { background-color: #000 !important; }
+html[data-skin] .pv-player.bg-black,
+html[data-skin] .pv-player .bg-black,
+html[data-skin] .pv-player .bg-black\/70,
+html[data-skin] .pv-player .bg-black\/80,
+html[data-skin] .pv-player .bg-black\/85,
+html[data-skin] .pv-player .bg-black\/90,
+html[data-skin] .pv-player .bg-black\/95 { background-color: #000 !important; }
+html[data-skin] .pv-player .text-white,
+html[data-skin] .pv-player .text-white\/80,
+html[data-skin] .pv-player .text-white\/90 { color: #fff !important; }
+html[data-skin] .pv-player .text-zinc-300,
+html[data-skin] .pv-player .text-zinc-400,
+html[data-skin] .pv-player .text-zinc-500 { color: #a1a1aa !important; }
+html[data-skin] .pv-player .bg-white { background-color: #fff !important; color: #000 !important; }
+html[data-skin] .pv-player .bg-zinc-900 { background-color: #18181b !important; color: #fff; }
+html[data-skin="notflix"] .poster,
+html[data-skin="netflixaio"] .poster { border-radius: 0.2rem; }
+html[data-skin="htpc"] .poster,
+html[data-skin="cinemaui"] .poster,
+html[data-skin="glass"] .poster { border-radius: 0.9rem; }
+html[data-skin="htpc"] .pv-chrome,
+html[data-skin="glass"] .pv-chrome,
+html[data-skin="blur"] .pv-chrome { backdrop-filter: blur(18px); }
 
 .hero-short {
   height: 36svh;

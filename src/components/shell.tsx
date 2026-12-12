@@ -72,6 +72,16 @@ function addonLink(text: string) {
   return "";
 }
 
+function onAccent(hex: string) {
+  const n = hex.replace("#", "");
+  if (n.length < 6) return "#111111";
+  const r = Number.parseInt(n.slice(0, 2), 16);
+  const g = Number.parseInt(n.slice(2, 4), 16);
+  const b = Number.parseInt(n.slice(4, 6), 16);
+  if (![r, g, b].every((part) => Number.isFinite(part))) return "#111111";
+  return (r * 299 + g * 587 + b * 114) / 1000 > 160 ? "#111111" : "#ffffff";
+}
+
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const router = useRouter();
@@ -106,6 +116,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     root.style.setProperty("--color-chip", ink.chip);
     root.style.setProperty("--color-chip-on", ink.chipOn);
     root.style.setProperty("--color-chip-on-fg", ink.chipOnFg);
+    root.style.setProperty("--pv-on-accent", onAccent(ink.accent));
   }, [theme, kenBurns]);
   useEffect(() => {
     const nodeId = "pv-custom-css";

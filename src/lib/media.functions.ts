@@ -91,6 +91,26 @@ function strip(html: string) {
     .trim();
 }
 
+function publicFile(raw: string) {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("That subtitle link is not valid.");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("That subtitle link is not valid.");
+  const host = url.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || host === "0.0.0.0") {
+    throw new Error("That host is blocked.");
+  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    const [a, b] = host.split(".").map(Number);
+    const priv = a === 10 || a === 127 || a === 0 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+    if (priv) throw new Error("That host is blocked.");
+  }
+  return url.toString();
+}
+
 function assertSafe(raw: string) {
   let url: URL;
   try {
@@ -1657,7 +1677,7 @@ function srtToVtt(text: string) {
 
 export const openSubtitle = createServerFn({ method: "POST" })
   .validator((input: { url: string; episode?: number; season?: number }) => {
-    const url = assertSafe(String(input?.url ?? ""));
+    const url = publicFile(String(input?.url ?? ""));
     return { url, episode: Number(input?.episode) || 0, season: Number(input?.season) || 0 };
   })
   .handler(async ({ data }) => {
