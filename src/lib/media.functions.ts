@@ -221,17 +221,19 @@ async function mapPool<T, R>(items: T[], limit: number, worker: (item: T) => Pro
 }
 
 async function firstStreamJson(base: string, type: string, id: string, timeoutSec: number) {
-  const urls = streamUrls(base, "stream", type, id);
-  for (let index = 0; index < urls.length; index += 1) {
-    try {
-      const json = await getJson(urls[index] || "", (index === 0 ? timeoutSec : 8) * 1000);
-      const streams = Array.isArray(json.streams) ? json.streams : [];
-      if (streams.length) return json;
-    } catch {
-      /* the next id shape may be the one this addon serves */
-    }
+  const urls = streamUrls(base, "stream", type, id).slice(0, 2);
+  const ms = Math.min(7000, Math.max(3500, timeoutSec * 1000));
+  const jobs = urls.map(async (url) => {
+    const json = await getJson(url, ms);
+    const streams = Array.isArray(json.streams) ? json.streams : [];
+    if (!streams.length) throw new Error("empty");
+    return json;
+  });
+  try {
+    return await Promise.any(jobs);
+  } catch {
+    return null;
   }
-  return null;
 }
 
 function addonJoin(base: string, suffix: string) {
@@ -269,6 +271,7 @@ async function anilistTrending(): Promise<Title[]> {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ query }),
+    signal: AbortSignal.timeout(4000),
   });
   if (!res.ok) return [];
   const json = (await res.json()) as { data?: { Page?: { media?: Record<string, unknown>[] } } };
@@ -299,12 +302,12 @@ async function anilistTrending(): Promise<Title[]> {
 
 export const loadHome = createServerFn({ method: "GET" }).handler(async (): Promise<HomeData> => {
   const [movies, series, topM, topS, anime, anim] = await Promise.all([
-    getJson(`${CINEMETA}/catalog/movie/top.json`).catch(() => ({})),
-    getJson(`${CINEMETA}/catalog/series/top.json`).catch(() => ({})),
-    getJson(`${CINEMETA}/catalog/movie/imdbRating.json`).catch(() => ({})),
-    getJson(`${CINEMETA}/catalog/series/imdbRating.json`).catch(() => ({})),
+    getJson(`${CINEMETA}/catalog/movie/top.json`, 5000).catch(() => ({})),
+    getJson(`${CINEMETA}/catalog/series/top.json`, 5000).catch(() => ({})),
+    getJson(`${CINEMETA}/catalog/movie/imdbRating.json`, 5000).catch(() => ({})),
+    getJson(`${CINEMETA}/catalog/series/imdbRating.json`, 5000).catch(() => ({})),
     anilistTrending().catch(() => [] as Title[]),
-    getJson(`${CINEMETA}/catalog/series/top/genre=Animation.json`).catch(() => ({})),
+    getJson(`${CINEMETA}/catalog/series/top/genre=Animation.json`, 5000).catch(() => ({})),
   ]);
   const drawn = take(anim, "anime");
   const animeRows = anime.length >= 12 ? anime : [...anime, ...drawn].slice(0, 24);
@@ -807,22 +810,21 @@ export const loadHomeCatalogs = createServerFn({ method: "POST" })
     })),
   }))
   .handler(async ({ data }): Promise<{ title: string; addon: string; items: Title[] }[]> => {
-    const jobs = data.addons.map(async (addon) => {
+    const jobs = data.addons.slice(0, 8).map(async (addon) => {
       const rows: { title: string; addon: string; items: Title[] }[] = [];
-      const xp = addon.base.includes("xperience-app.com");
       try {
-        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), xp ? 12000 : 7000, "Addon");
+        const manifest = await getJson(addonJoin(addon.base, "manifest.json"), 4000, "Addon");
         const catalogs = Array.isArray(manifest.catalogs) ? manifest.catalogs : [];
         const allowed = (value: string) => /^[a-z0-9._-]{1,32}$/.test(value);
         const picked = (catalogs as { type?: string; id?: string; name?: string; extra?: { name?: string; isRequired?: boolean; options?: string[] }[] }[])
           .map((catalog) => ({ catalog, extra: catalogExtra(catalog.extra) }))
           .filter((row) => row.extra !== null && row.catalog.id && row.catalog.type && allowed(String(row.catalog.type)))
-          .slice(0, xp ? 8 : 4);
+          .slice(0, 2);
         const found = await Promise.all(
           picked.map(async ({ catalog, extra }) => {
             try {
               const catalogType = String(catalog.type || "movie");
-              const json = await catalogJson(addon.base, catalogType, catalog.id || "", extra || undefined, xp ? 8000 : 7000);
+              const json = await catalogJson(addon.base, catalogType, catalog.id || "", extra || undefined, 3500);
               const kind: Kind = catalogType === "series" ? "series" : catalogType === "anime" ? "anime" : "movie";
               const items = take(json, kind, catalogType).map((item) => ({ ...item, from: addon.base }));
               if (!items.length) return null;
@@ -895,7 +897,6 @@ export const loadStreams = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data }): Promise<StreamPack> => {
-    const fallback = data.type === "movie" ? "series" : "movie";
     async function pull(addon: { name: string; base: string }, type: string, id: string, timeout: number) {
       const started = Date.now();
       try {
@@ -913,25 +914,7 @@ export const loadStreams = createServerFn({ method: "POST" })
         return { hits: [] as StreamHit[], health: { name: addon.name, ms: Date.now() - started, status: "down" as const } };
       }
     }
-    const rows = await mapPool(data.addons, 6, async (addon) => {
-        const timeout = data.slow.includes(addon.name) ? Math.min(45, data.timeout * 2) : data.timeout;
-        let result = await pull(addon, data.type, data.id, timeout);
-        const playable = (hits: StreamHit[]) => hits.some((hit) => hit.url.startsWith("http"));
-        if (!playable(result.hits) && data.altId) {
-          const again = await pull(addon, data.type, data.altId, timeout);
-          if (again.hits.length) result = again;
-        }
-        if (!playable(result.hits) && fallback !== data.type) {
-          const again = await pull(addon, data.type === "anime" ? "series" : fallback, data.altId || data.id, Math.min(timeout, 14));
-          if (again.hits.length) {
-            result = {
-              hits: [...result.hits, ...again.hits],
-              health: result.health.status === "down" ? again.health : result.health,
-            };
-          }
-        }
-        return result;
-    });
+    const rows = await mapPool(data.addons, 16, async (addon) => pull(addon, data.type, data.id, Math.min(data.timeout, 7)));
     const seen = new Set<string>();
     const streams = rows
       .flatMap((row) => row.hits)
@@ -1929,73 +1912,36 @@ export const scoutAsk = createServerFn({ method: "POST" })
     return { picks: picks.slice(0, 8), note: "" };
   });
 
+const movieCalendar: { at: number; rows: CalendarItem[] } = { at: 0, rows: [] };
+
 export const loadCalendar = createServerFn({ method: "GET" })
   .validator((input: { days?: number; back?: number }) => ({
     days: Math.min(42, Math.max(1, Number(input?.days) || 14)),
     back: Math.min(31, Math.max(0, Number(input?.back) || 0)),
   }))
-  .handler(async ({ data }): Promise<CalendarItem[]> => {
-    const start = new Date();
-    start.setDate(start.getDate() - data.back);
-    const stamps = Array.from({ length: data.days }, (_, i) => new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10));
-    const pages = await Promise.all(
-      stamps.map(async (stamp) => {
-        try {
-          const res = await fetch(`https://api.tvmaze.com/schedule?date=${stamp}`, { signal: AbortSignal.timeout(8000) });
-          if (!res.ok) return [] as CalendarItem[];
-          const rows = (await res.json()) as {
-            name?: string;
-            season?: number;
-            number?: number;
-            airstamp?: string;
-            show?: { name?: string; externals?: { imdb?: string }; image?: { medium?: string } };
-          }[];
-          const items: CalendarItem[] = [];
-          for (const row of rows.slice(0, 18)) {
-            const imdb = row.show?.externals?.imdb;
-            if (!imdb || !row.show?.name) continue;
-            items.push({
-              id: imdb,
-              type: "series",
-              name: row.show.name,
-              poster: row.show.image?.medium || `https://images.metahub.space/poster/small/${imdb}/img`,
-              when: row.airstamp || stamp,
-              detail: `S${row.season || "?"}E${row.number || "?"} ${row.name || ""}`.trim(),
-            });
-          }
-          return items;
-        } catch {
-          return [] as CalendarItem[];
-        }
-      }),
-    );
-    const items = pages.flat();
+  .handler(async (): Promise<CalendarItem[]> => {
+    if (movieCalendar.rows.length && Date.now() - movieCalendar.at < 15 * 60 * 1000) return movieCalendar.rows;
     try {
-      const start = new Date().toISOString().slice(0, 10);
-      const end = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
-      const query = `SELECT ?itemLabel ?date ?imdb WHERE { ?item wdt:P31 wd:Q11424; wdt:P577 ?date; wdt:P345 ?imdb. FILTER(?date >= "${start}T00:00:00Z"^^xsd:dateTime && ?date <= "${end}T00:00:00Z"^^xsd:dateTime) SERVICE wikibase:label { bd:serviceParam wikibase:language "en". } } LIMIT 12`;
-      const filmRes = await fetch(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(query)}`, {
-        headers: { accept: "application/sparql-results+json", "user-agent": "PieceView/1.8 (https://pieceview.grok.me)" },
-      });
-      if (filmRes.ok) {
-        const json = (await filmRes.json()) as { results?: { bindings?: { itemLabel?: { value?: string }; date?: { value?: string }; imdb?: { value?: string } }[] } };
-        for (const row of json.results?.bindings || []) {
-          const id = row.imdb?.value || "";
-          const name = row.itemLabel?.value || "";
-          if (!id.startsWith("tt") || !name) continue;
-          items.push({ id, type: "movie", name, poster: `https://images.metahub.space/poster/small/${id}/img`, when: row.date?.value || start, detail: "In theaters" });
-        }
+      const json = await getJson(`${CINEMETA}/catalog/movie/calendar.json`, 4500, "Calendar");
+      const metas = Array.isArray(json.metas) ? json.metas : [];
+      const rows: CalendarItem[] = [];
+      for (const raw of metas) {
+        const row = raw as Record<string, unknown>;
+        const id = String(row.id || row.imdb_id || "");
+        const name = String(row.name || "");
+        const when = String(row.released || "");
+        if (!/^tt\d{5,12}$/.test(id) || !name || !when) continue;
+        const poster = typeof row.poster === "string" && row.poster.startsWith("http") ? row.poster : `https://images.metahub.space/poster/small/${id}/img`;
+        rows.push({ id, type: "movie", name, poster, when, detail: "In theaters" });
       }
+      if (rows.length) {
+        movieCalendar.at = Date.now();
+        movieCalendar.rows = rows;
+      }
+      return rows;
     } catch {
-      /* film dates are optional */
+      return movieCalendar.rows;
     }
-    const seen = new Set<string>();
-    return items.filter((item) => {
-      const key = `${item.id}:${item.detail}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).slice(0, 180);
   });
 
 export const traktListRows = createServerFn({ method: "POST" })

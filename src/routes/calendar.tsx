@@ -1,20 +1,15 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
-import { PosterLink } from "@/components/media";
 import { Shell } from "@/components/shell";
-import { loadAddonBoards, loadCalendar } from "@/lib/media.functions";
+import { loadCalendar } from "@/lib/media.functions";
 import { usePiece } from "@/lib/store";
-import type { CalendarItem, Title } from "@/lib/types";
+import type { CalendarItem } from "@/lib/types";
 
 export const Route = createFileRoute("/calendar")({
   component: CalendarPage,
 });
 
-type Filter = "all" | "shows" | "movies" | "sports" | "following";
-
-function asTitle(item: CalendarItem): Title {
-  return { id: item.id, type: item.type, name: item.name, poster: item.poster };
-}
+let shownCalendar: CalendarItem[] = [];
 
 function dayKey(value: string) {
   const date = new Date(value);
@@ -23,63 +18,42 @@ function dayKey(value: string) {
 }
 
 function CalendarPage() {
-  const progress = usePiece((s) => s.progress);
-  const addons = usePiece((s) => s.addons);
-  const follows = usePiece((s) => s.sportFollows);
   const reminders = usePiece((s) => s.reminders);
   const addReminder = usePiece((s) => s.addReminder);
   const removeReminder = usePiece((s) => s.removeReminder);
-  const [items, setItems] = useState<CalendarItem[]>([]);
-  const [sports, setSports] = useState<CalendarItem[]>([]);
-  const [note, setNote] = useState("Loading the next few days…");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [items, setItems] = useState<CalendarItem[]>(shownCalendar);
+  const [note, setNote] = useState(shownCalendar.length ? "" : "Loading movies…");
   const [cursor, setCursor] = useState(() => new Date());
 
   useEffect(() => {
-    if (!addons.length) {
-      setItems([]);
-      setNote("Add an addon before the schedule shows titles.");
-      return;
-    }
-    void loadCalendar({ data: { days: 36, back: 8 } })
+    let cancel = false;
+    void loadCalendar({ data: { days: 1 } })
       .then((rows) => {
+        if (cancel) return;
+        shownCalendar = rows;
         setItems(rows);
-        setNote(rows.length ? "" : "No upcoming episodes came back.");
+        setNote(rows.length ? "" : "No movies on the schedule.");
       })
-      .catch(() => setNote("The schedule did not answer."));
-  }, [addons.length]);
+      .catch(() => {
+        if (!cancel && !shownCalendar.length) setNote("The schedule did not answer.");
+      });
+    return () => {
+      cancel = true;
+    };
+  }, []);
 
-  useEffect(() => {
-    if (!addons.length) return;
-    void loadAddonBoards({ data: { addons: addons.map((a) => ({ name: a.name, base: a.base })) } })
-      .then((boards) => {
-        const rows: CalendarItem[] = [];
-        for (const board of boards) {
-          for (const item of board.items) {
-            if (!item.when) continue;
-            rows.push({
-              id: item.playId.startsWith("tt") ? item.playId : item.id,
-              type: "series",
-              name: item.name,
-              poster: item.poster,
-              when: item.when,
-              detail: `${board.catalog} · ${board.addon}`,
-            });
-          }
-        }
-        setSports(rows);
-      })
-      .catch(() => setSports([]));
-  }, [addons]);
-
-  const followedIds = new Set(follows);
-  const merged = useMemo(() => {
-    const shows = items.map((item) => ({ ...item, bucket: "shows" as const }));
-    const games = sports.map((item) => ({ ...item, bucket: "sports" as const }));
-    return [...shows, ...games].sort((a, b) => +new Date(a.when) - +new Date(b.when));
-  }, [items, sports]);
-
-  const visible = merged.filter((item) => item.type === "movie");
+  const byDay = useMemo(() => {
+    const map = new Map<string, CalendarItem[]>();
+    for (const item of items) {
+      if (item.type !== "movie") continue;
+      const key = dayKey(item.when);
+      if (!key) continue;
+      const list = map.get(key);
+      if (list) list.push(item);
+      else map.set(key, [item]);
+    }
+    return map;
+  }, [items]);
 
   const monthStart = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
   const lead = (monthStart.getDay() + 6) % 7;
@@ -117,16 +91,16 @@ function CalendarPage() {
           <div className="grid grid-cols-7">
             {monthDays.map((day) => {
               const key = day.toLocaleDateString("en-CA");
-              const rows = visible.filter((item) => dayKey(item.when) === key);
+              const rows = byDay.get(key) || [];
               const inMonth = day.getMonth() === cursor.getMonth();
               const today = day.toDateString() === new Date().toDateString();
               return (
                 <div key={key} className={`min-h-28 border-t border-white/5 p-1.5 md:min-h-36 ${inMonth ? "" : "opacity-30"}`}>
                   <p className={`text-[12px] ${today ? "font-semibold text-[#7aa2ff]" : "text-zinc-500"}`}>{day.getDate()}</p>
                   <div className="mt-1 flex flex-wrap gap-1">
-                    {rows.slice(0, 4).map((item) => (
-                      <Link key={`${item.id}-${item.detail}`} to="/title/$type/$id" params={{ type: item.type, id: item.id }} title={`${item.name} · ${item.detail}`} className="block w-12 overflow-hidden rounded-[3px] md:w-16">
-                        {item.poster ? <img src={item.poster} alt="" referrerPolicy="no-referrer" className="aspect-[2/3] w-full object-cover" /> : <span className="block aspect-[2/3] bg-zinc-800 text-[8px] text-white">{item.name}</span>}
+                    {rows.slice(0, 3).map((item) => (
+                      <Link key={`${item.id}-${item.when}`} to="/title/$type/$id" params={{ type: item.type, id: item.id }} title={`${item.name} · ${item.detail}`} className="block w-12 overflow-hidden rounded-[3px] md:w-16">
+                        {item.poster ? <img src={item.poster} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" className="aspect-[2/3] w-full object-cover" /> : <span className="block aspect-[2/3] bg-zinc-800 text-[8px] text-white">{item.name}</span>}
                       </Link>
                     ))}
                   </div>
@@ -138,19 +112,20 @@ function CalendarPage() {
         <aside className="hidden w-[22rem] shrink-0 overflow-y-auto border-l border-white/10 bg-[#0b1020] px-3 py-4 lg:block">
           {railDays.map((day) => {
             const key = day.toLocaleDateString("en-CA");
-            const rows = visible.filter((item) => dayKey(item.when) === key);
+            const rows = byDay.get(key) || [];
             if (!rows.length) return null;
             return (
               <section key={key} className="mb-5">
                 <p className="text-sm font-semibold text-white">{day.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</p>
                 <ul className="mt-2 grid gap-2">
                   {rows.slice(0, 4).map((item) => (
-                    <li key={`${item.id}-${item.detail}`}>
+                    <li key={`${item.id}-${item.when}`}>
                       <Link to="/title/$type/$id" params={{ type: item.type, id: item.id }} className="flex items-center gap-3 rounded-2xl bg-[#171d33] p-2">
-                        {item.poster ? <img src={item.poster} alt="" referrerPolicy="no-referrer" className="h-14 w-24 rounded-lg object-cover" /> : <span className="h-14 w-24 rounded-lg bg-zinc-800" />}
+                        {item.poster ? <img src={item.poster} alt="" referrerPolicy="no-referrer" loading="lazy" decoding="async" className="h-14 w-24 rounded-lg object-cover" /> : <span className="h-14 w-24 rounded-lg bg-zinc-800" />}
                         <span className="min-w-0">
                           <span className="block truncate text-xs font-medium text-white">{item.name}</span>
                           <span className="mt-0.5 block truncate text-[11px] text-zinc-400">{item.detail}</span>
+                          <button type="button" onClick={(event) => { event.preventDefault(); remind(item); }} className="mt-1 text-[11px] text-[#7aa2ff]">{reminders.some((row) => row.id === item.id) ? "Reminder on" : "Remind me"}</button>
                         </span>
                       </Link>
                     </li>
@@ -159,7 +134,7 @@ function CalendarPage() {
               </section>
             );
           })}
-          {!visible.length && !note ? <p className="px-2 text-sm text-zinc-400">No movies on this month. Theatrical dates land here.</p> : null}
+          {!items.length && !note ? <p className="px-2 text-sm text-zinc-400">No movies on this month.</p> : null}
         </aside>
       </main>
     </Shell>

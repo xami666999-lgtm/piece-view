@@ -11,6 +11,15 @@ import { fileLike, playAddons, usePiece } from "@/lib/store";
 import { seanimeEpisodeSources } from "@/lib/seanime";
 import type { CastMember, Detail, Kind, StreamHit, Title, TrailerClip } from "@/lib/types";
 
+const streamCache = new Map<string, { at: number; hits: StreamHit[] }>();
+const streamInflight = new Map<string, Promise<StreamHit[]>>();
+
+function rememberedStreams(id: string) {
+  const row = streamCache.get(id);
+  if (!row || Date.now() - row.at > 3 * 60 * 1000) return null;
+  return row.hits;
+}
+
 export const Route = createFileRoute("/title/$type/$id")({
   loader: async ({ params }) => {
     const detail = await loadDetail({ data: { type: params.type as Kind, id: params.id } });
@@ -206,123 +215,123 @@ function TitlePage() {
   }, [detail.id, detail.name, detail.type]);
 
   async function sources(forId = streamId, quick = false, only = sourceOnly) {
+    const cacheKey = only.length ? "" : forId;
+    const cached = cacheKey ? rememberedStreams(cacheKey) : null;
+    if (cached?.length) {
+      setStreams(cached);
+      setBusy(false);
+      return cached;
+    }
+    const flightKey = `${forId}|${only.join(",")}|${quick ? "q" : "f"}`;
+    const pending = streamInflight.get(flightKey);
+    if (pending) {
+      setBusy(true);
+      const hits = await pending;
+      setStreams(hits);
+      setBusy(false);
+      return hits;
+    }
+    const job = collectSources(forId, only);
+    streamInflight.set(flightKey, job);
     setBusy(true);
+    setStreams([]);
     try {
-      const state = usePiece.getState();
-      let id = forId;
-      let altId = streamAlt(detail, forId);
-      let type = streamResource(detail);
-      if (detail.type === "anime" && /^\d{1,12}$/.test(detail.id)) {
-        const mapped = await animeIds({ data: { id: detail.id } }).catch(() => ({ imdb: "", kitsu: "" }));
-        const parts = forId.split(":");
-        const episodeNo = parts.at(-1) || "";
-        const seasonNo = parts.at(-2) || "";
-        const hasEpisode = forId !== detail.id && /^\d+$/.test(episodeNo);
-        if (mapped.kitsu) {
-          id = hasEpisode ? `kitsu:${mapped.kitsu}:${episodeNo}` : `kitsu:${mapped.kitsu}`;
-          type = "anime";
-        }
-        if (mapped.imdb) {
-          const imdbId = hasEpisode && /^\d+$/.test(seasonNo) ? `${mapped.imdb}:${seasonNo}:${episodeNo}` : mapped.imdb;
-          if (mapped.kitsu) altId = imdbId;
-          else id = imdbId;
-        }
-      }
-      const list = playAddons(state.addons).filter((addon) => !only.length || only.includes(addon.name));
-      const slow = state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name);
-      let hits: StreamHit[] = [];
-      setStreams([]);
-      for (let index = 0; index < list.length; index += 5) {
-        const pack = await loadStreams({
-          data: {
-            type,
-            id,
-            altId,
-            timeout: index === 0 ? 8 : Math.max(12, state.addonTimeout),
-            slow,
-            prefer: state.extra.preferQuality,
-            boost: streamBoost(state.extra),
-            addons: list.slice(index, index + 5),
-          },
-        });
-        usePiece.getState().setAddonHealth(pack.health);
-        if (!pack.streams.length) continue;
-        hits = [...hits, ...pack.streams];
-        setStreams([...hits]);
-        if (quick && hits.some((hit) => hit.url.startsWith("http"))) {
-          const rest = list.slice(index + 5);
-          if (rest.length) {
-            void loadStreams({
-              data: { type, id, altId, timeout: Math.max(12, state.addonTimeout), slow, prefer: state.extra.preferQuality, boost: streamBoost(state.extra), addons: rest },
-            }).then((more) => {
-              setStreams((current) => [...(current || []), ...more.streams]);
-            }).catch(() => undefined);
-          }
-          break;
-        }
-      }
-      const link = usePiece.getState().seanime;
-      const mediaId = Number(detail.id);
-      const episode = Number(String(forId).split(":").pop()) || 1;
-      if (detail.type === "anime" && link && mediaId) {
-        const extra = await seanimeEpisodeSources({
-          url: link.url,
-          token: link.token,
-          mediaId,
-          episode,
-          query: detail.name,
-        }).catch(() => []);
-        hits = [...extra, ...hits];
-      }
-      const alt = streamAlt(detail, forId);
-      if (alt && !hits.some((hit) => hit.url.startsWith("http") || hit.infoHash)) {
-        const again = await loadStreams({
-          data: {
-            type: streamResource(detail),
-            id: alt,
-            altId: streamAlt(detail, alt),
-            timeout: Math.max(20, state.addonTimeout),
-            slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
-            addons: list,
-          },
-        });
-        if (again.streams.length) hits = again.streams;
-      }
-      if (!hits.length && detail.name && detail.name !== detail.id) {
-        const found = await searchTitles({
-          data: { q: detail.name.replace(/\s+\(\d{4}\)$/, "").slice(0, 80), addons: [] },
-        }).catch(() => []);
-        const match =
-          found.find((row) => row.id.startsWith("tt") && row.name.toLowerCase() === detail.name.toLowerCase()) ||
-          found.find((row) => row.id.startsWith("tt"));
-        if (match && !forId.startsWith(match.id)) {
-          const parts = forId.split(":");
-          const seasonNo = parts.at(-2) || "";
-          const episodeNo = parts.at(-1) || "";
-          const altId =
-            parts.length >= 3 && /^\d+$/.test(seasonNo) && /^\d+$/.test(episodeNo)
-              ? `${match.id}:${seasonNo}:${episodeNo}`
-              : match.id;
-          const again = await loadStreams({
-            data: {
-              type: match.type === "movie" ? "movie" : "series",
-              id: altId,
-              timeout: Math.max(20, state.addonTimeout),
-              slow: state.addons.filter((addon) => state.addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
-              addons: list,
-            },
-          });
-          if (again.streams.length) hits = again.streams;
-        }
-      }
+      const hits = await job;
+      if (cacheKey && hits.length) streamCache.set(cacheKey, { at: Date.now(), hits });
       setStreams(hits);
       return hits;
     } catch {
-      setStreams([]);
-      return [];
+      setStreams(cached || []);
+      return cached || [];
     } finally {
+      streamInflight.delete(flightKey);
       setBusy(false);
     }
+  }
+
+  async function collectSources(forId: string, only: string[]) {
+    const state = usePiece.getState();
+    let id = forId;
+    let altId = streamAlt(detail, forId);
+    let type = streamResource(detail);
+    if (detail.type === "anime" && /^\d{1,12}$/.test(detail.id)) {
+      const mapped = await animeIds({ data: { id: detail.id } }).catch(() => ({ imdb: "", kitsu: "" }));
+      const parts = forId.split(":");
+      const episodeNo = parts.at(-1) || "";
+      const seasonNo = parts.at(-2) || "";
+      const hasEpisode = forId !== detail.id && /^\d+$/.test(episodeNo);
+      if (mapped.kitsu) {
+        id = hasEpisode ? `kitsu:${mapped.kitsu}:${episodeNo}` : `kitsu:${mapped.kitsu}`;
+        type = "anime";
+      }
+      if (mapped.imdb) {
+        const imdbId = hasEpisode && /^\d+$/.test(seasonNo) ? `${mapped.imdb}:${seasonNo}:${episodeNo}` : mapped.imdb;
+        if (mapped.kitsu) altId = imdbId;
+        else id = imdbId;
+      }
+    }
+    const list = playAddons(state.addons).filter((addon) => !only.length || only.includes(addon.name));
+    const link = state.seanime;
+    const mediaId = Number(detail.id);
+    const episode = Number(String(forId).split(":").pop()) || 1;
+    const [pack, extra] = await Promise.all([
+      loadStreams({
+        data: {
+          type,
+          id,
+          altId,
+          timeout: 6,
+          slow: [],
+          prefer: state.extra.preferQuality,
+          boost: streamBoost(state.extra),
+          addons: list,
+        },
+      }),
+      detail.type === "anime" && link && mediaId
+        ? seanimeEpisodeSources({ url: link.url, token: link.token, mediaId, episode, query: detail.name }).catch(() => [])
+        : Promise.resolve([] as StreamHit[]),
+    ]);
+    usePiece.getState().setAddonHealth(pack.health);
+    let hits = [...extra, ...pack.streams];
+    if (hits.some((hit) => hit.url.startsWith("http"))) return hits;
+    const alt = altId && altId !== id ? altId : streamAlt(detail, forId);
+    if (alt && alt !== id) {
+      const again = await loadStreams({
+        data: {
+          type: streamResource(detail),
+          id: alt,
+          timeout: 6,
+          slow: [],
+          prefer: state.extra.preferQuality,
+          boost: streamBoost(state.extra),
+          addons: list.slice(0, 8),
+        },
+      }).catch(() => null);
+      if (again?.streams.length) hits = [...hits, ...again.streams];
+    }
+    if (!hits.length && detail.name && detail.name !== detail.id) {
+      const found = await searchTitles({
+        data: { q: detail.name.replace(/\s+\(\d{4}\)$/, "").slice(0, 80), addons: [] },
+      }).catch(() => []);
+      const match = found.find((row) => row.id.startsWith("tt") && row.name.toLowerCase() === detail.name.toLowerCase()) || found.find((row) => row.id.startsWith("tt"));
+      if (match && !forId.startsWith(match.id)) {
+        const parts = forId.split(":");
+        const seasonNo = parts.at(-2) || "";
+        const episodeNo = parts.at(-1) || "";
+        const nextId = parts.length >= 3 && /^\d+$/.test(seasonNo) && /^\d+$/.test(episodeNo) ? `${match.id}:${seasonNo}:${episodeNo}` : match.id;
+        const again = await loadStreams({
+          data: {
+            type: match.type === "movie" ? "movie" : "series",
+            id: nextId,
+            timeout: 6,
+            slow: [],
+            addons: list.slice(0, 8),
+          },
+        }).catch(() => null);
+        if (again?.streams.length) hits = again.streams;
+      }
+    }
+    return hits;
   }
 
   useEffect(() => {
@@ -514,7 +523,7 @@ function TitlePage() {
         type: streamResource(detail),
         id: forId,
         altId: streamAlt(detail, forId),
-        timeout: Math.max(20, usePiece.getState().addonTimeout),
+        timeout: 6,
         slow: usePiece.getState().addons.filter((addon) => usePiece.getState().addonHealth[addon.name]?.status === "slow").map((addon) => addon.name),
         prefer: usePiece.getState().extra.preferQuality,
         boost: streamBoost(usePiece.getState().extra),
