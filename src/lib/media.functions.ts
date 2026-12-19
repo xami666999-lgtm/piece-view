@@ -2002,16 +2002,17 @@ type AdNode = { n?: string; l?: string; s?: number; e?: AdNode[] };
 function largestAdLink(nodes: AdNode[] | undefined) {
   let bestLink = "";
   let bestSize = -1;
-  let bestVideo = false;
+  let bestRank = 0;
   const walk = (list: AdNode[] | undefined) => {
     for (const node of list || []) {
       if (node.l) {
-        const video = /\.(mp4|mkv|webm|m4v)$/i.test(node.n || "");
+        const name = node.n || "";
+        const rank = /\.(mp4|webm|m4v)$/i.test(name) ? 2 : /\.(mkv|avi)$/i.test(name) ? 1 : 0;
         const size = node.s || 0;
-        if (!bestLink || (video && !bestVideo) || (video === bestVideo && size > bestSize)) {
+        if (!bestLink || rank > bestRank || (rank === bestRank && rank > 0 && size > bestSize)) {
           bestLink = node.l;
           bestSize = size;
-          bestVideo = video;
+          bestRank = rank;
         }
       }
       if (node.e) walk(node.e);
@@ -2122,36 +2123,74 @@ export const resolveDebrid = createServerFn({ method: "POST" })
       };
     }
     let link = data.url;
-    if (data.infoHash) {
+    const hash = infoHashOf(data.infoHash, data.url);
+    if (hash) {
       const added = await fetch("https://api.real-debrid.com/rest/1.0/torrents/addMagnet", {
         method: "POST",
         headers: { authorization: `Bearer ${data.token}`, "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ magnet: `magnet:?xt=urn:btih:${data.infoHash}` }),
+        body: new URLSearchParams({ magnet: data.url.startsWith("magnet:") ? data.url.slice(0, 4000) : `magnet:?xt=urn:btih:${hash}` }),
       });
       if (!added.ok) throw new Error("Real-Debrid did not accept that source.");
       const body = (await added.json()) as { id?: string };
       if (!body.id) throw new Error("Real-Debrid did not accept that source.");
-      await fetch(`https://api.real-debrid.com/rest/1.0/torrents/selectFiles/${body.id}`, {
+      const selected = await fetch(`https://api.real-debrid.com/rest/1.0/torrents/selectFiles/${body.id}`, {
         method: "POST",
         headers: { authorization: `Bearer ${data.token}`, "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ files: "all" }),
       });
-      for (let attempt = 0; attempt < 6; attempt++) {
+      if (!selected.ok) throw new Error("Real-Debrid could not choose a file.");
+      for (let attempt = 0; attempt < 8; attempt++) {
         const info = await fetch(`https://api.real-debrid.com/rest/1.0/torrents/info/${body.id}`, {
           headers: { authorization: `Bearer ${data.token}` },
         });
-        const torrent = (await info.json()) as { links?: string[] };
-        if (torrent.links?.[0]) {
-          link = torrent.links[0];
+        const torrent = (await info.json()) as { links?: string[]; files?: { path?: string; bytes?: number; selected?: number }[] };
+        const files = torrent.files || [];
+        const chosen = files.filter((file) => file.selected !== 0);
+        const pool = chosen.length ? chosen : files;
+        let best = -1;
+        let bestScore = -1;
+        pool.forEach((file, index) => {
+          const path = file.path || "";
+          const video = /\.(mp4|webm|m4v)$/i.test(path) ? 3 : /\.mkv$/i.test(path) ? 2 : /\.avi$/i.test(path) ? 1 : 0;
+          if (!video) return;
+          const score = video * 1_000_000_000_000 + (file.bytes || 0);
+          if (score > bestScore) {
+            best = index;
+            bestScore = score;
+          }
+        });
+        const picked = best >= 0 ? torrent.links?.[best] : torrent.links?.[0];
+        if (picked?.startsWith("http")) {
+          link = picked;
           break;
         }
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await new Promise((resolve) => setTimeout(resolve, 1200));
       }
       if (!link.startsWith("http")) throw new Error("Real-Debrid has not finished that file yet.");
     }
     if (!link.startsWith("http")) throw new Error("There is no link to unlock.");
     return { url: await rdUnrestrict(data.token, link) };
   });
+
+function infoHashOf(infoHash: string, url: string) {
+  const direct = infoHash.replace(/[^a-f0-9]/gi, "").toLowerCase();
+  if (/^[a-f0-9]{40}$/.test(direct) || /^[a-f0-9]{32}$/.test(direct)) return direct;
+  const xt = url.match(/urn:btih:([a-z2-7]{32}|[a-f0-9]{40})/i)?.[1] || "";
+  if (/^[a-f0-9]{40}$/i.test(xt)) return xt.toLowerCase();
+  if (/^[a-z2-7]{32}$/i.test(xt)) {
+    const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+    let bits = "";
+    for (const char of xt.toLowerCase()) {
+      const value = alphabet.indexOf(char);
+      if (value < 0) return "";
+      bits += value.toString(2).padStart(5, "0");
+    }
+    let hex = "";
+    for (let i = 0; i + 4 <= bits.length; i += 4) hex += Number.parseInt(bits.slice(i, i + 4), 2).toString(16);
+    return /^[a-f0-9]{40}$/.test(hex.slice(0, 40)) ? hex.slice(0, 40) : "";
+  }
+  return "";
+}
 
 export const probeMarkers = createServerFn({ method: "POST" })
   .validator((input: { url: string }) => ({ url: assertSafe(String(input?.url ?? "")) }))

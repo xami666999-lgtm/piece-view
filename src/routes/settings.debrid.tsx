@@ -23,7 +23,7 @@ function DebridPage() {
         </Link>
         <h1 className="mt-3 text-2xl font-semibold text-fg">Debrid</h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          These keys stay on this device. When an addon returns a link or a hash, Piece View asks the first service you filled in to unlock it. Direct video files play as they are.
+          These keys stay on this device. The Magnet button, and any addon hash, uses the first service you filled in. A cached magnet starts in the player. Direct video files play as they are.
         </p>
         {fields.map(([key, label]) => (
           <label key={key} className="mt-4 block text-sm text-muted">

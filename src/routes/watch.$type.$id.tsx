@@ -34,6 +34,7 @@ type PlayPayload = {
   chapters?: { start: number; title: string }[];
   infoHash?: string;
   fileIdx?: number;
+  magnet?: boolean;
   sport?: boolean;
   live?: boolean;
   resume?: number;
@@ -369,7 +370,12 @@ function WatchPage() {
         video.addEventListener("loadedmetadata", start, { once: true });
         video.addEventListener("loadedmetadata", place);
         video.addEventListener("error", () => {
-          if (!dead) failOver();
+          if (dead) return;
+          if (payload.magnet && /\.mkv(\?|$)/i.test(url) && desktop()?.playExternal) {
+            openInMpv("mpv");
+            return;
+          }
+          failOver();
         }, { once: true });
         video.src = url;
         if (video.readyState >= 1) start();
@@ -1031,7 +1037,8 @@ function WatchPage() {
   async function failOver() {
     const next = payload?.alts?.[0];
     if (!payload || !next?.url) {
-      setFailNote("That source failed, and there isn’t another one ready.");
+      const local = Boolean(payload?.url.includes("127.0.0.1:11470"));
+      setFailNote(local ? "Stremio is not serving that magnet. Add a debrid key in Settings and paste it again." : "That source failed, and there isn’t another one ready.");
       return;
     }
     const rest = payload.alts?.slice(1) || [];

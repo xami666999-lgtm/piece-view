@@ -1,8 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Search as SearchIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PosterLink, HeroSlide } from "@/components/media";
 import { Shell } from "@/components/shell";
+import { parseMagnet, resolveMagnet } from "@/lib/magnet";
 import { loadHome, searchTitles } from "@/lib/media.functions";
 import { usePiece } from "@/lib/store";
 import type { Title } from "@/lib/types";
@@ -16,10 +17,11 @@ type KindFilter = "all" | "movie" | "series" | "anime";
 let searchCache: Title[] = [];
 
 function SearchPage() {
+  const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<Title[] | null>(null);
   const [grid, setGrid] = useState<Title[]>(searchCache);
-  const [kind, setKind] = useState<KindFilter>("movie");
+  const [kind, setKind] = useState<KindFilter>("all");
   const [genre, setGenre] = useState("All Genres");
   const [sort, setSort] = useState("Popular");
   const [busy, setBusy] = useState(false);
@@ -30,6 +32,27 @@ function SearchPage() {
 
   async function run(value: string) {
     const query = value.trim();
+    if (parseMagnet(query)) {
+      setBusy(true);
+      setNote("Opening magnet…");
+      const result = await resolveMagnet(query);
+      setBusy(false);
+      if ("error" in result) {
+        setNote(result.error);
+        return;
+      }
+      try {
+        sessionStorage.setItem(
+          "pv:play",
+          JSON.stringify({ url: result.url, infoHash: result.hash, magnet: true, type: "movie", id: result.hash, name: result.name, resume: 0 }),
+        );
+      } catch {
+        setNote("That magnet could not be stored for the player.");
+        return;
+      }
+      void navigate({ to: "/watch/$type/$id", params: { type: "movie", id: result.hash } });
+      return;
+    }
     if (query.length < 1) {
       setHits(null);
       setNote("");
@@ -116,7 +139,14 @@ function SearchPage() {
             <input
               value={q}
               onChange={(event) => setQ(event.target.value)}
-              placeholder="Search movies, shows..."
+              onPaste={(event) => {
+                const text = event.clipboardData.getData("text");
+                if (!parseMagnet(text)) return;
+                event.preventDefault();
+                setQ(text);
+                void run(text);
+              }}
+              placeholder="Search movies, shows, or paste a magnet"
               className="w-full bg-transparent text-[15px] text-white outline-none placeholder:text-zinc-500"
             />
           </label>

@@ -1,10 +1,11 @@
 import { Link, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { Bookmark, Calendar, Cast, ChevronLeft, Download, House, Power, Puzzle, Search, Settings, Trophy } from "lucide-react";
+import { Bookmark, Calendar, Cast, ChevronLeft, Download, House, Magnet, Power, Puzzle, Search, Settings, Trophy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BootIntro } from "@/components/boot-intro";
 import { SetupWizard } from "@/components/setup";
 import { desktop } from "@/lib/desktop";
 import { anilistViewer, readManifest } from "@/lib/media.functions";
+import { parseMagnet, resolveMagnet } from "@/lib/magnet";
 import { importStremioLibrary, stremioLogin } from "@/lib/stremio.functions";
 import { usePiece } from "@/lib/store";
 import { skins } from "@/lib/skins";
@@ -151,6 +152,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [updateStatus, setUpdateStatus] = useState("");
   const [railQuery, setRailQuery] = useState("");
   const [pasteNote, setPasteNote] = useState("");
+  const [magnetOpen, setMagnetOpen] = useState(false);
+  const [magnetText, setMagnetText] = useState("");
   const [who, setWho] = useState("");
   const [whoReady, setWhoReady] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -280,6 +283,44 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   if (!ready) return <div className="min-h-screen bg-black" />;
   if (!setupDone) return <SetupWizard />;
+
+  async function playMagnet(raw: string) {
+    const text = raw.trim();
+    if (!parseMagnet(text)) {
+      setPasteNote("That is not a magnet link.");
+      setMagnetOpen(true);
+      return;
+    }
+    setPasteNote("Opening magnet…");
+    const result = await resolveMagnet(text);
+    if ("error" in result) {
+      setPasteNote(result.error);
+      setMagnetOpen(true);
+      return;
+    }
+    try {
+      sessionStorage.setItem(
+        "pv:play",
+        JSON.stringify({
+          url: result.url,
+          infoHash: result.hash,
+          magnet: true,
+          type: "movie",
+          id: result.hash,
+          name: result.name,
+          resume: 0,
+        }),
+      );
+    } catch {
+      setPasteNote("That magnet could not be stored for the player.");
+      return;
+    }
+    setMagnetOpen(false);
+    setMagnetText("");
+    setRailQuery("");
+    setPasteNote("");
+    void navigate({ to: "/watch/$type/$id", params: { type: "movie", id: result.hash } });
+  }
   return (
     <div
       className="min-h-screen bg-bg text-fg"
@@ -323,6 +364,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
               void navigate({ to: "/search" });
               return;
             }
+            if (parseMagnet(next)) {
+              void playMagnet(next);
+              return;
+            }
             const link = addonLink(next);
             if (link) {
               setPasteNote("Adding addon…");
@@ -348,12 +393,27 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <input
               value={railQuery}
               onChange={(event) => setRailQuery(event.target.value)}
+              onPaste={(event) => {
+                const text = event.clipboardData.getData("text");
+                if (!parseMagnet(text)) return;
+                event.preventDefault();
+                void playMagnet(text);
+              }}
               placeholder="Search or paste link"
               className="w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-500"
             />
           </label>
         </form>
         )}
+        <button
+          type="button"
+          aria-label="Play a magnet link"
+          title="Play a magnet link"
+          onClick={() => setMagnetOpen((open) => !open)}
+          className="pointer-events-auto grid h-8 w-8 shrink-0 place-items-center rounded-full text-zinc-200 hover:bg-white/10"
+        >
+          <Magnet size={16} />
+        </button>
         <button
           type="button"
           aria-label="Edit profile"
@@ -371,6 +431,33 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <Power size={16} />
         </button>
       </header>
+      {magnetOpen && !watching ? (
+        <form
+          className="pointer-events-auto fixed top-16 right-3 z-50 w-[min(28rem,calc(100vw-1.5rem))] rounded-2xl border border-white/15 bg-black p-3 text-white shadow-2xl"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void playMagnet(magnetText);
+          }}
+        >
+          <p className="text-sm font-semibold">Play a magnet</p>
+          <p className="mt-1 text-xs text-zinc-400">Paste a magnet link. It opens in the player.</p>
+          <input
+            value={magnetText}
+            autoFocus
+            onChange={(event) => setMagnetText(event.target.value)}
+            onPaste={(event) => {
+              const text = event.clipboardData.getData("text");
+              if (!parseMagnet(text)) return;
+              event.preventDefault();
+              setMagnetText(text);
+              void playMagnet(text);
+            }}
+            placeholder="magnet:?xt=urn:btih:..."
+            className="mt-3 h-10 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm outline-none"
+          />
+          <button type="submit" className="mt-3 h-9 rounded-full bg-white px-4 text-sm font-semibold text-black">Play</button>
+        </form>
+      ) : null}
       {pasteNote && !watching ? <p className="fixed bottom-40 left-3 z-40 max-w-xs rounded-lg bg-black/90 px-3 py-2 text-xs text-white md:bottom-24 md:left-6">{pasteNote}</p> : null}
 
       <div className={watching ? "" : path === "/search" || path === "/discover" ? "md:pl-20" : "pt-14 md:pl-20"}>{children}</div>

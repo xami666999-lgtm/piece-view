@@ -125,7 +125,7 @@ function CalendarPage() {
                         <span className="min-w-0">
                           <span className="block truncate text-xs font-medium text-white">{item.name}</span>
                           <span className="mt-0.5 block truncate text-[11px] text-zinc-400">{item.detail}</span>
-                          <button type="button" onClick={(event) => { event.preventDefault(); remind(item); }} className="mt-1 text-[11px] text-[#7aa2ff]">{reminders.some((row) => row.id === item.id) ? "Reminder on" : "Remind me"}</button>
+                          <button type="button" onClick={(event) => { event.preventDefault(); event.stopPropagation(); remind(item); }} className="mt-1 text-[11px] text-[#7aa2ff]">{reminders.some((row) => row.id === item.id) ? "Reminder on" : "Remind me"}</button>
                         </span>
                       </Link>
                     </li>
